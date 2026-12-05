@@ -1,6 +1,6 @@
 # ADR 0001: Teknologivalg
 
-- **Status:** Foreslått. Venter på bekreftelse fra Fredric.
+- **Status:** Vedtatt 2026-12-05. Fase 0 kan fortsatt endre den, se «Når beslutningen vurderes på nytt».
 - **Dato:** 2026-12-05
 - **Gjelder:** språk, rendering, UI-rammeverk og plattformskall
 

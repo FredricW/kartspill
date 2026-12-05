@@ -1,7 +1,7 @@
 # Plan for full implementasjon
 
 - **Sist oppdatert:** 2026-12-05
-- **Status:** Forslag. Ingen kode er skrevet.
+- **Status:** Teknologivalget er vedtatt. Ingen kode er skrevet.
 - **Beslutningsgrunnlag:** [ADR 0001: Teknologivalg](adr/0001-teknologivalg.md)
 
 ## 1. Sammendrag
@@ -491,7 +491,7 @@ egui kjenner igjen selve gestene. Kameramatematikken, tregheten og grensene ligg
 - **120 Hz.** `CADisableMinimumFrameDurationOnPhone` settes i `Info.plist`.
 - **Livssyklus.** Tegning stopper når appen går i bakgrunnen, og fremdrift lagres da.
 - **Haptikk.** Korte støt ved riktig og galt, gjennom UIKit.
-- **Distribusjon.** Egne enheter virker uten betalt konto, men må fornyes hver sjuende dag. TestFlight og App Store krever Apple Developer Program.
+- **Distribusjon.** Appen skal bare til egne enheter og installeres fra Xcode. Uten betalt utviklerkonto må den fornyes hver sjuende dag. TestFlight og App Store er ikke med i planen.
 
 ### macOS
 
@@ -675,11 +675,11 @@ Fase 1, 2 og 3 kan gå parallelt i hver sin arbeidskopi. Det forutsetter at type
 - Rotasjon og iPad.
 - Haptikk, og fritekst hvis skjermtastaturet holder.
 - Robust livssyklus og måling av strømbruk.
-- TestFlight, hvis det finnes en utviklerkonto.
+- Ett kommandokall som bygger og installerer på en tilkoblet enhet.
 
 **Ferdig når:**
 
-- Appen kan installeres på telefonen uten kabel, eller rett fra Xcode hvis det ikke finnes konto.
+- Appen kan installeres på egne enheter med ett kommandokall.
 - Sjekklisten for enhetstesting er bestått.
 
 ### Fase 6: Fullt innhold og kartversjoner
@@ -761,18 +761,21 @@ Fase 1, 2 og 3 kan gå parallelt i hver sin arbeidskopi. Det forutsetter at type
 
 ## 17. Avklaringer
 
-Planen har et forslag til hver, så arbeidet kan starte uten svar. Den første bør likevel bekreftes før Fase 0.
+Avgjort 2026-12-05:
+
+- Teknologivalget i ADR 0001 er godtatt.
+- Repoet ligger åpent på GitHub under `FredricW/kartspill`.
+- iOS-appen skal bare til egne enheter.
+
+Disse står åpne. Planen har et forslag til hver, så arbeidet kan starte uten svar.
 
 | Spørsmål | Forslag |
 | --- | --- |
-| Godtas teknologivalget i ADR 0001? | Ja. Fase 0 er laget for å avkrefte det billig. |
 | Hva skal spillet hete? | «Kartspill» er arbeidsnavn. «Stedsans» er et forslag. |
-| Hvordan skal iOS-appen distribueres? | Egne enheter først. TestFlight krever betalt utviklerkonto. |
-| Skal repoet ligge på GitHub? | Privat under `FredricW/kartspill`. Det er ikke opprettet. |
 | Hvilke land skal det spørres om? | 196, slik kapittel 6 beskriver. |
 | Hvilke språk? | Bokmål og engelsk. Samiske og kvenske navn godtas som svar. |
 | Hvilke eldre utgaver skal med? | 2020, i tillegg til 2026 og 2028. |
-| Hvilken lisens skal koden ha? | Ikke valgt. Betyr først noe hvis repoet blir åpent. |
+| Hvilken lisens skal koden ha? | Ikke valgt. Repoet er åpent, og uten lisens har andre ikke lov til å bruke koden. |
 
 ## 18. Hva som er bekreftet, og hva som ikke er det
 
