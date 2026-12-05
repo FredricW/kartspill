@@ -1,0 +1,16 @@
+<!doctype html>
+<html lang="nb">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no" />
+    <title>Kartspill</title>
+    <link data-trunk rel="rust" href="../../crates/kart-app/Cargo.toml" data-bin="kart-app" data-wasm-opt="z" data-wasm-opt-params="--all-features" />
+    <style>
+      html, body { margin: 0; height: 100%; overflow: hidden; background: #9ec2db; touch-action: none; }
+      canvas { display: block; width: 100%; height: 100%; }
+    </style>
+  </head>
+  <body>
+    <canvas id="kart"></canvas>
+  </body>
+</html>

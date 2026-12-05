@@ -13,3 +13,6 @@ node_modules
 /platforms/ios/build
 
 .DS_Store
+
+# Testgeometrien til spiken lages med `just spike-data`
+/assets/spike
