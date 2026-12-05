@@ -1,0 +1,817 @@
+# Plan for full implementasjon
+
+- **Sist oppdatert:** 2026-12-05
+- **Status:** Forslag. Ingen kode er skrevet.
+- **Beslutningsgrunnlag:** [ADR 0001: Teknologivalg](adr/0001-teknologivalg.md)
+
+## 1. Sammendrag
+
+Spillet bygges i Rust som ett workspace med fem crates. En kjerne uten I/O eier all spillogikk. En egen renderer på wgpu tegner kartet fra ferdig triangulert geometri. egui og eframe gir grensesnitt, vindu og input på iOS, macOS, Linux og web. En datapipeline gjør åpne kartdata om til kartpakker som legges inn i appen, så spillet aldri trenger nett.
+
+Tre valg bærer resten av planen:
+
+1. **Egen kartrenderer i stedet for GPUI.** GPUI fikk iOS-støtte i oktober 2026, men mangler pinch-zoom på berøringsskjerm og må bygge alle stier på nytt på CPU i hver frame under zoom. Begrunnelsen står i [ADR 0001](adr/0001-teknologivalg.md).
+2. **Kartversjoner ligger i datamodellen fra start.** Hver inndeling er en utgave med gyldighetsdato. Enheter har en identitet som overlever nye numre og nye utgaver, så fremdriften din følger med når kartet endres.
+3. **Risikoen tas først.** Fase 0 beviser at samme kode tegner et ekte kommunekart flytende på iPhone, Mac, Linux og web før noe annet bygges.
+
+Etter Fase 0 kan data, spillkjerne og renderer bygges parallelt. Første spillbare versjon er Fase 4: Europa og norske fylker i begge spillretninger på Mac, Linux og iPhone.
+
+## 2. Mål og avgrensning
+
+### Krav fra bestillingen
+
+| Krav | Hvordan planen møter det |
+| --- | --- |
+| Tegnet med vektor | Polygoner tegnes som geometri på GPU og er skarpe på alle zoomnivåer. Ingen bildefliser. |
+| iOS, macOS og Linux (Omarchy) | Én Rust-kodebase. Wayland er førstevalg på Linux. |
+| Høy ytelse, føles native | Statisk geometri på GPU, tegning bare når noe endrer seg, mål om 120 fps under zoom. |
+| Web skal være mulig | Kjernen og rendereren kompileres til WebAssembly i CI fra første dag. Web-skallet kommer i Fase 8. |
+| Navn til sted, og sted til navn | To spillmoduser i samme spillmotor (kapittel 9). |
+| Verdensdeler med land | Kartpakken `verden` med ett kart per verdensdel. |
+| Norge med fylker og kommuner | Kartpakken `norge` med nivåene kommune, fylke og landsdel. |
+| Kartversjoner | Utgaver med gyldighetsdato, stabil identitet og endringslogg (kapittel 5). |
+| Landemerker senere | Formatet har plass til punkter fra versjon 1. Spillmodusen kommer i Fase 9. |
+| Fungerer offline | All data ligger i appen. Appen har ingen nettverkskode (kapittel 13). |
+
+### Tolkninger
+
+Bestillingen åpner for flere lesninger. Planen bygger på disse, og de er billige å endre nå:
+
+- **«Plassere» betyr å trykke på riktig område.** For punkter betyr det å sette en nål. Å dra et omriss på plass som i et puslespill er en mulig senere modus.
+- **«Verdensdeler» betyr ett kart per verdensdel der landene er spørsmålene.** Å plassere selve verdensdelene på et verdenskart faller ut av grupperingsmodellen og tas med.
+- **Kommuner kan spilles for hele landet eller ett fylke om gangen.** 357 kommuner i én runde er for mye for de fleste.
+- **Bokmål er hovedspråk, engelsk kommer som nummer to.**
+
+### Ikke med i versjon 1
+
+- Android og Windows. Arkitekturen stenger dem ikke ute.
+- Kontoer, synkronisering, flerspiller og telemetri.
+- Nedlasting av nye kartpakker over nett. Formatet tillater det senere.
+- Gatekart, terreng og bildefliser.
+- Spilling med skjermleser.
+
+## 3. Teknologivalg
+
+| Lag | Valg | Begrunnelse |
+| --- | --- | --- |
+| Språk | Rust, stabil kanal | Én kodebase for alle mål, også WebAssembly. |
+| Kartrendering | Egen renderer på wgpu | Geometrien ligger i statiske buffere. Zoom endrer én transformasjon. Bruker bare det WebGL2 også har. |
+| Grensesnitt og skall | egui 0.38 med eframe | Dekker gester, trygt område og tastatur på iOS, og WebGPU eller WebGL2 på web. Kan testes uten skjerm. |
+| Vindu og input | winit 0.30 gjennom eframe | Wayland, macOS og iOS. |
+| Datapipeline | Rust-verktøy, mapshaper og GDAL | mapshaper forenkler uten å lage glipper mellom naboer. GDAL trengs for å lese Kartverkets FGDB-filer. Begge brukes bare når data bygges, aldri i appen. |
+| Filformat | Egen kartpakke, serialisert med postcard | Lite, raskt å lese og enkelt å versjonere. |
+
+**wgpu-versjonen følger egui.** egui 0.38 bruker wgpu 30, mens nyeste er 31. Versjonen settes ett sted i workspace-et og løftes sammen med egui.
+
+**Hvis eframe ikke holder på iOS**, finnes det to trinn til med samme grensesnittkode: egen winit-løkke, og til slutt et lite UIKit-skall som sender berøring til Rust. Se ADR-en.
+
+## 4. Arkitektur
+
+```text
+                 ┌──────────────────────────────────────────────┐
+                 │ kart-app   eframe-skall, lagring, lyd,       │
+                 │            haptikk, inngang per plattform    │
+                 └───────────────┬──────────────────────────────┘
+                                 │
+                 ┌───────────────▼──────────────────────────────┐
+                 │ kart-ui    skjermer, komponenter, tema,      │
+                 │            språk, kartvisning (egui)         │
+                 └───────┬──────────────────────┬───────────────┘
+                         │                      │
+          ┌──────────────▼─────────┐   ┌────────▼────────────────┐
+          │ kart-render            │   │ kart-core               │
+          │ wgpu: flater, grenser, ├──►│ modell, kartpakke,      │
+          │ markører, detaljnivå   │   │ spillmotor, treffsjekk, │
+          └────────────────────────┘   │ kamera, fremdrift       │
+                                       └────────▲────────────────┘
+                                                │
+                                       ┌────────┴────────────────┐
+                                       │ kart-tools              │
+                                       │ pipeline, validering,   │
+                                       │ forhåndsvisning         │
+                                       └─────────────────────────┘
+```
+
+### Crates
+
+| Crate | Ansvar | Får ikke bruke |
+| --- | --- | --- |
+| `kart-core` | Domenemodell, lesing og skriving av kartpakker, spillmotor, treffsjekk, kameramatematikk, navnesammenligning, fremdrift. | Filer, klokke, tilfeldighet uten frø, wgpu, egui, winit, `unsafe`. |
+| `kart-render` | Tegner et kart med wgpu. Får enhet, kø og mål utenfra. | egui, winit. |
+| `kart-ui` | Skjermer, komponenter, tema, tekster, og limet mellom egui og rendereren. | eframe, plattformkode. |
+| `kart-app` | eframe-appen, lagring, lyd, haptikk og inngangspunkt for skrivebord, iOS og web. | Spilleregler. |
+| `kart-tools` | Kommandolinjeverktøy som henter kilder, bygger og validerer kartpakker og lager forhåndsvisninger. | Kjører aldri i appen. |
+
+### Regler som holder arkitekturen ren
+
+- **Kjernen er en tilstandsmaskin.** Den tar imot handlinger og gir tilbake ny tilstand og en liste med effekter (lyd, haptikk, lagring, kamerabevegelse). Den gjør aldri effektene selv. Da kan en hel runde spilles i en test.
+- **Tid og tilfeldighet kommer utenfra.** Klokken og frøet sendes inn, så utgavevalg og spørsmålsrekkefølge kan testes.
+- **Rendereren kjenner ikke spillet.** Den får et kart, et kamera og en farge per område.
+- **Grensesnittet er en funksjon av tilstanden.** Skjermene leser tilstand og sender handlinger.
+- **`kart-core` og `kart-render` skal alltid kompilere til `wasm32-unknown-unknown`.** CI sjekker det fra Fase 0.
+
+### Mappestruktur
+
+```text
+kartspill/
+├─ Cargo.toml                 workspace, felles avhengigheter og lint-regler
+├─ crates/                    de fem crate-ene
+├─ data/
+│  ├─ datasets/               definisjoner av datasett, utgaver og brett (TOML)
+│  ├─ registry/               stabile enhets-ID-er (genereres, sjekkes inn)
+│  ├─ overrides/              håndrettede navn, skrivemåter og koblinger
+│  └─ sources.lock.toml       adresse, sjekksum, lisens og hentedato per kilde
+├─ assets/
+│  ├─ packs/                  ferdige kartpakker (sjekkes inn)
+│  └─ fonts/
+├─ platforms/                 ios/, macos/, linux/, web/
+└─ docs/
+```
+
+## 5. Domenemodell og kartversjoner
+
+### Begreper
+
+| Begrep | I koden | Betydning | Eksempel |
+| --- | --- | --- | --- |
+| Datasett | `Dataset` | En samling som lever over tid | Norges administrative inndeling |
+| Utgave | `Edition` | Datasettet slik det gjelder fra en dato. Dette er «kartversjonen». | Norge fra 2026-01-01 |
+| Nivå | `Level` | Et lag i hierarkiet i en utgave | kommune, fylke, landsdel |
+| Enhet | `Entity` | Noe det kan spørres om, med identitet på tvers av utgaver | Bergen kommune |
+| Forekomst | `Feature` | Enheten slik den er i én utgave: kode, navn og form | Bergen med nummer 4601 |
+| Kart | `MapGeometry` | Geometrien til en utgave i én projeksjon og ett utsnitt | Europa i flatetro asimutalprojeksjon |
+| Brett | `Board` | Det spilleren velger: kart, nivå og utvalg | Kommuner i Vestland |
+| Kartpakke | `Pack` | Én fil med én utgave: nivåer, kart og brett | `norge-2026.kartpack` |
+| Runde | `Session` | Én gjennomspilling av et brett i én modus | 20 spørsmål, finn på kartet |
+
+### Tre versjonsakser
+
+De tre må ikke blandes sammen:
+
+| Akse | Eksempel | Endres når |
+| --- | --- | --- |
+| Utgave | `norge@2026-01-01` | Virkeligheten endres: grenser, navn eller numre |
+| Revisjon | `rev 3` | Vi retter eller forbedrer dataene for samme utgave |
+| Formatversjon | `format 1` | Filformatet endres |
+
+Appen leser gjeldende formatversjon og den forrige. `kart-tools` kan bygge eldre utgaver på nytt i nytt format.
+
+### Ett geometrilag, flere nivåer
+
+Hver utgave har ett lag med minste enheter: kommuner i Norge og land i verden. Høyere nivåer er grupperinger av disse. Et fylke er mengden av kommunene sine, og en verdensdel er mengden av landene sine.
+
+Det gir fire ting gratis:
+
+- **Fylkeskartet og kommunekartet er garantert like i grensene**, fordi de er samme geometri.
+- **Nye nivåer koster bare en tabell.** Landsdeler i Norge og regioner som Vest-Afrika og Karibia blir egne brett.
+- **Delbrett krever ikke egne data.** «Kommuner i Vestland» er kommunekartet med et filter og et kamerautsnitt.
+- **Grenselinjer tegnes riktig per nivå.** Hver delte grense vet hvilke enheter den skiller, så fylkesbrettet tegner bare grensene mellom fylker.
+
+Land som ligger i to verdensdeler, som Russland, Tyrkia og Kasakhstan, legges i én verdensdel i grupperingen, men kan spørres om på begge verdensdelskartene. Valget ligger i en datafil.
+
+### Stabil identitet
+
+Kommunenumre er ikke stabile. Bergen hadde nummer 1201 til og med 2019 og har 4601 fra 2020. Drammen har hatt tre numre siden 2019. Fremdrift kan derfor ikke lagres på nummer.
+
+- **Hver enhet får en ID fra et register i repoet** (`data/registry/`). ID-en tildeles én gang, betyr ingenting i seg selv, og blir aldri endret eller brukt om igjen.
+- **Samme enhet i ny utgave beholder ID-en.** Pipelinen kobler forekomster til enheter i denne rekkefølgen: SSBs endringstabell for numre, deretter likt navn og tilnærmet lik form. Et nytt nummer alene gir ikke ny enhet.
+- **Sammenslåinger og delinger gir nye enheter** med lenker til forgjengerne.
+- **Fremdrift følger enheten.** Når en enhet erstattes av en ny med samme navn, arves fremdriften. Vest-Lofoten starter på null, mens et Ålesund som har fått endret grense, beholder sin.
+- **Koblingene kan overstyres for hånd** i `data/overrides/`. Pipelinen skriver ut en endringslogg mellom to utgaver, som leses gjennom før den sjekkes inn.
+
+### Valg av utgave i appen
+
+- **Automatisk er standard.** Appen bruker utgaven med seneste gyldighetsdato som ikke ligger frem i tid, målt mot enhetens klokke. Det krever ikke nett.
+- **Kommende utgaver kan ligge klare.** En utgave med gyldighetsdato 2028-01-01 tas i bruk av seg selv den dagen.
+- **Brukeren kan låse en utgave** i innstillingene, for eksempel for å øve på fylkene fra 2020.
+- **Når gjeldende utgave skifter**, viser appen hva som er nytt og tilbyr en runde med bare endringene.
+- **Hvert resultat lagres med utgaven det ble spilt på.**
+
+### Utgaver for Norge
+
+Tallene er hentet fra SSBs klassifikasjoner 131 og 104 den 2026-12-05.
+
+| Gyldig fra | Fylker | Kommuner | Hva som endret seg | I planen |
+| --- | --- | --- | --- | --- |
+| 2028-01-01 | 15 | 356 | Moskenes og Vestvågøy blir Vest-Lofoten (1876). Gran flyttes fra Innlandet til Akershus og får nummer 3244. | Fase 6, bygges fra oppskrift |
+| 2026-01-01 | 15 | 357 | Små arealer flyttet mellom Indre Østfold og Nordre Follo og Vestby. Flerspråklige navn for Oslo, Steinkjer og Lyngen. | Fase 1, gjeldende |
+| 2024-01-01 | 15 | 357 | Viken, Vestfold og Telemark og Troms og Finnmark ble delt. Haram ble skilt ut fra Ålesund. | Kan legges til |
+| 2020-01-01 | 11 | 356 | Regionreformen. | Fase 6 |
+| 2018-01-01 | 18 | 422 | Trøndelagsfylkene ble slått sammen. | Kan legges til |
+| Før 2018 | 19 | – | Inndelingen de fleste voksne lærte. | Kan legges til |
+
+Tallet 356 for 2028 er regnet ut fra endringene og er ikke en publisert størrelse.
+
+### Slik beskrives en kommende utgave
+
+Begge endringene i 2028 kan utledes av 2026-geometrien. Utgaven kan derfor bygges nå og bygges på nytt fra Kartverkets data når de kommer, som en ny revisjon av samme utgave.
+
+```toml
+# data/datasets/norge/editions/2028.toml
+valid_from = "2028-01-01"
+derive_from = "2026"
+
+[[merge]]
+from = ["1860", "1874"]          # Vestvågøy og Moskenes
+into = { code = "1876", name = "Vest-Lofoten" }
+
+[[move]]
+unit = "3446"                    # Gran
+new_code = "3244"
+new_parent = "32"                # fra Innlandet til Akershus
+```
+
+Oppskrifter finnes bare i pipelinen. Appen leser alltid komplette kartpakker.
+
+## 6. Datakilder og lisenser
+
+| Innhold | Kilde | Lisens | Bekreftet 2026-12-05 |
+| --- | --- | --- | --- |
+| Kommune- og fylkesgrenser | Kartverket, «Administrative enheter kommuner» og «fylker» | CC BY 4.0 | Oppdateres årlig. Referansedato 2026-01-01. Fast nedlastingsadresse for GeoJSON i EPSG:25833. |
+| Eldre inndelinger | Kartverket, «Administrative enheter – historiske versjoner» | CC BY 4.0 | 37 datasett. Samlet per år for 1997–2018, og egne for kommuner og fylker for 2019–2026. |
+| Kystlinje og hav | Kartverket, N250 og N1000 Kartdata | Åpne data | N1000 har lagene `N1000_Arealdekke_omrade`, `N1000_Arealdekke_grense` og `N1000_AdministrativeOmråder_omrade`. Bare FGDB, GML, PostGIS og SOSI. |
+| Numre, navn og endringer over tid | SSB Klass, klassifikasjon 131 og 104 | SSBs vilkår, bekreftes i Fase 1 | API-et gir alle utgaver med gyldighetsdato og en endringstabell mellom to datoer. |
+| Landegrenser | Natural Earth 5.1.2, 1:10 mill. | Fritt, ingen vilkår | Siste utgivelse er fra mai 2022. |
+| Landnavn på norsk og engelsk | Unicode CLDR | Unicode-lisensen | Ikke hentet i dag. |
+| Skrift | Inter | SIL OFL 1.1 | Ikke hentet i dag. |
+
+Navngiving av Kartverket og SSB vises på en egen skjerm i appen, i README og i metadataene til hver kartpakke.
+
+### Fallgruver i dataene
+
+Disse er sett i dataene i dag, og hver av dem må løses i pipelinen:
+
+- **Kommuneflatene inneholder sjø.** Kartverket skriver at kommunefilen «inneheld grunnlinje og 1 nautisk mil langs kysten». De 357 kommunene består av bare 365 polygoner, altså uten øyer og fjorder. Flatene må klippes mot hav før de ligner kartet folk kjenner.
+- **Det ferdig kystklippede datasettet er lagt ned.** «Norske fylker og kommuner illustrasjonsdata (klippet etter kyst)» ble avviklet 5. august 2025, med alle historiske versjoner. Det var uoffisielt og vedlikeholdes ikke lenger. Vi må klippe selv.
+- **Kommunefilen har UTF-8 BOM** og er 74 MB utpakket. Den blander 357 flater og 27 380 grenselinjer i én samling, med 1,5 millioner punkter til sammen.
+- **Grenselinjene er merket med type**, for eksempel `Fylkesgrense`. Det kan brukes til å skille kommunegrense, fylkesgrense og riksgrense.
+- **Offisielle navn er flerspråklige.** Oslo kommune heter offisielt «Oslo - Oslove» fra 2026, og Finnmark fylke heter «Finnmark - Finnmárku - Finmarkku». Spillet må vise ett navn om gangen og godta alle som svar.
+- **Natural Earth er ikke oppdatert siden 2022.** Grensene holder, men navn må komme fra CLDR.
+
+Disse er kjente fallgruver som ikke er sjekket i dag, og som bekreftes i Fase 1:
+
+- **Omstridte områder.** Natural Earth tegner dem etter hvem som kontrollerer dem, og har egne varianter per synspunkt. Hvilken variant vi bruker, og hva som rettes for hånd, er et redaksjonelt valg som skrives ned (se under).
+- **Datolinjen.** Russland, Fiji og Aleutene krysser 180 grader. Projeksjonen må klippe riktig, ellers trekkes det streker tvers over kartet.
+- **Manglende landkoder.** Feltet `ISO_A3` i Natural Earth er `-99` for blant annet Frankrike og Norge. Pipelinen bruker `ADM0_A3` og en rettetabell.
+
+### Redaksjonelle valg for verdenskartet
+
+Disse skrives ned i `data/datasets/verden/POLICY.md` og ligger som data, ikke som kode:
+
+- **Hvilke land det spørres om.** Forslag: de 193 medlemslandene i FN, pluss Vatikanstaten, Palestina og Kosovo, som Norge anerkjenner. Det gir 196. Taiwan, Vest-Sahara og avhengige områder tegnes, men det spørres ikke om dem.
+- **Omstridte grenser** tegnes slik norske myndigheter ser dem.
+- **Verdensdel for land som ligger i to.**
+- **Oversjøiske områder** som Fransk Guyana tegnes som en del av moderlandet og er ikke egne spørsmål.
+
+## 7. Datapipeline
+
+Pipelinen kjøres av `kart-tools` og bare når data skal bygges. Resultatet sjekkes inn. Den som bygger appen trenger verken GDAL, mapshaper eller nett.
+
+### Steg
+
+| Steg | Hva som skjer |
+| --- | --- |
+| 1. Hent | Laster ned kilder til `.cache/`, sjekker dem mot `data/sources.lock.toml` og stopper hvis sjekksummen har endret seg. |
+| 2. Normaliser | Fjerner BOM, skiller flater fra linjer, oversetter egenskaper til vårt skjema og sjekker antallet mot SSB. |
+| 3. Landmaske | Trekker hav fra kommuneflatene. Fjerner småøyer under en terskel, men beholder alltid den største flaten til hver enhet. |
+| 4. Projiser | Norge beholder EPSG:25833. Verdensdelene får hver sin flatetro asimutalprojeksjon, og hele verden får Equal Earth. Datolinjen klippes. |
+| 5. Topologi og detaljnivå | mapshaper bygger delte grenser og forenkler til tre eller fire detaljnivåer. Naboer forenkles likt, så det ikke oppstår glipper. |
+| 6. Klassifiser grenser | Hver delt grense får vite hvilke enheter den skiller og om den er kyst, riksgrense, fylkesgrense eller kommunegrense. |
+| 7. Grupper | Kommune til fylke fra de to første sifrene i nummeret. Landsdeler og verdensdeler fra tabeller. |
+| 8. Triangulér | Hver flate deles i trekanter. Summen av trekantene sjekkes mot arealet til flaten. |
+| 9. Ankerpunkter | Etikettpunkt per enhet, og merke på enheter som er for små til å treffe. |
+| 10. Navn | Navn per språk, godkjente skrivemåter og håndrettinger fra `data/overrides/`. |
+| 11. Omgivelser | Naboland og store innsjøer som bakgrunn det ikke kan trykkes på. |
+| 12. Register | Kobler forekomster til enheter, tildeler nye ID-er og skriver endringslogg mot forrige utgave. |
+| 13. Skriv og kontroller | Skriver kartpakken, kjører valideringen og lager forhåndsvisninger. |
+
+### Valg som tas i Fase 1
+
+**Kilde for Norges geometri.** To veier prøves mot hverandre med forhåndsvisninger:
+
+- **Vei A:** Kartverkets nøyaktige grenser minus hav fra N250, forenklet av oss til alle detaljnivåer.
+- **Vei B:** De ferdig generaliserte administrative flatene i N250 og N1000, klippet mot hav i samme serie. Da har Kartverkets kartografer gjort forenklingen.
+
+Vei B er å foretrekke hvis innholdet i lagene holder. Bare lagnavnene er sett så langt, fordi innholdet krever GDAL.
+
+**Detaljnivå og største zoom.** Norskekysten har så mange øyer og fjorder at antall punkter må styres. Tre ting bestemmer det: toleransen per detaljnivå, terskelen for småøyer og hvor langt inn det går an å zoome. De settes ved å måle på ekte data, med et mål om høyst 500 000 punkter i fineste nivå.
+
+### Validering
+
+Bygget stopper hvis ett av disse feiler:
+
+- **Antall.** Hver utgave har så mange enheter som SSB sier: 357 kommuner og 15 fylker for 2026.
+- **Topologi.** Alle ringer er lukket, ingen flater overlapper, og ingen glipper finnes mellom naboer etter forenkling.
+- **Triangulering.** Trekantene dekker flaten innenfor en liten toleranse.
+- **Navn.** Hver enhet har navn på bokmål og engelsk, og alle tegn i alle navn finnes i skriften vi leverer.
+- **Identitet.** Hver forekomst peker på en enhet i registeret, og ingen ID er brukt to ganger i samme nivå.
+- **Naboskap.** Kjente naboer stemmer, for eksempel at Norge grenser til Sverige, Finland og Russland.
+- **Gjentakbarhet.** To bygg av samme kilder gir filer som er like byte for byte.
+
+### Forhåndsvisning
+
+`kart-tools preview` tegner hvert kart og hvert detaljnivå til bilde. Bildene brukes til å se over dataene før de sjekkes inn, og de lar agenter kontrollere resultatet uten å starte appen.
+
+### Slik oppdateres kartet når grenser endres
+
+1. Legg til en utgavefil med gyldighetsdato og enten en kilde eller en oppskrift.
+2. Kjør `kart-tools build norge 2028`.
+3. Les endringsloggen og se over forhåndsvisningene.
+4. Rett eventuelle koblinger og navn i `data/overrides/`.
+5. Sjekk inn kartpakken og registeret, og gi ut en ny versjon av appen.
+
+Kildefilene bør i tillegg lagres et varig sted, for eksempel som vedlegg til en utgivelse i repoet. Kartverkets faste adresser peker alltid på nyeste årgang, så gamle bygg kan ellers ikke gjentas.
+
+## 8. Kartpakkeformatet
+
+En kartpakke er én fil med et lite hode og en nyttelast serialisert med postcard.
+
+```rust
+pub struct Pack {
+    pub meta: PackMeta,          // datasett, utgave, revisjon, kilder og lisenser
+    pub levels: Vec<Level>,      // 0 er minste enhet, deretter grupperinger
+    pub maps: Vec<MapGeometry>,  // ett per projeksjon og utsnitt
+    pub boards: Vec<Board>,      // det spilleren kan velge
+}
+
+pub struct Feature {
+    pub entity: EntityId,        // stabil på tvers av utgaver
+    pub code: String,            // kommunenummer eller landkode
+    pub names: Names,            // per språk, med godkjente skrivemåter
+    pub parent: Option<u32>,     // indeks i nivået over
+}
+
+pub struct MapGeometry {
+    pub projection: Projection,
+    pub bounds: Rect,
+    pub lods: Vec<Lod>,            // fra grovest til finest
+    pub anchors: Vec<Anchor>,      // etikettpunkt og eventuelt merke
+    pub context: Vec<ContextLayer>,
+    pub points: Vec<PointFeature>, // landemerker, tomt i versjon 1
+}
+
+pub struct Lod {
+    pub tolerance: f32,          // største forenklingsfeil i kartenheter
+    pub vertices: Vec<i32>,      // x og y, delta-kodet
+    pub arcs: Vec<Arc>,          // delt grense: enhet til venstre og høyre, klasse
+    pub shapes: Vec<Shape>,      // per minste enhet: ringer og trekanter
+}
+```
+
+Valgene bak formatet:
+
+- **Koordinatene er heltall i et rutenett per kart**, lagret som forskjeller fra forrige punkt. postcard lagrer små tall i én byte, så filene blir små uten egen komprimering.
+- **Delte grenser lagres én gang.** Det sparer plass og gjør at grenselinjer tegnes én gang.
+- **Trekantene lages når pakken bygges.** Da kan de valideres, og appen slipper arbeidet ved oppstart.
+- **Projeksjonen følger med**, så appen senere kan plassere en lengde- og breddegrad på kartet, for eksempel et landemerke.
+- **Hodet har et kjennemerke og en formatversjon**, så en gammel app kan avvise en fil den ikke forstår med en ordentlig feilmelding.
+- **En liten katalog legges ved siden av pakkene.** Den lister brett, utgaver og omriss til miniatyrer, så startskjermen kan tegnes uten å lese hele pakker.
+
+Mål for størrelse: høyst 8 MB per kartpakke. Trekantene er den største delen. Blir pakkene for store, kan trianguleringen flyttes til appen, mot at et brett åpner litt tregere.
+
+## 9. Spillmotoren
+
+### Moduser
+
+| Modus | Du får | Du gjør | Svarform |
+| --- | --- | --- | --- |
+| Finn på kartet | Et navn | Trykker på området | Trykk. Nål for punkter. |
+| Hva heter dette? | Et uthevet område | Velger eller skriver navnet | Fire valg, eller fritekst |
+| Øving | En blanding styrt av hva du kan | Som over | Som over |
+
+Fire valg er standard på berøringsskjerm. Fritekst er standard med tastatur.
+
+### Regler
+
+- **Finn på kartet.** Riktig på første forsøk gir full uttelling. Ved feil trykk vises navnet på området du traff, så du lærer noe av bommen. Etter tre feil vises riktig svar, og spørsmålet teller som feil.
+- **Hva heter dette?** Kameraet flytter seg til området. De gale alternativene velges blant naboer og enheter i samme gruppe, så de er troverdige.
+- **Fritekst.** Alle offisielle navn godtas, også samiske og kvenske. Store og små bokstaver, bindestrek og mellomrom spiller ingen rolle. Æ, ø og å må skrives riktig, mens andre aksenter er valgfrie. Én skrivefeil i lange navn godtas og vises som «nesten», hvis ikke streng staving er slått på.
+- **Små områder.** Enheter som er for små til å treffe, får en ring rundt seg med et trykkfelt på minst 44 punkter. Det gjelder blant annet Vatikanstaten, Monaco og små øykommuner.
+- **Treffsjekk.** Et trykk treffer først en ring, så flaten det ligger i, så nærmeste flate innenfor en liten avstand.
+
+### Skisse av grensesnittet til kjernen
+
+```rust
+pub enum Action {
+    Start(SessionConfig),
+    TapMap { at: MapPoint, px_per_unit: f32 },
+    Choose(usize),
+    SubmitText(String),
+    Hint,
+    Skip,
+    Next,
+}
+
+pub enum Effect {
+    Feedback(Feedback),
+    MoveCamera(CameraTarget),
+    Sound(Sound),
+    Haptic(Haptic),
+    SaveProgress,
+    Finished(Summary),
+}
+
+impl Session {
+    pub fn handle(&mut self, action: Action, now: Timestamp) -> Vec<Effect>;
+}
+```
+
+### Fremdrift og øving
+
+- **Fremdrift lagres per enhet og retning.** Å finne Tsjad på kartet og å kjenne igjen omrisset er to ferdigheter.
+- **Øving bruker fem bokser** med økende mellomrom: 1, 3, 7, 21 og 60 dager. Riktig svar flytter enheten opp, feil svar flytter den til start.
+- **Kunnskapskartet** fargelegger hvert område etter hvor godt du kan det. Det bruker samme renderer som spillet.
+- **Lagringen er versjonert** og har en migrering per skjemaendring.
+
+## 10. Kartrendering og kamera
+
+### Slik tegnes kartet
+
+Rekkefølgen er hav, omgivelser, flater, indre grenser, kyst og ytre grenser, ringer og nåler. Grensesnittet og etiketter tegnes av egui oppå.
+
+| Del | Teknikk |
+| --- | --- |
+| Flater | Trekanter i én statisk buffer per detaljnivå. Hvert punkt bærer indeksen til enheten sin. Kantutjevning med MSAA 4×. |
+| Farge per enhet | Én liten tekstur med én piksel per enhet. Når et svar gis, skrives noen få piksler, og geometrien røres ikke. |
+| Grenser | Hvert linjestykke er en instans som utvides i skjermrommet. Bredden er lik på alle zoomnivåer, og kanten utjevnes i fragmentskyggeren. |
+| Ringer og nåler | Instanser med avstandsfelt, alltid like store på skjermen. |
+| Etiketter | Tekst fra egui, plassert ved etikettpunktet. |
+
+**Detaljnivå.** Rendereren bruker det groveste nivået der forenklingsfeilen er mindre enn én skjermpiksel. Byttet har en liten treghet, så det ikke flimrer rundt grensen.
+
+**Bare det WebGL2 kan.** Ingen beregningsskyggere og ingen lagringsbuffere. Da virker samme renderer i alle nettlesere.
+
+**Tegner bare ved behov.** Appen tegner en ny frame når input kommer eller en animasjon går. Ellers står den stille og bruker ikke strøm.
+
+### Kamera og gester
+
+| Handling | iOS | macOS | Linux | Web |
+| --- | --- | --- | --- | --- |
+| Panorere | Én finger | Dra, eller to fingre på styreflaten | Dra, eller rulle | Dra eller finger |
+| Zoome | Pinch, dobbelttrykk | Pinch, rullehjul, `+` og `-` | Rullehjul, `+` og `-` | Pinch eller rullehjul |
+| Velge | Trykk | Klikk | Klikk | Trykk eller klikk |
+| Svare | Fire valg | Skriv, eller `1`–`4` | Skriv, eller `1`–`4` | Begge |
+
+- **Treghet og grenser.** Panorering glir ut etter slipp. Kartet kan ikke dras ut av syne, og det fjærer tilbake ved kanten.
+- **Animert kamera.** Kameraet flytter seg mykt til et område etter svar og til hele brettet ved start.
+- **Tastatur.** Hele spillet kan spilles uten mus: piltaster panorerer, `Enter` bekrefter, `Esc` går tilbake.
+- **Pinch på styreflate under Linux mangler** i winit 0.30. Det sjekkes på nytt når winit 0.31 er ute.
+
+egui kjenner igjen selve gestene. Kameramatematikken, tregheten og grensene ligger i `kart-core` og testes uten vindu.
+
+## 11. Brukergrensesnitt
+
+### Skjermer
+
+| Skjerm | Innhold |
+| --- | --- |
+| Hjem | Brett som kort med miniatyrkart og hvor mye du kan. Verden og Norge øverst. |
+| Oppsett | Modus, antall spørsmål og svarform. |
+| Spill | Kartet fyller skjermen. Spørsmål øverst, svarvalg nederst, og hvor langt du er kommet i runden i kanten. |
+| Resultat | Treffprosent, tid og feilene dine vist på kartet. Knapp for å øve på feilene. |
+| Fremdrift | Kunnskapskart og tall per brett. |
+| Innstillinger | Språk, kartversjon, tema, lyd, haptikk, streng staving og nullstilling. |
+| Om | Kilder, lisenser og navngiving. |
+
+### Prinsipper
+
+- **Telefon i høydeformat først.** Skrivebord og nettbrett får samme innhold med kartet større og svarene ved siden av.
+- **Egen visuell stil.** egui ser ikke native ut av seg selv. Spillet får designvariabler for farge, avstand, radius og skrift, og egne komponenter for knapp, kort og ark.
+- **Trygt område** rundt skjermhakk og hjemmestrek respekteres overalt.
+- **Tilbakemelding uten farge alene.** Riktig og galt vises også med ikon og form, så det virker for fargeblinde.
+- **Lyst og mørkt tema** følger systemet.
+- **Redusert bevegelse** følger systeminnstillingen.
+- **Tekster ligger i oppslagstabeller** for bokmål og engelsk.
+
+## 12. Plattformer
+
+### iOS
+
+- **Bygg.** Rust bygges for `aarch64-apple-ios` og lenkes inn i et lite Xcode-prosjekt som genereres med XcodeGen fra `platforms/ios/project.yml`.
+- **120 Hz.** `CADisableMinimumFrameDurationOnPhone` settes i `Info.plist`.
+- **Livssyklus.** Tegning stopper når appen går i bakgrunnen, og fremdrift lagres da.
+- **Haptikk.** Korte støt ved riktig og galt, gjennom UIKit.
+- **Distribusjon.** Egne enheter virker uten betalt konto, men må fornyes hver sjuende dag. TestFlight og App Store krever Apple Developer Program.
+
+### macOS
+
+- **Bygg.** `cargo run` under utvikling, og en `.app` for utgivelse.
+- **Signering og notarisering** trengs bare hvis appen skal deles med andre.
+
+### Linux (Omarchy)
+
+- **Wayland først**, med X11 som reserve.
+- **Hyprland.** Appen har en fast app-ID så vindusregler virker, tåler alle vindusstørrelser og følger brøkskalering.
+- **Pakking.** En `PKGBUILD` for AUR, en `.desktop`-fil og ikon.
+- **Grafikk.** Vulkan gjennom wgpu. OpenGL kan velges med en miljøvariabel hvis driveren lager trøbbel.
+
+### Web
+
+- **Bygg.** `trunk` bygger til statiske filer.
+- **Grafikk.** WebGPU når det finnes, ellers WebGL2.
+- **Offline.** En service worker lagrer app, kartpakker og skrift ved første besøk.
+- **Lagring.** Fremdrift i nettleserens lager.
+- **Publisering.** Hvilken som helst statisk vert.
+
+## 13. Offline og personvern
+
+- **All data ligger i appen.** Kartpakker, skrift og tekster bygges inn. På web hentes de én gang og lagres.
+- **Appen har ingen nettverkskode.** `cargo-deny` forbyr nettverksbiblioteker i avhengighetene til appen, og CI stopper hvis ett kommer inn.
+- **Hver utgivelse prøves i flymodus** på alle plattformer.
+- **Ingenting samles inn.** Fremdrift og innstillinger ligger bare på enheten.
+
+## 14. Kvalitet
+
+### Tester
+
+| Lag | Hva som testes | Hvordan |
+| --- | --- | --- |
+| Kjerne | Regler, poeng, navnesammenligning, utgavevalg, fremdrift | Enhetstester. En hel runde spilles i test. |
+| Kjerne | Treffsjekk og kamera | Egenskapstester mot en enkel fasit |
+| Kartpakke | Lesing, skriving og eldre formatversjoner | Tur-retur-tester og lagrede eksempelfiler |
+| Data | Antall, topologi, navn og identitet | Valideringen i kapittel 7 |
+| Renderer | Hvert kart på faste kamerainnstillinger | Tegning uten skjerm, sammenlignet med lagrede bilder |
+| Grensesnitt | Flyt fra start til resultat | `egui_kittest` |
+| Plattform | Det som ikke kan automatiseres | Sjekkliste per utgivelse på iPhone, Mac og Omarchy |
+
+### Ytelsesmål
+
+Målene justeres etter målingene i Fase 0.
+
+| Mål | Grense |
+| --- | --- |
+| Frametid under zoom og panorering | Under 8,3 ms på skjermer med 120 Hz, under 16,7 ms ellers |
+| Tegning når ingenting skjer | Ingen frames |
+| Fra start til brukbar app | Under 1 sekund på iPhone og skrivebord, under 3 sekunder første gang på web |
+| Åpne et brett | Under 150 ms |
+| Størrelse | Under 40 MB installert på iOS, under 5 MB komprimert WebAssembly |
+
+### CI
+
+| Jobb | Kjører |
+| --- | --- |
+| Lint | `cargo fmt --check` og `cargo clippy` uten advarsler |
+| Test | Alle tester på Linux og macOS |
+| Mål | `cargo check` for `wasm32-unknown-unknown` og `aarch64-apple-ios` |
+| Avhengigheter | `cargo-deny` for lisenser, sårbarheter og nettverksforbudet |
+| Data | Validering av innsjekkede kartpakker |
+| Bilder | Bildesammenligning av renderer og grensesnitt |
+
+macOS-kjøring er dyr i private repoer, så den begrenses til det som trenger Metal eller iOS-målet.
+
+## 15. Faser
+
+Anslagene er grove og gjelder én utvikler som styrer agenter.
+
+| Fase | Innhold | Arbeidsdager | Avhenger av |
+| --- | --- | --- | --- |
+| 0 | Fundament og risikospike | 3–5 | – |
+| 1 | Datapipeline og kartpakker | 6–9 | 0 |
+| 2 | Spillkjerne | 4–6 | 0 |
+| 3 | Kartrenderer og kamera | 5–8 | 0 |
+| 4 | Grensesnitt og første spillbare versjon | 6–9 | 1, 2, 3 |
+| 5 | iOS-kvalitet og distribusjon | 4–6 | 4 |
+| 6 | Fullt innhold og kartversjoner | 5–8 | 4 |
+| 7 | Læring og finpuss | 5–7 | 6 |
+| 8 | Web | 3–5 | 4 |
+| 9 | Landemerker | 5–8 | 6 |
+| 10 | Utgivelse og drift | 2–4 | 5, 7 |
+
+Fase 1, 2 og 3 kan gå parallelt i hver sin arbeidskopi. Det forutsetter at typene i kartpakken og en liten håndlaget testpakke lages først, som første oppgave i Fase 1.
+
+### Fase 0: Fundament og risikospike
+
+**Mål:** Bevise at stakken holder på alle fire mål, med ekte data, før noe bygges på den.
+
+- Installer Rust med målene for iOS, iOS-simulator og WebAssembly, en iOS-simulator i Xcode, og `trunk`, `xcodegen`, `cargo-deny` og `just`.
+- Lag workspace-et med de fem crate-ene, lint-regler, `justfile`, `CLAUDE.md` med kommandoene, og CI.
+- Lag en spike-app i eframe som leser Kartverkets kommunefil rått, triangulerer den og tegner 357 flater med grenser gjennom egui sin wgpu-tilbakeringing. Legg på panorering, zoom, trykk og en måler for frametid.
+- Kjør den på Mac, Omarchy, iPhone-simulator, en fysisk iPhone og i Chrome og Safari, også med WebGL2 tvunget. Prøven på Omarchy og på en fysisk iPhone må du gjøre selv.
+- Mål frametid under zoom, oppstartstid og størrelser. Prøv pinch, trygt område, 120 Hz, bakgrunn og forgrunn, og skjermtastatur på iPhone.
+
+**Avgjøres her:** eframe direkte på iOS eller egen winit-løkke, og om MSAA 4× holder overalt.
+
+**Ferdig når:**
+
+- Samme kode kjører på alle fire mål.
+- Pinch-zoom over minst 300 000 trekanter holder skjermens oppdateringsfrekvens på en fysisk iPhone.
+- Appen tegner ingenting når den står i ro.
+- Funnene er skrevet inn i ADR 0001, og statusen er satt til vedtatt eller endret.
+
+### Fase 1: Datapipeline og kartpakker
+
+**Mål:** Gjentakbare kartpakker for Norge 2026 og verden 2026.
+
+- Definer typene i kartpakken, leser og skriver, og en håndlaget testpakke.
+- Lag kommandoene `fetch`, `build`, `validate`, `preview` og `diff` i `kart-tools`.
+- Velg kilde for Norges geometri (vei A eller B) og sett detaljnivåer med ekte målinger.
+- Bygg Norge: landmaske, grenseklasser, grupper, navn på norsk, samisk og kvensk, ankerpunkter.
+- Bygg verden: landliste etter de redaksjonelle valgene, sju projeksjoner, navn fra CLDR, regioner.
+- Lag registeret over enheter og den første endringsloggen.
+- Skriv formatet ned i `docs/kartpakke.md`.
+
+**Ferdig når:**
+
+- Ett kommandokall bygger begge pakkene, og to bygg gir like filer.
+- Valideringen er grønn.
+- Forhåndsvisningene er sett over av et menneske.
+
+### Fase 2: Spillkjerne
+
+**Mål:** Hele spillet kan spilles uten grensesnitt.
+
+- Domenemodellen, katalogen og valg av utgave etter dato.
+- Rundens tilstandsmaskin med begge moduser, poeng og oppsummering.
+- Treffsjekk med romlig indeks, ringer for små enheter og toleranse.
+- Navnesammenligning og valg av gale alternativer.
+- Fremdrift, bokser og arv av fremdrift mellom utgaver.
+- En tekstbasert spiller i `kart-tools` til utprøving.
+
+**Ferdig når:**
+
+- En hel runde i hver modus spilles i en test.
+- Egenskapstestene for treffsjekk og kamera er grønne.
+- Kjernen kompilerer til WebAssembly.
+
+### Fase 3: Kartrenderer og kamera
+
+**Mål:** Alle kart tegnes riktig og flytende.
+
+- Flater med farge per enhet, grenser per nivå, ringer, nåler og omgivelser.
+- Valg av detaljnivå etter zoom.
+- Kamera med treghet, grenser, fjæring og animerte overganger.
+- Tegning uten skjerm til bilde, til tester og forhåndsvisning.
+- En måler som kjører en fast kamerabevegelse og rapporterer frametid.
+
+**Ferdig når:**
+
+- Bildetestene for alle kart i begge pakkene er grønne.
+- Ytelsesmålene i kapittel 14 nås på Mac og iPhone.
+- Bytte av detaljnivå ikke synes.
+
+### Fase 4: Grensesnitt og første spillbare versjon
+
+**Mål:** Europa og norske fylker kan spilles i begge moduser.
+
+- Designvariabler, tema og egne komponenter.
+- Skjermene hjem, oppsett, spill, resultat og innstillinger.
+- Oppsett for telefon i høydeformat og for skrivebord.
+- Spilling med bare tastatur.
+- Lagring av fremdrift og innstillinger.
+- Tekster på bokmål og engelsk.
+- Tester av flyten fra start til resultat.
+
+**Ferdig når:**
+
+- Begge brettene kan spilles i begge moduser på Mac, Omarchy og en iPhone med utviklerbygg.
+- Fremdriften overlever en omstart.
+- Alt virker i flymodus.
+
+### Fase 5: iOS-kvalitet og distribusjon
+
+**Mål:** Appen oppfører seg som en ordentlig iPhone-app.
+
+- Xcode-prosjekt fra XcodeGen, ikon og oppstartsskjerm.
+- Rotasjon og iPad.
+- Haptikk, og fritekst hvis skjermtastaturet holder.
+- Robust livssyklus og måling av strømbruk.
+- TestFlight, hvis det finnes en utviklerkonto.
+
+**Ferdig når:**
+
+- Appen kan installeres på telefonen uten kabel, eller rett fra Xcode hvis det ikke finnes konto.
+- Sjekklisten for enhetstesting er bestått.
+
+### Fase 6: Fullt innhold og kartversjoner
+
+**Mål:** Alt innholdet fra bestillingen, og flere utgaver side om side.
+
+- Alle verdensdelene, hele verden, og brettet der verdensdelene plasseres.
+- Regioner som delbrett, for eksempel Vest-Afrika og Karibia.
+- Kommuner for hele landet og per fylke, og landsdeler.
+- Utgaven for 2020 fra Kartverkets historiske data, og utgaven for 2028 fra oppskrift.
+- Valg av kartversjon i innstillingene, skjermen «nytt i kartet» og runden med bare endringene.
+
+**Ferdig når:**
+
+- Brukeren kan bytte mellom 2020, 2026 og 2028.
+- Fremdrift for uendrede enheter følger med mellom utgavene.
+- Oppskriften for oppdatering i kapittel 7 er fulgt fra start til slutt for 2028.
+
+### Fase 7: Læring og finpuss
+
+**Mål:** Spillet er godt å bruke over tid.
+
+- Øvingsmodus med bokser, og kunnskapskartet.
+- Lyd, animasjoner og overganger.
+- Fargeblindtrygg palett og redusert bevegelse.
+- Gjennomgang av ytelse og strømbruk.
+- Tomme tilstander og feilmeldinger.
+
+**Ferdig når:** En ny bruker kan lære seg alle fylkene uten å lese en forklaring, og ytelsesmålene holder fortsatt.
+
+### Fase 8: Web
+
+**Mål:** Samme spill i nettleseren, også uten nett etter første besøk.
+
+- Bygg med `trunk` og inngangspunkt for web.
+- Lagring i nettleseren.
+- Service worker og manifest.
+- Prøving i Safari på iPhone, Chrome og Firefox, også med WebGL2.
+- Publisering til en statisk vert.
+
+**Ferdig når:** Spillet kan installeres som app fra nettleseren og virker i flymodus.
+
+### Fase 9: Landemerker
+
+**Mål:** Punkter spilles på samme måte som flater.
+
+- Punkter i pipelinen og i rendereren.
+- Modusen der du setter en nål, med poeng etter avstand.
+- Modusen der en nål vises og du sier navnet.
+- Første pakker: hovedsteder, norske byer og fjelltopper.
+
+**Ferdig når:** Minst ett brett med punkter kan spilles i begge retninger på alle plattformer.
+
+### Fase 10: Utgivelse og drift
+
+**Mål:** En ny versjon kan gis ut med én kommando, og kartet kan oppdateres hvert år.
+
+- Utgivelser fra en tagg: `.app` for macOS, pakke for Linux, arkiv for iOS og publisering av web.
+- Versjonsnummer og endringslogg.
+- En tørrkjøring av den årlige dataoppdateringen.
+- Fast rutine for å løfte egui, wgpu og winit.
+
+**Ferdig når:** Versjon 1.0 er gitt ut på alle plattformene som er valgt.
+
+## 16. Risiko
+
+| Risiko | Konsekvens | Tiltak |
+| --- | --- | --- |
+| eframe eller winit har svakheter på iOS | Forsinkelse i Fase 0 eller 5 | Prøves først. Tre trinn i reserveplanen med samme grensesnittkode. |
+| Norskekysten gir for mye geometri | Treg zoom eller store filer | Tre spaker: toleranse, øyterskel og største zoom. Settes med målinger i Fase 1. |
+| Forenkling lager glipper eller overlapp | Stygt kart og gale treff | Forenkling på delt topologi, og validering som stopper bygget. |
+| Kystklippingen gir dårlige former | Kartet ligner ikke det folk kjenner | To veier prøves mot hverandre med forhåndsvisninger. |
+| WebGL2 mangler noe rendereren bruker | Web virker bare i noen nettlesere | Rendereren holder seg til WebGL2 fra start, og spiken prøver det. |
+| NVIDIA og Wayland lager trøbbel med Vulkan | Krasj eller flimmer på Omarchy | Prøves i Fase 0. OpenGL som reserve. |
+| egui føles ikke godt nok | Appen virker uferdig | Egen stil tidlig i Fase 4, vurdert på en ekte telefon. |
+| Redaksjonelle valg om grenser og navn er omstridte | Feil eller støtende kart | Valgene skrives ned og ligger som data. |
+| egui, wgpu og winit endrer seg ofte | Oppgraderinger tar tid | Låste versjoner, og oppgradering som egen oppgave. |
+| Omfanget vokser | Første versjon blir aldri ferdig | Fase 4 er en tydelig første leveranse. |
+
+## 17. Avklaringer
+
+Planen har et forslag til hver, så arbeidet kan starte uten svar. Den første bør likevel bekreftes før Fase 0.
+
+| Spørsmål | Forslag |
+| --- | --- |
+| Godtas teknologivalget i ADR 0001? | Ja. Fase 0 er laget for å avkrefte det billig. |
+| Hva skal spillet hete? | «Kartspill» er arbeidsnavn. «Stedsans» er et forslag. |
+| Hvordan skal iOS-appen distribueres? | Egne enheter først. TestFlight krever betalt utviklerkonto. |
+| Skal repoet ligge på GitHub? | Privat under `FredricW/kartspill`. Det er ikke opprettet. |
+| Hvilke land skal det spørres om? | 196, slik kapittel 6 beskriver. |
+| Hvilke språk? | Bokmål og engelsk. Samiske og kvenske navn godtas som svar. |
+| Hvilke eldre utgaver skal med? | 2020, i tillegg til 2026 og 2028. |
+| Hvilken lisens skal koden ha? | Ikke valgt. Betyr først noe hvis repoet blir åpent. |
+
+## 18. Hva som er bekreftet, og hva som ikke er det
+
+### Bekreftet 2026-12-05
+
+| Påstand | Kilde |
+| --- | --- |
+| GPUI har iOS- og web-backend oppstrøms, men ikke pinch på berøring og ikke transformerbare stier | Kildekoden i `zed-industries/zed` på `36c5ebe` |
+| egui 0.38.0 har kode for trygt område på iOS og tar imot pinch, panorering og rå berøring | Kildekoden på taggen `0.38.0` |
+| winit 0.30.13 sender pinch bare på macOS og iOS | `src/event.rs` på taggen `v0.30.13` |
+| 357 kommuner og 15 fylker i 2026, 356 og 11 i 2020, 422 og 18 i 2018, 19 fylker i 2007 | SSB Klass, klassifikasjon 131 og 104 |
+| Endringene 1. januar 2026 | SSB Klass, endringstabellen |
+| Endringene 1. januar 2028 | regjeringen.no |
+| Kommunefilen: 357 flater, 27 380 linjer, 1 534 055 punkter, EPSG:25833, UTF-8 BOM | Nedlastet og åpnet |
+| Kommunefilen inneholder sjøareal | Kartverkets side om grensedata |
+| Det kystklippede datasettet er avviklet | Geonorges varsel |
+| Lagnavnene i N1000 | Lest ut av FGDB-filen |
+| Natural Earth 5.1.2 er siste utgivelse | GitHub-repoet |
+| Rust er ikke installert, og Xcode 26.6 har ingen iOS-simulator | Denne Mac-en |
+
+### Ikke bekreftet
+
+- Hvor godt eframe virker på iOS. Kildekoden bygger for iOS, men README nevner ikke plattformen.
+- Frametider. Ingenting er målt, fordi Rust ikke er installert.
+- Hva lagene i N250 og N1000 inneholder. Bare navnene er sett.
+- At de faste nedlastingsadressene finnes for historiske årganger.
+- Hvordan mapshaper håndterer datolinjen under projeksjon.
+- Hvordan Natural Earth tegner hvert omstridt område.
+- Lisensvilkårene for SSB Klass.
+- Størrelsen på ferdig app og ferdige kartpakker.
+
+### Kilder
+
+- [zed-industries/zed](https://github.com/zed-industries/zed) og [PR #63068](https://github.com/zed-industries/zed/pull/63068)
+- [emilk/egui](https://github.com/emilk/egui) og [rust-windowing/winit](https://github.com/rust-windowing/winit)
+- [SSB Klass, kommuneinndeling](https://data.ssb.no/api/klass/v1/classifications/131) og [fylkesinndeling](https://data.ssb.no/api/klass/v1/classifications/104)
+- [Kommunesammenslåing og fylkesgrensejustering fra 2028, regjeringen.no](https://www.regjeringen.no/no/tema/kommuner-og-regioner/kommunestruktur/nye-kommunenummer-fra-2028/id3167809/)
+- [Grensedata, Kartverket](https://www.kartverket.no/api-og-data/grensedata)
+- [Administrative enheter kommuner, Geonorge](https://kartkatalog.geonorge.no/metadata/administrative-enheter-kommuner/041f1e6e-bdbc-4091-b48f-8a5990f3cc5b)
+- [Administrative enheter – historiske versjoner, Geonorge](https://kartkatalog.geonorge.no/metadata/administrative-enheter-historiske-versjoner/9bc064e3-6c34-4c3a-8421-00290052e9c0)
+- [Varsel om avviklet datasett, Geonorge](https://register.geonorge.no/varsler/norske-fylker-og-kommuner-illustrasjonsdata-2024-klippet-etter-kyst/37dab573-8dcd-46a1-9be6-f43b0a547aac)
+- [Natural Earth](https://github.com/nvkelso/natural-earth-vector)

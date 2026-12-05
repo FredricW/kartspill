@@ -1,0 +1,15 @@
+# Rust
+/target
+
+# Nedlastede kildedata (hentes av pipelinen, se docs/PLAN.md kapittel 7)
+/.cache
+
+# Byggeresultater
+/dist
+node_modules
+
+# Xcode-prosjektet genereres fra platforms/ios/project.yml
+/platforms/ios/*.xcodeproj
+/platforms/ios/build
+
+.DS_Store
