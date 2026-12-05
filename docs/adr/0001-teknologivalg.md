@@ -83,6 +83,26 @@ egui trenger bare inputhendelser og en wgpu-flate. Hvis eframe ikke holder på i
 - Fase 0 når ikke kravene sine (se planen).
 - GPUI får alle disse tre: pinch-gjenkjenning for berøring, stier som kan transformeres uten å bygges på nytt eller en måte å tegne egen GPU-geometri på, og en publisert utgivelse som inneholder iOS og web.
 
+## Funn fra Fase 0
+
+Målt 2026-12-05 med Kartverkets rå kommunefil: 997 043 trekanter og 508 537 grenselinjestykker.
+
+| Mål | Resultat |
+| --- | --- |
+| iOS-simulator (iPhone 17 Pro, iOS 26.5) | eframe starter direkte, uten egen winit-løkke. Trygt område virker. 479 frames på 8 sekunder med median 16,7 ms. Simulatoren er låst til 60 Hz. |
+| Web (Chromium, WebGPU, 2560×1600) | 961 frames på 8 sekunder med median 8,3 ms og verste frame 10,9 ms. |
+| GPU-tid uten skjerm (M3 Max, 1179×2556, MSAA 4×) | Median 1,5 ms per frame, hvorav flatene er 0,7 ms. Opplasting av geometrien tar 50 ms. |
+| I ro | Appen tegner ikke når ingenting endrer seg. |
+
+Det vi lærte:
+
+- **eframe holder på iOS så langt.** Reserveplanen trengs ikke for å starte. Pinch, 120 Hz og skjermtastatur må prøves på en fysisk iPhone.
+- **iOS-simulatoren avviser wgpus standardgrenser.** Appen ber derfor bare om grensene for WebGL2, tilpasset adapteren.
+- **eframe på web har ingen MSAA.** Rendereren må tegne til sitt eget flerpunktsmål der.
+- **Vindusmålinger er ugyldige uten skjerm.** `kart-tools spike-render` tegner til bilde og måler GPU-tid i stedet.
+
+Ikke prøvd ennå: fysisk iPhone, Omarchy, Safari og tvungen WebGL2.
+
 ## Kilder
 
 Alt er hentet 2026-12-05.

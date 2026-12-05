@@ -1,0 +1,24 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: 1.100.1
+          components: rustfmt, clippy
+          targets: wasm32-unknown-unknown
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo fmt --all --check
+      # kart-app bygger inn testgeometri som ikke ligger i repoet, så den
+      # holdes utenfor til kartpakkene finnes (Fase 1).
+      - run: cargo clippy --workspace --exclude kart-app --all-targets -- -D warnings
+      - run: cargo test --workspace --exclude kart-app
+      - run: cargo check -p kart-core -p kart-render --target wasm32-unknown-unknown

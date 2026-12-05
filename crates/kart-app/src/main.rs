@@ -12,6 +12,19 @@ fn main() -> eframe::Result {
             .with_inner_size([1100.0, 800.0]),
         ..Default::default()
     };
+    // Be bare om det rendereren trenger. Standardgrensene i wgpu er høyere enn
+    // det iOS-simulatoren tilbyr, og da nekter den å lage en enhet.
+    if let eframe::egui_wgpu::WgpuSetup::CreateNew(setup) = &mut options.wgpu_options.wgpu_setup {
+        setup.device_descriptor = std::sync::Arc::new(|adapter| {
+            use eframe::egui_wgpu::wgpu;
+            wgpu::DeviceDescriptor {
+                label: Some("kartspill"),
+                required_limits: wgpu::Limits::downlevel_webgl2_defaults()
+                    .using_resolution(adapter.limits()),
+                ..Default::default()
+            }
+        });
+    }
     // Uten vsync viser målingen hvor mye det er å gå på.
     if std::env::var_os("KART_NOVSYNC").is_some() {
         options.wgpu_options.surface.present_mode =
