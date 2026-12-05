@@ -17,7 +17,7 @@ rustup toolchain install
 if ! command -v trunk >/dev/null; then
   tools="$PWD/target/tools"
   mkdir -p "$tools"
-  curl -sSfL "https://github.com/trunk-rs/trunk/releases/download/v${TRUNK_VERSION}/trunk-$(uname -m)-unknown-linux-gnu.tar.gz" \
+  curl -sSfL "https://github.com/trunk-rs/trunk/releases/download/v${TRUNK_VERSION}/trunk-$(uname -m)-unknown-linux-musl.tar.gz" \
     | tar -xz -C "$tools"
   PATH="$tools:$PATH"
 fi
