@@ -11,12 +11,15 @@ if ! command -v cargo >/dev/null; then
   curl -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain none
   . "$HOME/.cargo/env"
 fi
-# rust-toolchain.toml bestemmer versjonen. Bare wasm-målet trengs her.
-rustup target add wasm32-unknown-unknown
+# rust-toolchain.toml bestemmer versjonen og målene.
+rustup toolchain install
 
 if ! command -v trunk >/dev/null; then
+  tools="$PWD/target/tools"
+  mkdir -p "$tools"
   curl -sSfL "https://github.com/trunk-rs/trunk/releases/download/v${TRUNK_VERSION}/trunk-$(uname -m)-unknown-linux-gnu.tar.gz" \
-    | tar -xz -C "$HOME/.cargo/bin"
+    | tar -xz -C "$tools"
+  PATH="$tools:$PATH"
 fi
 
 cd platforms/web
