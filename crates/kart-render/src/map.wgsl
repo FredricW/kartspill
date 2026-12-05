@@ -8,8 +8,8 @@ struct Globals {
     clip_per_unit: vec2<f32>,
     // Størrelsen på visningen i fysiske piksler.
     viewport_px: vec2<f32>,
-    // Bredden på grenselinjer i fysiske piksler.
-    line_width_px: f32,
+    // Fysiske piksler per skjermpunkt. Linjebredder oppgis i skjermpunkter.
+    pixels_per_point: f32,
     _pad: f32,
 };
 
@@ -41,12 +41,18 @@ fn fs_fill(in: FillOutput) -> @location(0) vec4<f32> {
 
 struct LineOutput {
     @builtin(position) position: vec4<f32>,
+    @location(0) @interpolate(flat) color: vec4<f32>,
 };
 
 // Hvert linjestykke er én instans. De seks hjørnene i firkanten regnes ut i
 // skjermrommet, så bredden er den samme på alle zoomnivåer.
 @vertex
-fn vs_line(@builtin(vertex_index) corner: u32, @location(0) segment: vec4<f32>) -> LineOutput {
+fn vs_line(
+    @builtin(vertex_index) corner: u32,
+    @location(0) segment: vec4<f32>,
+    @location(1) width: f32,
+    @location(2) color: vec4<f32>,
+) -> LineOutput {
     let a = to_clip(segment.xy);
     let b = to_clip(segment.zw);
     let half_viewport = globals.viewport_px * 0.5;
@@ -60,17 +66,18 @@ fn vs_line(@builtin(vertex_index) corner: u32, @location(0) segment: vec4<f32>) 
     // Hjørnene 0..5 danner to trekanter: (a-, a+, b-) og (b-, a+, b+).
     let at_b = corner == 2u || corner == 3u || corner == 5u;
     let side = select(-1.0, 1.0, corner == 1u || corner == 4u || corner == 5u);
-    let half_width = globals.line_width_px * 0.5;
+    let half_width = width * globals.pixels_per_point * 0.5;
     let along = select(-half_width, half_width, at_b);
     let base = select(a_px, b_px, at_b);
     let position_px = base + direction * along + normal * side * half_width;
 
     var out: LineOutput;
     out.position = vec4<f32>(position_px / half_viewport, 0.0, 1.0);
+    out.color = color;
     return out;
 }
 
 @fragment
 fn fs_line(in: LineOutput) -> @location(0) vec4<f32> {
-    return vec4<f32>(0.10, 0.13, 0.18, 1.0);
+    return in.color;
 }

@@ -1,0 +1,292 @@
+//! Kartpakkeformatet: én fil med én utgave av et datasett.
+//!
+//! Filen er et hode (kjennemerke og formatversjon) fulgt av en `Pack`
+//! serialisert med postcard. Koordinater er heltall i et rutenett per kart,
+//! lagret som forskjeller fra forrige punkt, så filen blir liten uten
+//! egen komprimering.
+
+use serde::{Deserialize, Serialize};
+
+pub const MAGIC: &[u8; 8] = b"KARTPACK";
+pub const FORMAT_VERSION: u16 = 1;
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Pack {
+    pub meta: PackMeta,
+    /// Nivå 0 er minste enhet. Høyere nivåer er grupperinger av nivået under.
+    pub levels: Vec<Level>,
+    pub maps: Vec<MapGeometry>,
+    pub boards: Vec<Board>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct PackMeta {
+    pub dataset: String,
+    /// Datoen utgaven gjelder fra, som `ÅÅÅÅ-MM-DD`.
+    pub valid_from: String,
+    pub label: String,
+    /// Økes når dataene for samme utgave bygges på nytt.
+    pub revision: u32,
+    pub sources: Vec<Source>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Source {
+    pub name: String,
+    pub license: String,
+    pub attribution: String,
+    pub url: String,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Names {
+    pub nb: String,
+    pub en: String,
+    /// Andre skrivemåter som godtas som svar.
+    pub alt: Vec<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Level {
+    pub id: String,
+    pub name: Names,
+    pub features: Vec<Feature>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Feature {
+    /// Stabil på tvers av utgaver. Tildeles av registeret i `data/registry`.
+    pub entity: String,
+    /// Kommunenummer, fylkesnummer eller landkode i denne utgaven.
+    pub code: String,
+    pub names: Names,
+    /// Indeks i nivået over.
+    pub parent: Option<u32>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct MapGeometry {
+    pub id: String,
+    /// Kartenheter per heltallssteg i koordinatene.
+    pub unit: f32,
+    /// `[min_x, min_y, max_x, max_y]` i kartenheter. y vokser nedover.
+    pub bounds: [f32; 4],
+    /// Fra grovest til finest.
+    pub lods: Vec<Lod>,
+    /// Etikettpunkt per forekomst, per nivå.
+    pub anchors: Vec<Vec<[f32; 2]>>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Lod {
+    /// Største forenklingsfeil i kartenheter.
+    pub tolerance: f32,
+    /// x og y for alle flatene etter hverandre, delta-kodet.
+    pub vertices: Vec<i32>,
+    pub shapes: Vec<Shape>,
+    /// x og y for alle buene etter hverandre, delta-kodet.
+    pub arc_vertices: Vec<i32>,
+    pub arcs: Vec<Arc>,
+}
+
+/// Ett polygon, med hull, delt i trekanter.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Shape {
+    /// Indeks i nivå 0, eller `None` for omgivelser det ikke kan spørres om.
+    pub feature: Option<u32>,
+    pub vertex_count: u32,
+    /// Trekanter som indekser inn i flatens egne punkter.
+    pub indices: Vec<u32>,
+}
+
+/// En grense som deles av to flater, eller mellom en flate og havet.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Arc {
+    pub vertex_count: u32,
+    pub sides: [Side; 2],
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Side {
+    Sea,
+    Context,
+    /// Indeks i nivå 0.
+    Unit(u32),
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Board {
+    pub id: String,
+    pub name: Names,
+    pub map: u32,
+    pub level: u32,
+    /// Forekomstene det spørres om, som indekser i nivået.
+    pub features: Vec<u32>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum PackError {
+    NotAPack,
+    UnsupportedFormat(u16),
+    Corrupt,
+}
+
+impl core::fmt::Display for PackError {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        match self {
+            Self::NotAPack => write!(f, "filen er ikke en kartpakke"),
+            Self::UnsupportedFormat(version) => {
+                write!(
+                    f,
+                    "kartpakken har formatversjon {version}, appen leser {FORMAT_VERSION}"
+                )
+            }
+            Self::Corrupt => write!(f, "kartpakken er skadet"),
+        }
+    }
+}
+
+impl Pack {
+    pub fn encode(&self) -> Vec<u8> {
+        let mut bytes = MAGIC.to_vec();
+        bytes.extend_from_slice(&FORMAT_VERSION.to_le_bytes());
+        bytes.extend(postcard::to_allocvec(self).expect("en Pack kan alltid serialiseres"));
+        bytes
+    }
+
+    pub fn decode(bytes: &[u8]) -> Result<Self, PackError> {
+        let (magic, rest) = bytes
+            .split_at_checked(MAGIC.len())
+            .ok_or(PackError::NotAPack)?;
+        if magic != MAGIC {
+            return Err(PackError::NotAPack);
+        }
+        let (version, payload) = rest.split_at_checked(2).ok_or(PackError::Corrupt)?;
+        let version = u16::from_le_bytes([version[0], version[1]]);
+        if version != FORMAT_VERSION {
+            return Err(PackError::UnsupportedFormat(version));
+        }
+        postcard::from_bytes(payload).map_err(|_| PackError::Corrupt)
+    }
+}
+
+/// Gjør kartkoordinater om til delta-kodede heltall.
+pub fn encode_points(points: &[[f32; 2]], unit: f32) -> Vec<i32> {
+    let mut previous = [0i32; 2];
+    let mut out = Vec::with_capacity(points.len() * 2);
+    for point in points {
+        for axis in 0..2 {
+            let value = (point[axis] / unit).round() as i32;
+            out.push(value - previous[axis]);
+            previous[axis] = value;
+        }
+    }
+    out
+}
+
+/// Det motsatte av [`encode_points`].
+pub fn decode_points(deltas: &[i32], unit: f32) -> Vec<[f32; 2]> {
+    let mut current = [0i32; 2];
+    deltas
+        .as_chunks::<2>()
+        .0
+        .iter()
+        .map(|delta| {
+            current[0] += delta[0];
+            current[1] += delta[1];
+            [current[0] as f32 * unit, current[1] as f32 * unit]
+        })
+        .collect()
+}
+
+#[cfg(test)]
+pub(crate) mod tests {
+    use super::*;
+
+    pub(crate) fn tiny_pack() -> Pack {
+        let names = |nb: &str| Names {
+            nb: nb.into(),
+            en: nb.into(),
+            alt: vec![],
+        };
+        // To kvadrater side om side: A til venstre, B til høyre.
+        let square = |x: f32| vec![[x, 0.0], [x + 10.0, 0.0], [x + 10.0, 10.0], [x, 10.0]];
+        let mut vertices = square(0.0);
+        vertices.extend(square(10.0));
+        let shape = |feature| Shape {
+            feature: Some(feature),
+            vertex_count: 4,
+            indices: vec![0, 1, 2, 0, 2, 3],
+        };
+        Pack {
+            meta: PackMeta {
+                dataset: "test".into(),
+                valid_from: "2026-01-01".into(),
+                label: "2026".into(),
+                revision: 1,
+                sources: vec![],
+            },
+            levels: vec![Level {
+                id: "rute".into(),
+                name: names("Ruter"),
+                features: vec![
+                    Feature {
+                        entity: "t1".into(),
+                        code: "A".into(),
+                        names: names("Alfa"),
+                        parent: None,
+                    },
+                    Feature {
+                        entity: "t2".into(),
+                        code: "B".into(),
+                        names: names("Beta"),
+                        parent: None,
+                    },
+                ],
+            }],
+            maps: vec![MapGeometry {
+                id: "test".into(),
+                unit: 0.5,
+                bounds: [0.0, 0.0, 20.0, 10.0],
+                lods: vec![Lod {
+                    tolerance: 0.0,
+                    vertices: encode_points(&vertices, 0.5),
+                    shapes: vec![shape(0), shape(1)],
+                    arc_vertices: encode_points(&[[10.0, 0.0], [10.0, 10.0]], 0.5),
+                    arcs: vec![Arc {
+                        vertex_count: 2,
+                        sides: [Side::Unit(0), Side::Unit(1)],
+                    }],
+                }],
+                anchors: vec![vec![[5.0, 5.0], [15.0, 5.0]]],
+            }],
+            boards: vec![Board {
+                id: "alle".into(),
+                name: names("Alle"),
+                map: 0,
+                level: 0,
+                features: vec![0, 1],
+            }],
+        }
+    }
+
+    #[test]
+    fn pack_survives_a_round_trip() {
+        let pack = tiny_pack();
+        assert_eq!(Pack::decode(&pack.encode()), Ok(pack));
+    }
+
+    #[test]
+    fn foreign_and_newer_files_are_rejected() {
+        assert_eq!(Pack::decode(b"ikke en pakke"), Err(PackError::NotAPack));
+        let mut bytes = tiny_pack().encode();
+        bytes[8] = 99;
+        assert_eq!(Pack::decode(&bytes), Err(PackError::UnsupportedFormat(99)));
+    }
+
+    #[test]
+    fn points_survive_delta_coding() {
+        let points = [[-1234.5, 99.0], [0.0, 0.5], [7_000_000.0, -3.5]];
+        assert_eq!(decode_points(&encode_points(&points, 0.5), 0.5), points);
+    }
+}

@@ -17,8 +17,6 @@ jobs:
           targets: wasm32-unknown-unknown
       - uses: Swatinem/rust-cache@v2
       - run: cargo fmt --all --check
-      # kart-app bygger inn testgeometri som ikke ligger i repoet, så den
-      # holdes utenfor til kartpakkene finnes (Fase 1).
-      - run: cargo clippy --workspace --exclude kart-app --all-targets -- -D warnings
-      - run: cargo test --workspace --exclude kart-app
-      - run: cargo check -p kart-core -p kart-render --target wasm32-unknown-unknown
+      - run: cargo clippy --workspace --all-targets -- -D warnings
+      - run: cargo test --workspace
+      - run: cargo check -p kart-app --target wasm32-unknown-unknown

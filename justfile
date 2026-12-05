@@ -2,40 +2,43 @@
 default:
     @just --list
 
-# Henter Kartverkets kommunefil og lager testgeometrien til spiken.
-spike-data:
-    mkdir -p .cache/sources assets/spike
-    test -f .cache/sources/kommuner.zip || curl -sSf -o .cache/sources/kommuner.zip https://nedlasting.geonorge.no/geonorge/Basisdata/Kommuner/GeoJSON/Basisdata_0000_Norge_25833_Kommuner_GeoJSON.zip
-    unzip -o -q .cache/sources/kommuner.zip -d .cache/sources
-    cargo run --release -p kart-tools -- spike-mesh .cache/sources/Basisdata_0000_Norge_25833_Kommuner_GeoJSON.geojson assets/spike/kommuner.mesh
-
-# Starter appen på skrivebordet.
+# Starter spillet på skrivebordet.
 run:
     cargo run --release -p kart-app
 
-# Kjører den faste kamerabevegelsen og skriver ut frametider.
-bench:
-    KART_BENCH=1 cargo run --release -p kart-app
-
-# Tegner kartet uten skjerm til bilde og måler GPU-tid.
-render out="target/norge.png":
-    cargo run --release -p kart-tools -- spike-render assets/spike/kommuner.mesh {{out}}
-
-# Starter appen i iOS-simulatoren.
+# Starter spillet i iOS-simulatoren.
 ios-sim device="iPhone 17 Pro":
     platforms/ios/run-simulator.sh "{{device}}"
 
-# Bygger web-versjonen til dist/ og serverer den.
+# Bygger web-versjonen og serverer den.
 web:
     cd platforms/web && trunk serve --release
 
 test:
     cargo test --workspace
 
-# Det CI kjører.
+# Det CI kjører, pluss byggene for web og iOS.
 check:
     cargo fmt --all --check
     cargo clippy --workspace --all-targets -- -D warnings
     cargo test --workspace
     cargo check -p kart-app --target wasm32-unknown-unknown
     cargo check -p kart-app --target aarch64-apple-ios
+
+# Tegner et brett til bilde uten skjerm og måler GPU-tid.
+preview pack board out="target/preview.png":
+    cargo run --release -p kart-tools -- preview assets/packs/{{pack}}.kartpack {{board}} {{out}}
+
+# Henter kildedataene til .cache/sources. Trengs bare når kartdata skal bygges.
+data-fetch:
+    mkdir -p .cache/sources/ne
+    cd .cache/sources && curl -sSf -o n1000.zip https://nedlasting.geonorge.no/geonorge/Basisdata/N1000Kartdata/FGDB/Basisdata_0000_Norge_25833_N1000Kartdata_FGDB.zip && unzip -o -q n1000.zip
+    cd .cache/sources && curl -sSf -o ne_countries.zip https://naciscdn.org/naturalearth/10m/cultural/ne_10m_admin_0_countries_swe.zip && unzip -o -q ne_countries.zip -d ne
+    cd .cache/sources && curl -sSf -o cldr_nb.json https://raw.githubusercontent.com/unicode-org/cldr-json/main/cldr-json/cldr-localenames-full/main/nb/territories.json
+    cd .cache/sources && curl -sSf -o cldr_en.json https://raw.githubusercontent.com/unicode-org/cldr-json/main/cldr-json/cldr-localenames-full/main/en/territories.json
+
+# Bygger kartpakkene i assets/packs. Krever GDAL, og `bun install` i tools/pipeline.
+data: 
+    tools/pipeline/build.sh
+    cargo run --release -p kart-tools -- pack data/datasets/europa.json assets/packs/europa-2026.kartpack
+    cargo run --release -p kart-tools -- pack data/datasets/norge.json assets/packs/norge-2026.kartpack

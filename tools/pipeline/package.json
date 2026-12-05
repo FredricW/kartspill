@@ -1,0 +1,6 @@
+{
+  "name": "kartspill-pipeline",
+  "private": true,
+  "description": "Verktøy som bare brukes når kartdata bygges",
+  "dependencies": { "mapshaper": "0.8.18" }
+}

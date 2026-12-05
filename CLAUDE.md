@@ -4,12 +4,16 @@ Offline kartspill i Rust for iOS, macOS, Linux og web. Planen står i `docs/PLAN
 
 ## Kommandoer
 
-- `just spike-data` henter Kartverkets kommunefil og lager testgeometrien appen bygger inn. Må kjøres én gang før `kart-app` kan bygges.
-- `just run` starter appen på skrivebordet. `just bench` kjører en fast kamerabevegelse og skriver ut frametider.
-- `just render` tegner kartet uten skjerm til `target/norge.png` og måler GPU-tid. Bruk denne til å se resultatet, for en agentøkt har ingen skjerm og vindusmålinger blir ugyldige.
-- `just ios-sim` bygger og starter appen i iOS-simulatoren.
-- `just web` bygger og serverer web-versjonen med trunk.
+- `just run` starter spillet på skrivebordet, `just ios-sim` i iOS-simulatoren og `just web` i nettleseren.
 - `just check` kjører det samme som CI, pluss byggene for web og iOS.
+- `just preview norge-2026 fylker` tegner et brett uten skjerm til `target/preview.png` og måler GPU-tid. Bruk denne til å se kartet, for en agentøkt har ingen skjerm og vindusmålinger blir ugyldige. Web-versjonen kan prøvespilles i en nettleser.
+- `just data-fetch` og `just data` henter kildene og bygger kartpakkene i `assets/packs` på nytt. Det krever GDAL og mapshaper og trengs bare når kartdata endres. Pakkene er sjekket inn.
+
+## Slik henger det sammen
+
+- `tools/pipeline/build.sh` gjør kildene om til TopoJSON med mapshaper. `kart-tools pack` leser den og en definisjon i `data/datasets`, triangulerer, validerer og skriver kartpakken.
+- `kart-core` har formatet (`pack`), kartet i minnet (`map`), spillmotoren (`game`), navnesammenligning (`names`) og kameraet.
+- `kart-render` tegner et `LoadedMap`. `kart-ui` har skjermene, og `kart-app` er eframe-skallet.
 
 ## Regler
 

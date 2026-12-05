@@ -1,18 +1,35 @@
-//! Tegner kartet til en tekstur uten vindu. Brukes til å kontrollere at
-//! rendereren tegner riktig, og til å måle GPU-tid.
+//! Tegner et brett fra en kartpakke til bilde, uten vindu. Brukes til å se
+//! over dataene og til å måle GPU-tid.
 
 use anyhow::{Context, Result};
 use kart_core::camera::Camera;
-use kart_render::{MapRenderer, MeshData};
+use kart_core::map::LoadedMap;
+use kart_core::pack::{Pack, Side};
+use kart_render::{LineStyle, MapRenderer};
 use std::time::Instant;
 
 const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
 const SAMPLES: u32 = 4;
 
-pub fn render(mesh_path: &str, out_path: &str, width: u32, height: u32) -> Result<()> {
-    let bytes = std::fs::read(mesh_path)?;
-    let mesh = MeshData::parse(&bytes).context("ugyldig mesh")?;
-    let (min, max) = mesh.bounds();
+pub fn preview(
+    pack_path: &str,
+    board_id: &str,
+    out_path: &str,
+    width: u32,
+    height: u32,
+) -> Result<()> {
+    let pack =
+        Pack::decode(&std::fs::read(pack_path)?).map_err(|error| anyhow::anyhow!("{error}"))?;
+    let board = pack
+        .boards
+        .iter()
+        .find(|board| board.id == board_id)
+        .with_context(|| format!("fant ikke brettet {board_id}. Brett: {}", ids(&pack)))?;
+    let map =
+        LoadedMap::from_pack(&pack, board.map as usize).context("kunne ikke pakke ut kartet")?;
+    let group: Vec<Option<u32>> = (0..map.unit_count)
+        .map(|unit| pack.feature_of(board.level, unit))
+        .collect();
 
     let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
     let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
@@ -22,11 +39,6 @@ pub fn render(mesh_path: &str, out_path: &str, width: u32, height: u32) -> Resul
     .map_err(|error| anyhow::anyhow!("fant ingen GPU: {error}"))?;
     let (device, queue) =
         pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor::default()))?;
-    println!(
-        "adapter: {} ({:?})",
-        adapter.get_info().name,
-        adapter.get_info().backend
-    );
 
     let size = wgpu::Extent3d {
         width,
@@ -54,17 +66,73 @@ pub fn render(mesh_path: &str, out_path: &str, width: u32, height: u32) -> Resul
     let resolved_view = resolved.create_view(&Default::default());
 
     let started = Instant::now();
-    let renderer = MapRenderer::new(&device, &queue, FORMAT, SAMPLES, &mesh);
+    let mut renderer = MapRenderer::new(&device, FORMAT, SAMPLES);
+    renderer.set_map(&device, &map, |sides| match sides {
+        [Side::Unit(a), Side::Unit(b)] => {
+            (group[a as usize] != group[b as usize]).then_some(LineStyle {
+                width: 1.0,
+                color: [70, 78, 92, 255],
+            })
+        }
+        [Side::Unit(_), Side::Sea] | [Side::Sea, Side::Unit(_)] => Some(LineStyle {
+            width: 0.9,
+            color: [58, 78, 104, 255],
+        }),
+        [Side::Unit(_), Side::Context] | [Side::Context, Side::Unit(_)] => Some(LineStyle {
+            width: 1.3,
+            color: [70, 78, 92, 255],
+        }),
+        _ => Some(LineStyle {
+            width: 0.6,
+            color: [150, 156, 160, 255],
+        }),
+    });
+    let in_board: Vec<bool> = {
+        let mut flags = vec![false; pack.levels[board.level as usize].features.len()];
+        board
+            .features
+            .iter()
+            .for_each(|&feature| flags[feature as usize] = true);
+        flags
+    };
+    let tints = [
+        [168, 213, 162, 255],
+        [201, 214, 163, 255],
+        [185, 199, 216, 255],
+        [216, 195, 165, 255],
+        [197, 179, 211, 255],
+    ];
+    let mut colors: Vec<[u8; 4]> = group
+        .iter()
+        .map(|feature| match feature {
+            Some(feature) if in_board[*feature as usize] => tints[*feature as usize % tints.len()],
+            _ => [205, 208, 200, 255],
+        })
+        .collect();
+    colors.push([226, 226, 220, 255]);
+    renderer.set_colors(&queue, &colors);
     wait(&device);
-    println!(
-        "opplasting av geometri: {:.1} ms",
-        started.elapsed().as_secs_f64() * 1000.0
-    );
+    let upload_ms = started.elapsed().as_secs_f64() * 1000.0;
 
-    let viewport = [width as f32, height as f32];
-    let fit = Camera::fit(min, max, viewport);
-    let draw = |camera: &Camera, lines: bool| {
-        renderer.set_camera(&queue, camera, 1.0, 2.0);
+    let mut bounds = [f32::MAX, f32::MAX, f32::MIN, f32::MIN];
+    for (unit, feature) in group.iter().enumerate() {
+        if feature.is_some_and(|feature| in_board[feature as usize]) {
+            let b = map.unit_bounds[unit];
+            bounds = [
+                bounds[0].min(b[0]),
+                bounds[1].min(b[1]),
+                bounds[2].max(b[2]),
+                bounds[3].max(b[3]),
+            ];
+        }
+    }
+    let fit = Camera::fit(
+        [bounds[0], bounds[1]],
+        [bounds[2], bounds[3]],
+        [width as f32, height as f32],
+    );
+    let draw = |camera: &Camera| {
+        renderer.set_camera(&queue, camera, 2.0);
         let mut encoder = device.create_command_encoder(&Default::default());
         {
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
@@ -75,9 +143,9 @@ pub fn render(mesh_path: &str, out_path: &str, width: u32, height: u32) -> Resul
                     resolve_target: Some(&resolved_view),
                     ops: wgpu::Operations {
                         load: wgpu::LoadOp::Clear(wgpu::Color {
-                            r: 0.62,
-                            g: 0.76,
-                            b: 0.86,
+                            r: 0.79,
+                            g: 0.87,
+                            b: 0.93,
                             a: 1.0,
                         }),
                         store: wgpu::StoreOp::Discard,
@@ -88,57 +156,48 @@ pub fn render(mesh_path: &str, out_path: &str, width: u32, height: u32) -> Resul
                 occlusion_query_set: None,
                 multiview_mask: None,
             });
-            renderer.paint(&mut pass, lines);
+            renderer.paint(&mut pass);
         }
         queue.submit([encoder.finish()]);
     };
 
-    // Mål: samme kamerabevegelse som i appen, og vent på GPU-en etter hver frame.
-    for (label, lines) in [("flater og grenser", true), ("bare flater", false)] {
-        let mut times = Vec::new();
-        let frames = 240;
-        for frame in 0..frames {
-            let phase = frame as f32 / frames as f32 * std::f32::consts::TAU;
-            let mut camera = fit;
-            camera.scale = fit.scale * ((0.5 - 0.5 * (phase * 2.0).cos()) * 4.0).exp();
-            camera.center = [
-                fit.center[0] + (max[0] - min[0]) * 0.2 * phase.cos(),
-                fit.center[1] + (max[1] - min[1]) * 0.2 * phase.sin(),
-            ];
-            let started = Instant::now();
-            draw(&camera, lines);
-            wait(&device);
-            times.push(started.elapsed().as_secs_f64() * 1000.0);
-        }
-        times.sort_by(f64::total_cmp);
-        println!(
-            "{label}, {width}x{height}, MSAA {SAMPLES}x: median {:.2} ms, p99 {:.2} ms, verst {:.2} ms",
-            times[times.len() / 2],
-            times[times.len() * 99 / 100],
-            times[times.len() - 1]
-        );
+    // Mål en fast kamerabevegelse: zoom inn og ut mens kameraet går i en sirkel.
+    let mut times = Vec::new();
+    let frames = 240;
+    for frame in 0..frames {
+        let phase = frame as f32 / frames as f32 * std::f32::consts::TAU;
+        let mut camera = fit;
+        camera.scale = fit.scale * ((0.5 - 0.5 * (phase * 2.0).cos()) * 3.0).exp();
+        camera.center = [
+            fit.center[0] + (bounds[2] - bounds[0]) * 0.2 * phase.cos(),
+            fit.center[1] + (bounds[3] - bounds[1]) * 0.2 * phase.sin(),
+        ];
+        let started = Instant::now();
+        draw(&camera);
+        wait(&device);
+        times.push(started.elapsed().as_secs_f64() * 1000.0);
     }
+    times.sort_by(f64::total_cmp);
 
-    // Bilde: hele landet, og et utsnitt zoomet inn.
-    for (suffix, camera) in [
-        ("", fit),
-        ("-zoom", {
-            let mut camera = fit;
-            camera.zoom_about(
-                [viewport[0] * 0.29, viewport[1] * 0.70],
-                12.0,
-                0.0,
-                f32::MAX,
-            );
-            camera
-        }),
-    ] {
-        draw(&camera, true);
-        let path = out_path.replace(".png", &format!("{suffix}.png"));
-        save(&device, &queue, &resolved, width, height, &path)?;
-        println!("skrev {path}");
-    }
+    draw(&fit);
+    save(&device, &queue, &resolved, width, height, out_path)?;
+    println!(
+        "{out_path}: {} ({}x{}), opplasting {upload_ms:.0} ms, frametid median {:.2} ms, p99 {:.2} ms",
+        board.id,
+        width,
+        height,
+        times[times.len() / 2],
+        times[times.len() * 99 / 100]
+    );
     Ok(())
+}
+
+fn ids(pack: &Pack) -> String {
+    pack.boards
+        .iter()
+        .map(|board| board.id.as_str())
+        .collect::<Vec<_>>()
+        .join(", ")
 }
 
 fn wait(device: &wgpu::Device) {

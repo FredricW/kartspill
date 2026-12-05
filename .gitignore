@@ -14,5 +14,3 @@ node_modules
 
 .DS_Store
 
-# Testgeometrien til spiken lages med `just spike-data`
-/assets/spike
