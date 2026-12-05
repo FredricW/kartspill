@@ -1,11 +1,11 @@
 #[cfg(not(target_arch = "wasm32"))]
 fn main() -> eframe::Result {
-    use kart_app::{KartApp, NATIVE_MSAA};
+    use kart_app::{KartApp, MSAA};
 
     env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("info")).init();
 
     let mut options = eframe::NativeOptions {
-        multisampling: NATIVE_MSAA as u16,
+        multisampling: MSAA as u16,
         viewport: eframe::egui::ViewportBuilder::default()
             .with_app_id("no.fredricw.kartspill")
             .with_inner_size([1000.0, 760.0])
@@ -19,7 +19,7 @@ fn main() -> eframe::Result {
     eframe::run_native(
         "Kartspill",
         options,
-        Box::new(|cc| Ok(Box::new(KartApp::new(cc, NATIVE_MSAA)))),
+        Box::new(|cc| Ok(Box::new(KartApp::new(cc)))),
     )
 }
 
@@ -35,12 +35,11 @@ fn main() {
             .and_then(|document| document.get_element_by_id("kart"))
             .and_then(|element| element.dyn_into::<web_sys::HtmlCanvasElement>().ok())
             .expect("fant ikke lerretet #kart");
-        // eframe på web har ikke MSAA i sitt eget renderpass.
         let result = eframe::WebRunner::new()
             .start(
                 canvas,
                 eframe::WebOptions::default(),
-                Box::new(|cc| Ok(Box::new(KartApp::new(cc, 1)))),
+                Box::new(|cc| Ok(Box::new(KartApp::new(cc)))),
             )
             .await;
         if let Err(error) = result {

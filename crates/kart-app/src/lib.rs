@@ -4,8 +4,9 @@ use eframe::egui;
 use kart_core::pack::Pack;
 use kart_ui::MapRenderer;
 
-/// Kantutjevning i eguis renderpass på skrivebord og iOS. Web har ikke valget.
-pub const NATIVE_MSAA: u32 = 4;
+/// Kantutjevning. På skrivebord og iOS ligger den i eguis renderpass. På web
+/// har ikke eframe valget, så der tegner kartet til sitt eget flerpunktsmål.
+pub const MSAA: u32 = 4;
 
 /// Kartpakkene bygges inn, så appen aldri trenger nett.
 static PACKS: &[&[u8]] = &[
@@ -20,15 +21,15 @@ pub struct KartApp {
 }
 
 impl KartApp {
-    /// `sample_count` må være det samme som renderpasset egui tegner i.
-    pub fn new(cc: &eframe::CreationContext<'_>, sample_count: u32) -> Self {
+    pub fn new(cc: &eframe::CreationContext<'_>) -> Self {
         let state = cc.wgpu_render_state.as_ref().expect("appen krever wgpu");
-        let renderer = MapRenderer::new(&state.device, state.target_format, sample_count);
+        let renderer = if cfg!(target_arch = "wasm32") {
+            MapRenderer::new_resolved(&state.device, state.target_format, MSAA)
+        } else {
+            MapRenderer::new(&state.device, state.target_format, MSAA)
+        };
         state.renderer.write().callback_resources.insert(renderer);
-        log::info!(
-            "adapter: {}, msaa: {sample_count}",
-            state.adapter.get_info().name
-        );
+        log::info!("adapter: {}", state.adapter.get_info().name);
 
         let packs = PACKS
             .iter()

@@ -6,6 +6,7 @@ Offline kartspill i Rust for iOS, macOS, Linux og web. Planen står i `docs/PLAN
 
 - `just run` starter spillet på skrivebordet, `just ios-sim` i iOS-simulatoren og `just web` i nettleseren.
 - `just check` kjører det samme som CI, pluss byggene for web og iOS.
+- Vercel bygger web-versjonen med `platforms/web/vercel-build.sh` ved hver push: `main` går til <https://kartspill.vercel.app>, andre grener får en forhåndsvisning. Tjenestearbeideren (`platforms/web/sw.js`) er slått av på localhost.
 - `just preview norge-2026 fylker` tegner et brett uten skjerm til `target/preview.png` og måler GPU-tid. Bruk denne til å se kartet, for en agentøkt har ingen skjerm og vindusmålinger blir ugyldige. Web-versjonen kan prøvespilles i en nettleser.
 - `just data-fetch` og `just data` henter kildene og bygger kartpakkene i `assets/packs` på nytt. Det krever GDAL og mapshaper og trengs bare når kartdata endres. Pakkene er sjekket inn.
 

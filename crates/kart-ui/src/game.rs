@@ -741,7 +741,7 @@ impl egui_wgpu::CallbackTrait for MapCallback {
         device: &egui_wgpu::wgpu::Device,
         queue: &egui_wgpu::wgpu::Queue,
         screen: &egui_wgpu::ScreenDescriptor,
-        _encoder: &mut egui_wgpu::wgpu::CommandEncoder,
+        encoder: &mut egui_wgpu::wgpu::CommandEncoder,
         resources: &mut egui_wgpu::CallbackResources,
     ) -> Vec<egui_wgpu::wgpu::CommandBuffer> {
         let Some(renderer) = resources.get_mut::<MapRenderer>() else {
@@ -774,6 +774,11 @@ impl egui_wgpu::CallbackTrait for MapCallback {
             renderer.set_colors(queue, colors);
         }
         renderer.set_camera(queue, &self.camera, screen.pixels_per_point);
+        let size = self
+            .camera
+            .viewport
+            .map(|side| (side * screen.pixels_per_point).round() as u32);
+        renderer.render_resolved(device, encoder, size, theme::SEA);
         Vec::new()
     }
 

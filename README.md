@@ -1,6 +1,6 @@
 # Kartspill
 
-Et kartspill med to retninger: du får et navn og skal finne stedet på kartet, eller du får et sted og skal si hva det heter. Kartet tegnes med vektor, spillet virker uten nett, og det skal kjøre på iOS, macOS og Linux. Web er et senere mål.
+Et kartspill med to retninger: du får et navn og skal finne stedet på kartet, eller du får et sted og skal si hva det heter. Kartet tegnes med vektor, spillet virker uten nett, og det skal kjøre på iOS, macOS, Linux og i nettleseren.
 
 «Kartspill» er et arbeidsnavn.
 
@@ -13,6 +13,8 @@ just run       # skrivebord
 just ios-sim   # iOS-simulator
 just web       # nettleser
 ```
+
+Web-versjonen ligger på <https://kartspill.vercel.app>. Den bygges av Vercel ved hver push til `main`, kan legges på hjemskjermen og starter uten nett etter første besøk.
 
 Du trenger Rust (versjonen i `rust-toolchain.toml`) og `just`. Web krever i tillegg `trunk`.
 
