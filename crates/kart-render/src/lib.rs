@@ -1,0 +1,544 @@
+//! Tegner et kart med wgpu. Kjenner verken egui, winit eller spillet.
+//!
+//! Geometrien lastes opp én gang per kart. Zoom og panorering endrer bare en
+//! liten uniform, og farge per enhet ligger i en tekstur med én piksel per enhet.
+
+use kart_core::camera::Camera;
+use kart_core::map::{CONTEXT, LoadedMap};
+use kart_core::pack::Side;
+use wgpu::util::DeviceExt as _;
+
+/// Hvordan en grense tegnes.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct LineStyle {
+    /// Bredde i skjermpunkter.
+    pub width: f32,
+    pub color: [u8; 4],
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
+struct FillVertex {
+    position: [f32; 2],
+    unit: u32,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
+struct LineInstance {
+    segment: [f32; 4],
+    width: f32,
+    color: [u8; 4],
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
+struct Globals {
+    center: [f32; 2],
+    clip_per_unit: [f32; 2],
+    viewport_px: [f32; 2],
+    pixels_per_point: f32,
+    _pad: f32,
+}
+
+pub struct MapRenderer {
+    fill_pipeline: wgpu::RenderPipeline,
+    line_pipeline: wgpu::RenderPipeline,
+    bind_group_layout: wgpu::BindGroupLayout,
+    globals: wgpu::Buffer,
+    scene: Option<Scene>,
+    resolved: Option<Resolved>,
+}
+
+/// Eget flerpunktsmål for renderpass som ikke har kantutjevning selv.
+/// Kartet tegnes hit først, og det ferdige bildet kopieres inn i renderpasset.
+struct Resolved {
+    format: wgpu::TextureFormat,
+    sample_count: u32,
+    pipeline: wgpu::RenderPipeline,
+    layout: wgpu::BindGroupLayout,
+    sampler: wgpu::Sampler,
+    target: Option<ResolvedTarget>,
+}
+
+struct ResolvedTarget {
+    size: [u32; 2],
+    multisampled: wgpu::TextureView,
+    resolved: wgpu::TextureView,
+    bind_group: wgpu::BindGroup,
+}
+
+/// Det som er lastet opp for ett kart.
+struct Scene {
+    bind_group: wgpu::BindGroup,
+    vertices: wgpu::Buffer,
+    indices: wgpu::Buffer,
+    index_count: u32,
+    lines: Option<(wgpu::Buffer, u32)>,
+    colors: wgpu::Texture,
+    /// Antall piksler i fargeteksturen: én per enhet, og én til for omgivelser.
+    color_count: u32,
+}
+
+impl MapRenderer {
+    /// Tegner rett inn i et renderpass. `target_format` og `sample_count` må
+    /// være de samme som i det renderpasset.
+    pub fn new(
+        device: &wgpu::Device,
+        target_format: wgpu::TextureFormat,
+        sample_count: u32,
+    ) -> Self {
+        Self::build(device, target_format, sample_count, false)
+    }
+
+    /// For renderpass uten kantutjevning, som eframe på web. Kall
+    /// [`Self::render_resolved`] før renderpasset. [`Self::paint`] kopierer så
+    /// det ferdige bildet inn.
+    pub fn new_resolved(
+        device: &wgpu::Device,
+        target_format: wgpu::TextureFormat,
+        sample_count: u32,
+    ) -> Self {
+        Self::build(device, target_format, sample_count, true)
+    }
+
+    fn build(
+        device: &wgpu::Device,
+        target_format: wgpu::TextureFormat,
+        sample_count: u32,
+        resolved: bool,
+    ) -> Self {
+        let shader = device.create_shader_module(wgpu::include_wgsl!("map.wgsl"));
+        let globals = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("map globals"),
+            size: size_of::<Globals>() as u64,
+            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        let bind_group_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("map bind group layout"),
+            entries: &[
+                wgpu::BindGroupLayoutEntry {
+                    binding: 0,
+                    visibility: wgpu::ShaderStages::VERTEX,
+                    ty: wgpu::BindingType::Buffer {
+                        ty: wgpu::BufferBindingType::Uniform,
+                        has_dynamic_offset: false,
+                        min_binding_size: None,
+                    },
+                    count: None,
+                },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 1,
+                    visibility: wgpu::ShaderStages::VERTEX,
+                    ty: wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Float { filterable: false },
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                        multisampled: false,
+                    },
+                    count: None,
+                },
+            ],
+        });
+        let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("map pipeline layout"),
+            bind_group_layouts: &[Some(&bind_group_layout)],
+            immediate_size: 0,
+        });
+        let pipeline = |label: &str,
+                        vertex_entry: &str,
+                        fragment_entry: &str,
+                        buffers: &[Option<wgpu::VertexBufferLayout<'_>>]| {
+            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                label: Some(label),
+                layout: Some(&layout),
+                vertex: wgpu::VertexState {
+                    module: &shader,
+                    entry_point: Some(vertex_entry),
+                    compilation_options: Default::default(),
+                    buffers,
+                },
+                primitive: wgpu::PrimitiveState::default(),
+                depth_stencil: None,
+                multisample: wgpu::MultisampleState {
+                    count: sample_count,
+                    ..Default::default()
+                },
+                fragment: Some(wgpu::FragmentState {
+                    module: &shader,
+                    entry_point: Some(fragment_entry),
+                    compilation_options: Default::default(),
+                    targets: &[Some(wgpu::ColorTargetState {
+                        format: target_format,
+                        blend: Some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING),
+                        write_mask: wgpu::ColorWrites::ALL,
+                    })],
+                }),
+                multiview_mask: None,
+                cache: None,
+            })
+        };
+        let fill_pipeline = pipeline(
+            "map fill",
+            "vs_fill",
+            "fs_fill",
+            &[Some(wgpu::VertexBufferLayout {
+                array_stride: size_of::<FillVertex>() as u64,
+                step_mode: wgpu::VertexStepMode::Vertex,
+                attributes: &wgpu::vertex_attr_array![0 => Float32x2, 1 => Uint32],
+            })],
+        );
+        let line_pipeline = pipeline(
+            "map lines",
+            "vs_line",
+            "fs_line",
+            &[Some(wgpu::VertexBufferLayout {
+                array_stride: size_of::<LineInstance>() as u64,
+                step_mode: wgpu::VertexStepMode::Instance,
+                attributes: &wgpu::vertex_attr_array![0 => Float32x4, 1 => Float32, 2 => Unorm8x4],
+            })],
+        );
+        let resolved = resolved.then(|| {
+            let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+                label: Some("map copy bind group layout"),
+                entries: &[
+                    wgpu::BindGroupLayoutEntry {
+                        binding: 0,
+                        visibility: wgpu::ShaderStages::FRAGMENT,
+                        ty: wgpu::BindingType::Texture {
+                            sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                            view_dimension: wgpu::TextureViewDimension::D2,
+                            multisampled: false,
+                        },
+                        count: None,
+                    },
+                    wgpu::BindGroupLayoutEntry {
+                        binding: 1,
+                        visibility: wgpu::ShaderStages::FRAGMENT,
+                        ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                        count: None,
+                    },
+                ],
+            });
+            let copy_shader = device.create_shader_module(wgpu::include_wgsl!("copy.wgsl"));
+            let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                label: Some("map copy"),
+                layout: Some(
+                    &device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+                        label: Some("map copy pipeline layout"),
+                        bind_group_layouts: &[Some(&layout)],
+                        immediate_size: 0,
+                    }),
+                ),
+                vertex: wgpu::VertexState {
+                    module: &copy_shader,
+                    entry_point: Some("vs_copy"),
+                    compilation_options: Default::default(),
+                    buffers: &[],
+                },
+                primitive: wgpu::PrimitiveState::default(),
+                depth_stencil: None,
+                multisample: wgpu::MultisampleState::default(),
+                fragment: Some(wgpu::FragmentState {
+                    module: &copy_shader,
+                    entry_point: Some("fs_copy"),
+                    compilation_options: Default::default(),
+                    targets: &[Some(wgpu::ColorTargetState {
+                        format: target_format,
+                        blend: None,
+                        write_mask: wgpu::ColorWrites::ALL,
+                    })],
+                }),
+                multiview_mask: None,
+                cache: None,
+            });
+            Resolved {
+                format: target_format,
+                sample_count,
+                pipeline,
+                layout,
+                sampler: device.create_sampler(&wgpu::SamplerDescriptor {
+                    label: Some("map copy sampler"),
+                    mag_filter: wgpu::FilterMode::Linear,
+                    min_filter: wgpu::FilterMode::Linear,
+                    ..Default::default()
+                }),
+                target: None,
+            }
+        });
+        Self {
+            fill_pipeline,
+            line_pipeline,
+            bind_group_layout,
+            globals,
+            scene: None,
+            resolved,
+        }
+    }
+
+    /// Laster opp et kart. `line_style` bestemmer hvilke grenser som tegnes og hvordan.
+    pub fn set_map(
+        &mut self,
+        device: &wgpu::Device,
+        map: &LoadedMap,
+        line_style: impl Fn([Side; 2]) -> Option<LineStyle>,
+    ) {
+        let color_count = map.unit_count + 1;
+        let vertices: Vec<FillVertex> = map
+            .positions
+            .iter()
+            .zip(&map.vertex_units)
+            .map(|(&position, &unit)| FillVertex {
+                position,
+                unit: if unit == CONTEXT {
+                    map.unit_count
+                } else {
+                    unit
+                },
+            })
+            .collect();
+        let mut lines: Vec<LineInstance> = Vec::new();
+        for arc in &map.arcs {
+            let Some(style) = line_style(arc.sides) else {
+                continue;
+            };
+            for pair in arc.points.windows(2) {
+                lines.push(LineInstance {
+                    segment: [pair[0][0], pair[0][1], pair[1][0], pair[1][1]],
+                    width: style.width,
+                    color: style.color,
+                });
+            }
+        }
+
+        let colors = device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("unit colors"),
+            size: wgpu::Extent3d {
+                width: color_count,
+                height: 1,
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::Rgba8Unorm,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+            view_formats: &[],
+        });
+        let bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("map bind group"),
+            layout: &self.bind_group_layout,
+            entries: &[
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: self.globals.as_entire_binding(),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: wgpu::BindingResource::TextureView(
+                        &colors.create_view(&wgpu::TextureViewDescriptor::default()),
+                    ),
+                },
+            ],
+        });
+        let buffer = |label: &str, contents: &[u8], usage: wgpu::BufferUsages| {
+            device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                label: Some(label),
+                contents,
+                usage,
+            })
+        };
+        self.scene = Some(Scene {
+            bind_group,
+            vertices: buffer(
+                "map vertices",
+                bytemuck::cast_slice(&vertices),
+                wgpu::BufferUsages::VERTEX,
+            ),
+            indices: buffer(
+                "map indices",
+                bytemuck::cast_slice(&map.indices),
+                wgpu::BufferUsages::INDEX,
+            ),
+            index_count: map.indices.len() as u32,
+            lines: (!lines.is_empty()).then(|| {
+                (
+                    buffer(
+                        "map lines",
+                        bytemuck::cast_slice(&lines),
+                        wgpu::BufferUsages::VERTEX,
+                    ),
+                    lines.len() as u32,
+                )
+            }),
+            colors,
+            color_count,
+        });
+    }
+
+    /// Skriver farge for alle enheter. Siste farge gjelder omgivelsene.
+    pub fn set_colors(&self, queue: &wgpu::Queue, colors: &[[u8; 4]]) {
+        let Some(scene) = &self.scene else { return };
+        if colors.len() as u32 != scene.color_count {
+            return;
+        }
+        queue.write_texture(
+            wgpu::TexelCopyTextureInfo {
+                texture: &scene.colors,
+                mip_level: 0,
+                origin: wgpu::Origin3d::ZERO,
+                aspect: wgpu::TextureAspect::All,
+            },
+            bytemuck::cast_slice(colors),
+            wgpu::TexelCopyBufferLayout {
+                offset: 0,
+                bytes_per_row: None,
+                rows_per_image: None,
+            },
+            wgpu::Extent3d {
+                width: scene.color_count,
+                height: 1,
+                depth_or_array_layers: 1,
+            },
+        );
+    }
+
+    /// Oppdaterer transformasjonen. `pixels_per_point` gjør om kameraets
+    /// skjermpunkter til fysiske piksler.
+    pub fn set_camera(&self, queue: &wgpu::Queue, camera: &Camera, pixels_per_point: f32) {
+        let globals = Globals {
+            center: camera.center,
+            clip_per_unit: [
+                2.0 * camera.scale / camera.viewport[0],
+                -2.0 * camera.scale / camera.viewport[1],
+            ],
+            viewport_px: [
+                camera.viewport[0] * pixels_per_point,
+                camera.viewport[1] * pixels_per_point,
+            ],
+            pixels_per_point,
+            _pad: 0.0,
+        };
+        queue.write_buffer(&self.globals, 0, bytemuck::bytes_of(&globals));
+    }
+
+    /// Tegner kartet til det egne flerpunktsmålet. Gjør ingenting når
+    /// rendereren er laget med [`Self::new`]. `size` er kartvisningen i
+    /// fysiske piksler, og `clear` er fargen bak kartet.
+    pub fn render_resolved(
+        &mut self,
+        device: &wgpu::Device,
+        encoder: &mut wgpu::CommandEncoder,
+        size: [u32; 2],
+        clear: [f32; 4],
+    ) {
+        let Some(resolved) = &mut self.resolved else {
+            return;
+        };
+        let size = [size[0].max(1), size[1].max(1)];
+        if resolved
+            .target
+            .as_ref()
+            .is_none_or(|target| target.size != size)
+        {
+            let texture = |label: &str, sample_count: u32, usage: wgpu::TextureUsages| {
+                device
+                    .create_texture(&wgpu::TextureDescriptor {
+                        label: Some(label),
+                        size: wgpu::Extent3d {
+                            width: size[0],
+                            height: size[1],
+                            depth_or_array_layers: 1,
+                        },
+                        mip_level_count: 1,
+                        sample_count,
+                        dimension: wgpu::TextureDimension::D2,
+                        format: resolved.format,
+                        usage,
+                        view_formats: &[],
+                    })
+                    .create_view(&wgpu::TextureViewDescriptor::default())
+            };
+            let multisampled = texture(
+                "map multisampled",
+                resolved.sample_count,
+                wgpu::TextureUsages::RENDER_ATTACHMENT,
+            );
+            let view = texture(
+                "map resolved",
+                1,
+                wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
+            );
+            let bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some("map copy bind group"),
+                layout: &resolved.layout,
+                entries: &[
+                    wgpu::BindGroupEntry {
+                        binding: 0,
+                        resource: wgpu::BindingResource::TextureView(&view),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 1,
+                        resource: wgpu::BindingResource::Sampler(&resolved.sampler),
+                    },
+                ],
+            });
+            resolved.target = Some(ResolvedTarget {
+                size,
+                multisampled,
+                resolved: view,
+                bind_group,
+            });
+        }
+        let Some(target) = &resolved.target else {
+            return;
+        };
+        let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: Some("map resolved"),
+            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                view: &target.multisampled,
+                depth_slice: None,
+                resolve_target: Some(&target.resolved),
+                ops: wgpu::Operations {
+                    load: wgpu::LoadOp::Clear(wgpu::Color {
+                        r: clear[0] as f64,
+                        g: clear[1] as f64,
+                        b: clear[2] as f64,
+                        a: clear[3] as f64,
+                    }),
+                    store: wgpu::StoreOp::Discard,
+                },
+            })],
+            ..Default::default()
+        });
+        self.draw(&mut pass);
+    }
+
+    /// Tegner kartet inn i et renderpass der viewporten alt er satt til kartvisningen.
+    pub fn paint(&self, pass: &mut wgpu::RenderPass<'_>) {
+        match &self.resolved {
+            None => self.draw(pass),
+            Some(resolved) => {
+                if let Some(target) = &resolved.target {
+                    pass.set_pipeline(&resolved.pipeline);
+                    pass.set_bind_group(0, &target.bind_group, &[]);
+                    pass.draw(0..3, 0..1);
+                }
+            }
+        }
+    }
+
+    fn draw(&self, pass: &mut wgpu::RenderPass<'_>) {
+        let Some(scene) = &self.scene else { return };
+        pass.set_bind_group(0, &scene.bind_group, &[]);
+        pass.set_pipeline(&self.fill_pipeline);
+        pass.set_vertex_buffer(0, scene.vertices.slice(..));
+        pass.set_index_buffer(scene.indices.slice(..), wgpu::IndexFormat::Uint32);
+        pass.draw_indexed(0..scene.index_count, 0, 0..1);
+        if let Some((lines, count)) = &scene.lines {
+            pass.set_pipeline(&self.line_pipeline);
+            pass.set_vertex_buffer(0, lines.slice(..));
+            pass.draw(0..6, 0..*count);
+        }
+    }
+}

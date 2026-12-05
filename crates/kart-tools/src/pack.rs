@@ -1,0 +1,587 @@
+//! Bygger en kartpakke fra TopoJSON-en mapshaper skriver og en
+//! datasettdefinisjon i `data/datasets`.
+
+use anyhow::{Context, Result, bail, ensure};
+use kart_core::pack::{
+    Arc, Board, Feature, Level, Lod, MapGeometry, Names, Pack, PackMeta, Shape, Side, Source,
+    encode_points,
+};
+use serde_json::Value;
+use std::collections::BTreeMap;
+
+pub fn build(definition_path: &str, out_path: &str) -> Result<()> {
+    let definition: Value = serde_json::from_str(&std::fs::read_to_string(definition_path)?)?;
+    let text = |key: &str| -> Result<String> {
+        Ok(definition[key]
+            .as_str()
+            .with_context(|| format!("mangler {key}"))?
+            .to_string())
+    };
+    let dataset = text("dataset")?;
+    let unit = definition["unit"].as_f64().context("mangler unit")? as f32;
+    let topology: Value = serde_json::from_str(&std::fs::read_to_string(text("topojson")?)?)?;
+
+    let arcs_raw: Vec<Vec<[f64; 2]>> = topology["arcs"]
+        .as_array()
+        .context("TopoJSON uten arcs")?
+        .iter()
+        .map(|arc| {
+            arc.as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(point)
+                .collect()
+        })
+        .collect();
+    ensure!(
+        topology.get("transform").is_none(),
+        "TopoJSON må skrives med no-quantization"
+    );
+    let geometries = topology["objects"]["map"]["geometries"]
+        .as_array()
+        .context("mangler laget map")?;
+
+    // Enhetene sorteres på kode, så rekkefølgen ikke avhenger av mapshaper.
+    let mut units: Vec<&Value> = geometries
+        .iter()
+        .filter(|g| g["properties"]["kind"] == "unit")
+        .collect();
+    units.sort_by_key(|g| {
+        g["properties"]["code"]
+            .as_str()
+            .unwrap_or_default()
+            .to_string()
+    });
+    let unit_index: BTreeMap<String, u32> = units
+        .iter()
+        .enumerate()
+        .map(|(index, g)| {
+            (
+                g["properties"]["code"]
+                    .as_str()
+                    .unwrap_or_default()
+                    .to_string(),
+                index as u32,
+            )
+        })
+        .collect();
+    ensure!(unit_index.len() == units.len(), "to enheter har samme kode");
+    if let Some(expected) = definition["expect_units"].as_u64() {
+        ensure!(
+            units.len() as u64 == expected,
+            "ventet {expected} enheter, fant {}",
+            units.len()
+        );
+    }
+
+    let mut registry = Registry::load(&dataset)?;
+    let alt = |code: &str| -> Vec<String> {
+        definition["alt"][code]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|v| v.as_str().map(String::from))
+            .collect()
+    };
+    let cldr = match definition["names"].as_str() {
+        Some("cldr") => Some((cldr_names("nb")?, cldr_names("en")?)),
+        _ => None,
+    };
+
+    // Nivå 1: grupper fra feltet `parent`.
+    let parent_level = definition["parent_level"].as_object();
+    let mut parents: BTreeMap<String, String> = BTreeMap::new();
+    if parent_level.is_some() {
+        for unit in &units {
+            let properties = &unit["properties"];
+            parents.insert(
+                properties["parent"]
+                    .as_str()
+                    .unwrap_or_default()
+                    .to_string(),
+                properties["parent_name"]
+                    .as_str()
+                    .unwrap_or_default()
+                    .to_string(),
+            );
+        }
+        if let Some(expected) = definition["expect_parents"].as_u64() {
+            ensure!(
+                parents.len() as u64 == expected,
+                "ventet {expected} grupper, fant {}",
+                parents.len()
+            );
+        }
+    }
+    let parent_index: BTreeMap<&String, u32> = parents
+        .keys()
+        .enumerate()
+        .map(|(index, code)| (code, index as u32))
+        .collect();
+
+    let level_id = |key: &str| {
+        definition[key]["id"]
+            .as_str()
+            .unwrap_or("enhet")
+            .to_string()
+    };
+    let level_names = |key: &str| names_from(&definition[key]["name"]);
+    let unit_level_id = level_id("unit_level");
+    let mut unit_features = Vec::new();
+    for unit in &units {
+        let properties = &unit["properties"];
+        let code = properties["code"].as_str().unwrap_or_default();
+        let source_name = properties["name"].as_str().unwrap_or_default();
+        let (nb, en) = match &cldr {
+            Some((nb, en)) => (
+                nb.get(code)
+                    .cloned()
+                    .unwrap_or_else(|| source_name.to_string()),
+                en.get(code)
+                    .cloned()
+                    .unwrap_or_else(|| source_name.to_string()),
+            ),
+            None => (source_name.to_string(), source_name.to_string()),
+        };
+        ensure!(!nb.is_empty(), "enheten {code} mangler navn");
+        unit_features.push(Feature {
+            entity: registry.id(&unit_level_id, code),
+            code: code.to_string(),
+            names: Names {
+                nb,
+                en,
+                alt: alt(code),
+            },
+            parent: parent_index
+                .get(
+                    &properties["parent"]
+                        .as_str()
+                        .unwrap_or_default()
+                        .to_string(),
+                )
+                .copied(),
+        });
+    }
+    let mut levels = vec![Level {
+        id: unit_level_id,
+        name: level_names("unit_level"),
+        features: unit_features,
+    }];
+    if parent_level.is_some() {
+        let id = level_id("parent_level");
+        let features = parents
+            .iter()
+            .map(|(code, name)| Feature {
+                entity: registry.id(&id, code),
+                code: code.clone(),
+                names: Names {
+                    nb: name.clone(),
+                    en: name.clone(),
+                    alt: alt(code),
+                },
+                parent: None,
+            })
+            .collect();
+        levels.push(Level {
+            id,
+            name: level_names("parent_level"),
+            features,
+        });
+    }
+
+    // Geometri: hvert polygon blir én flate med trekanter.
+    let ring_points = |ring: &Value| -> Vec<[f32; 2]> {
+        let mut points: Vec<[f32; 2]> = Vec::new();
+        for reference in ring
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(Value::as_i64)
+        {
+            let (index, reversed) = if reference < 0 {
+                (!reference as usize, true)
+            } else {
+                (reference as usize, false)
+            };
+            let arc = &arcs_raw[index];
+            let mut arc_points: Vec<[f32; 2]> =
+                arc.iter().map(|p| [p[0] as f32, -p[1] as f32]).collect();
+            if reversed {
+                arc_points.reverse();
+            }
+            // Første punkt i en bue er siste punkt i den forrige.
+            let skip = usize::from(!points.is_empty());
+            points.extend(arc_points.into_iter().skip(skip));
+        }
+        points.pop(); // siste punkt gjentar det første
+        points
+    };
+
+    let mut arc_sides: Vec<Vec<Side>> = vec![Vec::new(); arcs_raw.len()];
+    let mut vertices: Vec<[f32; 2]> = Vec::new();
+    let mut shapes: Vec<Shape> = Vec::new();
+    let mut triangles_per_unit: Vec<Vec<[[f32; 2]; 3]>> = vec![Vec::new(); units.len()];
+
+    for geometry in geometries {
+        let properties = &geometry["properties"];
+        let feature = match properties["kind"].as_str() {
+            Some("unit") => Some(unit_index[properties["code"].as_str().unwrap_or_default()]),
+            _ => None,
+        };
+        let side = feature.map_or(Side::Context, Side::Unit);
+        let polygons: Vec<&Value> = match geometry["type"].as_str() {
+            Some("Polygon") => vec![&geometry["arcs"]],
+            Some("MultiPolygon") => geometry["arcs"].as_array().into_iter().flatten().collect(),
+            other => bail!("uventet geometritype {other:?}"),
+        };
+        for polygon in polygons {
+            let mut flat: Vec<f64> = Vec::new();
+            let mut holes = Vec::new();
+            let mut points: Vec<[f32; 2]> = Vec::new();
+            for (ring_index, ring) in polygon.as_array().into_iter().flatten().enumerate() {
+                for reference in ring
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter_map(Value::as_i64)
+                {
+                    let index = if reference < 0 { !reference } else { reference } as usize;
+                    if !arc_sides[index].contains(&side) {
+                        arc_sides[index].push(side);
+                    }
+                }
+                let ring = ring_points(ring);
+                if ring_index > 0 {
+                    holes.push(points.len());
+                }
+                flat.extend(ring.iter().flat_map(|p| [p[0] as f64, p[1] as f64]));
+                points.extend(ring);
+            }
+            if points.len() < 3 {
+                continue;
+            }
+            let indices = earcutr::earcut(&flat, &holes, 2)
+                .map_err(|error| anyhow::anyhow!("triangulering feilet: {error:?}"))?;
+            let ring_area = polygon_area(&points, &holes);
+            let triangle_area: f64 = indices
+                .as_chunks::<3>()
+                .0
+                .iter()
+                .map(|t| triangle_area([points[t[0]], points[t[1]], points[t[2]]]))
+                .sum();
+            ensure!(
+                (ring_area - triangle_area).abs() <= ring_area * 0.002 + 1.0,
+                "trekantene dekker ikke flaten i {}: {ring_area:.0} mot {triangle_area:.0}",
+                properties["code"]
+            );
+            if let Some(feature) = feature {
+                triangles_per_unit[feature as usize].extend(
+                    indices
+                        .as_chunks::<3>()
+                        .0
+                        .iter()
+                        .map(|t| [points[t[0]], points[t[1]], points[t[2]]]),
+                );
+            }
+            shapes.push(Shape {
+                feature,
+                vertex_count: points.len() as u32,
+                indices: indices.iter().map(|&i| i as u32).collect(),
+            });
+            vertices.extend(points);
+        }
+    }
+
+    let mut arc_points: Vec<[f32; 2]> = Vec::new();
+    let mut arcs = Vec::new();
+    for (arc, sides) in arcs_raw.iter().zip(&arc_sides) {
+        let sides = match sides.as_slice() {
+            [] => continue, // buen brukes ikke av noen flate
+            [one] => [*one, Side::Sea],
+            [one, two, ..] => [*one, *two],
+        };
+        arcs.push(Arc {
+            vertex_count: arc.len() as u32,
+            sides,
+        });
+        arc_points.extend(arc.iter().map(|p| [p[0] as f32, -p[1] as f32]));
+    }
+
+    let mut bounds = [f32::MAX, f32::MAX, f32::MIN, f32::MIN];
+    for vertex in &vertices {
+        bounds = [
+            bounds[0].min(vertex[0]),
+            bounds[1].min(vertex[1]),
+            bounds[2].max(vertex[0]),
+            bounds[3].max(vertex[1]),
+        ];
+    }
+
+    let mut anchors = vec![
+        triangles_per_unit
+            .iter()
+            .map(|t| anchor(t))
+            .collect::<Vec<_>>(),
+    ];
+    if parent_level.is_some() {
+        let mut grouped: Vec<Vec<[[f32; 2]; 3]>> = vec![Vec::new(); parents.len()];
+        for (unit, triangles) in levels[0].features.iter().zip(&triangles_per_unit) {
+            if let Some(parent) = unit.parent {
+                grouped[parent as usize].extend(triangles.iter().copied());
+            }
+        }
+        anchors.push(grouped.iter().map(|t| anchor(t)).collect());
+    }
+    for (index, triangles) in triangles_per_unit.iter().enumerate() {
+        ensure!(
+            !triangles.is_empty(),
+            "enheten {} har ingen flate",
+            levels[0].features[index].code
+        );
+    }
+
+    let mut boards = Vec::new();
+    for board in definition["boards"].as_array().into_iter().flatten() {
+        let level = board["level"].as_u64().unwrap_or(0) as usize;
+        let id = board["id"].as_str().context("brett uten id")?;
+        let name = names_from(&board["name"]);
+        let all: Vec<u32> = (0..levels[level].features.len() as u32).collect();
+        if board["per_parent"] == true {
+            for (parent_index, parent) in levels[1].features.iter().enumerate() {
+                let members: Vec<u32> = levels[0]
+                    .features
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, feature)| feature.parent == Some(parent_index as u32))
+                    .map(|(index, _)| index as u32)
+                    .collect();
+                if members.len() < 4 {
+                    continue; // for få til en runde
+                }
+                boards.push(Board {
+                    id: format!("{id}-{}", parent.code),
+                    name: Names {
+                        nb: name.nb.replace("{}", &parent.names.nb),
+                        en: name.en.replace("{}", &parent.names.en),
+                        alt: vec![],
+                    },
+                    map: 0,
+                    level: 0,
+                    features: members,
+                });
+            }
+        } else if let Some(codes) = board["codes"].as_array() {
+            let mut features = Vec::new();
+            for code in codes.iter().filter_map(Value::as_str) {
+                features.push(
+                    *unit_index
+                        .get(code)
+                        .with_context(|| format!("brettet {id} spør om ukjent kode {code}"))?,
+                );
+            }
+            boards.push(Board {
+                id: id.to_string(),
+                name,
+                map: 0,
+                level: level as u32,
+                features,
+            });
+        } else {
+            boards.push(Board {
+                id: id.to_string(),
+                name,
+                map: 0,
+                level: level as u32,
+                features: all,
+            });
+        }
+    }
+
+    let pack = Pack {
+        meta: PackMeta {
+            dataset: dataset.clone(),
+            valid_from: text("valid_from")?,
+            label: text("label")?,
+            revision: definition["revision"].as_u64().unwrap_or(1) as u32,
+            sources: definition["sources"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .map(|s| Source {
+                    name: s["name"].as_str().unwrap_or_default().into(),
+                    license: s["license"].as_str().unwrap_or_default().into(),
+                    attribution: s["attribution"].as_str().unwrap_or_default().into(),
+                    url: s["url"].as_str().unwrap_or_default().into(),
+                })
+                .collect(),
+        },
+        levels,
+        maps: vec![MapGeometry {
+            id: dataset.clone(),
+            unit,
+            bounds,
+            lods: vec![Lod {
+                tolerance: 0.0,
+                vertices: encode_points(&vertices, unit),
+                shapes,
+                arc_vertices: encode_points(&arc_points, unit),
+                arcs,
+            }],
+            anchors,
+        }],
+        boards,
+    };
+
+    let bytes = pack.encode();
+    ensure!(
+        Pack::decode(&bytes).as_ref() == Ok(&pack),
+        "pakken overlever ikke en tur-retur"
+    );
+    std::fs::write(out_path, &bytes)?;
+    registry.save()?;
+    println!(
+        "{out_path}: {} enheter, {} grupper, {} brett, {} punkter, {} trekanter, {} buer, {:.0} kB",
+        pack.levels[0].features.len(),
+        pack.levels.get(1).map_or(0, |level| level.features.len()),
+        pack.boards.len(),
+        vertices.len(),
+        pack.maps[0].lods[0]
+            .shapes
+            .iter()
+            .map(|s| s.indices.len() / 3)
+            .sum::<usize>(),
+        pack.maps[0].lods[0].arcs.len(),
+        bytes.len() as f64 / 1000.0
+    );
+    Ok(())
+}
+
+fn point(value: &Value) -> Option<[f64; 2]> {
+    Some([value.get(0)?.as_f64()?, value.get(1)?.as_f64()?])
+}
+
+fn names_from(value: &Value) -> Names {
+    Names {
+        nb: value["nb"].as_str().unwrap_or_default().into(),
+        en: value["en"].as_str().unwrap_or_default().into(),
+        alt: vec![],
+    }
+}
+
+fn cldr_names(locale: &str) -> Result<BTreeMap<String, String>> {
+    let path = format!(".cache/sources/cldr_{locale}.json");
+    let root: Value =
+        serde_json::from_str(&std::fs::read_to_string(&path).with_context(|| path.clone())?)?;
+    let territories = root["main"][locale]["localeDisplayNames"]["territories"]
+        .as_object()
+        .context("uventet CLDR-format")?;
+    Ok(territories
+        .iter()
+        .filter(|(code, _)| code.len() == 2)
+        .filter_map(|(code, name)| Some((code.clone(), name.as_str()?.to_string())))
+        .collect())
+}
+
+fn triangle_area(t: [[f32; 2]; 3]) -> f64 {
+    let [a, b, c] = t.map(|p| [p[0] as f64, p[1] as f64]);
+    ((b[0] - a[0]) * (c[1] - a[1]) - (c[0] - a[0]) * (b[1] - a[1])).abs() / 2.0
+}
+
+/// Arealet av et polygon med hull. `holes` er startindeksen til hvert hull.
+fn polygon_area(points: &[[f32; 2]], holes: &[usize]) -> f64 {
+    let mut starts = vec![0];
+    starts.extend_from_slice(holes);
+    starts.push(points.len());
+    let ring_area = |ring: &[[f32; 2]]| -> f64 {
+        let mut sum = 0.0;
+        for i in 0..ring.len() {
+            let (a, b) = (ring[i], ring[(i + 1) % ring.len()]);
+            sum += a[0] as f64 * b[1] as f64 - b[0] as f64 * a[1] as f64;
+        }
+        sum.abs() / 2.0
+    };
+    let mut total = ring_area(&points[starts[0]..starts[1]]);
+    for pair in starts[1..].windows(2) {
+        total -= ring_area(&points[pair[0]..pair[1]]);
+    }
+    total
+}
+
+/// Et punkt inne i flaten som passer til etikett og merke: tyngdepunktet hvis
+/// det ligger inne i flaten, ellers midten av den største trekanten.
+fn anchor(triangles: &[[[f32; 2]; 3]]) -> [f32; 2] {
+    let mut total = 0.0;
+    let mut sum = [0.0f64; 2];
+    let mut largest = (0.0, [0.0f32; 2]);
+    for triangle in triangles {
+        let area = triangle_area(*triangle);
+        let center = [
+            (triangle[0][0] + triangle[1][0] + triangle[2][0]) / 3.0,
+            (triangle[0][1] + triangle[1][1] + triangle[2][1]) / 3.0,
+        ];
+        total += area;
+        sum[0] += center[0] as f64 * area;
+        sum[1] += center[1] as f64 * area;
+        if area > largest.0 {
+            largest = (area, center);
+        }
+    }
+    if total == 0.0 {
+        return largest.1;
+    }
+    let centroid = [(sum[0] / total) as f32, (sum[1] / total) as f32];
+    let inside = triangles
+        .iter()
+        .any(|t| kart_core::geo::point_in_triangle(centroid, *t));
+    if inside { centroid } else { largest.1 }
+}
+
+/// Stabile ID-er for enheter. Tildeles én gang og brukes aldri om igjen.
+struct Registry {
+    path: String,
+    prefix: String,
+    next: u64,
+    ids: BTreeMap<String, String>,
+}
+
+impl Registry {
+    fn load(dataset: &str) -> Result<Self> {
+        let path = format!("data/registry/{dataset}.json");
+        let (next, ids) = match std::fs::read_to_string(&path) {
+            Ok(text) => {
+                let root: Value = serde_json::from_str(&text)?;
+                let ids = root["ids"]
+                    .as_object()
+                    .into_iter()
+                    .flatten()
+                    .filter_map(|(key, id)| Some((key.clone(), id.as_str()?.to_string())))
+                    .collect();
+                (root["next"].as_u64().unwrap_or(1), ids)
+            }
+            Err(_) => (1, BTreeMap::new()),
+        };
+        Ok(Self {
+            path,
+            prefix: dataset.to_string(),
+            next,
+            ids,
+        })
+    }
+
+    fn id(&mut self, level: &str, code: &str) -> String {
+        let key = format!("{level}:{code}");
+        if let Some(id) = self.ids.get(&key) {
+            return id.clone();
+        }
+        let id = format!("{}-{:05}", self.prefix, self.next);
+        self.next += 1;
+        self.ids.insert(key, id.clone());
+        id
+    }
+
+    fn save(&self) -> Result<()> {
+        let root = serde_json::json!({ "next": self.next, "ids": self.ids });
+        std::fs::write(&self.path, serde_json::to_string_pretty(&root)? + "\n")?;
+        Ok(())
+    }
+}

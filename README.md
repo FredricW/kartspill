@@ -1,12 +1,22 @@
 # Kartspill
 
-Et kartspill med to retninger: du får et navn og skal finne stedet på kartet, eller du får et sted og skal si hva det heter. Kartet tegnes med vektor, spillet virker uten nett, og det skal kjøre på iOS, macOS og Linux. Web er et senere mål.
+Et kartspill med to retninger: du får et navn og skal finne stedet på kartet, eller du får et sted og skal si hva det heter. Kartet tegnes med vektor, spillet virker uten nett, og det skal kjøre på iOS, macOS, Linux og i nettleseren.
 
 «Kartspill» er et arbeidsnavn.
 
 ## Status
 
-Planlegging. Repoet inneholder foreløpig bare planen og beslutningsgrunnlaget, ingen kode.
+En første spillbar versjon. Europa (46 land), norske fylker og kommuner kan spilles i begge retninger på macOS, i iOS-simulatoren og i nettleseren. Det er ikke prøvd på en fysisk iPhone eller på Linux ennå.
+
+```sh
+just run       # skrivebord
+just ios-sim   # iOS-simulator
+just web       # nettleser
+```
+
+Web-versjonen ligger på <https://kartspill.vercel.app>. Den bygges av Vercel ved hver push til `main`, kan legges på hjemskjermen og starter uten nett etter første besøk.
+
+Du trenger Rust (versjonen i `rust-toolchain.toml`) og `just`. Web krever i tillegg `trunk`.
 
 | Dokument | Innhold |
 | --- | --- |
@@ -19,15 +29,6 @@ Planlegging. Repoet inneholder foreløpig bare planen og beslutningsgrunnlaget, 
 - **Norge:** fylker og kommuner, for hele landet eller ett fylke om gangen.
 - **Kartversjoner:** hver inndeling har en gyldighetsdato, så 2020-, 2026- og 2028-inndelingen kan ligge side om side.
 - **Senere:** landemerker som punkter, etter samme mønster.
-
-## Før første kodelinje
-
-Denne Mac-en mangler det Fase 0 trenger:
-
-- Rust er ikke installert (`rustup`, med målene `aarch64-apple-ios`, `aarch64-apple-ios-sim` og `wasm32-unknown-unknown`).
-- Xcode 26.6 er installert, men uten iOS-simulator.
-
-Resten av verktøyene står i [planen](docs/PLAN.md#fase-0-fundament-og-risikospike).
 
 ## Datakilder
 

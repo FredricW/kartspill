@@ -1,0 +1,33 @@
+{
+  "dataset": "norge",
+  "valid_from": "2026-01-01",
+  "label": "2026",
+  "revision": 1,
+  "topojson": ".cache/work/norge.topojson",
+  "unit": 1.0,
+  "expect_units": 357,
+  "expect_parents": 15,
+  "names": "source",
+  "sources": [
+    {
+      "name": "N1000 Kartdata",
+      "license": "CC BY 4.0",
+      "attribution": "© Kartverket",
+      "url": "https://kartkatalog.geonorge.no/metadata/n1000-kartdata/aee42bb6-d0e9-4d70-86fe-6ea76c381055"
+    },
+    {
+      "name": "Natural Earth 5.1.2 (naboland)",
+      "license": "Fritt",
+      "attribution": "Made with Natural Earth",
+      "url": "https://www.naturalearthdata.com/"
+    }
+  ],
+  "unit_level": { "id": "kommune", "name": { "nb": "Kommuner", "en": "Municipalities" } },
+  "parent_level": { "id": "fylke", "name": { "nb": "Fylker", "en": "Counties" } },
+  "alt": {},
+  "boards": [
+    { "id": "fylker", "name": { "nb": "Fylker", "en": "Counties" }, "level": 1 },
+    { "id": "kommuner", "name": { "nb": "Alle kommuner", "en": "All municipalities" }, "level": 0 },
+    { "id": "kommuner-i", "name": { "nb": "Kommuner i {}", "en": "Municipalities in {}" }, "level": 0, "per_parent": true }
+  ]
+}

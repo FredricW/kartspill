@@ -1,0 +1,11 @@
+[package]
+name = "kart-render"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+kart-core = { path = "../kart-core" }
+wgpu = { workspace = true, features = ["wgsl"] }
+bytemuck.workspace = true
