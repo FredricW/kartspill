@@ -7,19 +7,21 @@ pub mod theme;
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use egui::{Color32, vec2};
+use egui::vec2;
 use kart_core::game::{Mode, SessionConfig};
 use kart_core::pack::Pack;
 use serde::{Deserialize, Serialize};
 
 pub use kart_render::MapRenderer;
 use text::Lang;
+use theme::{Appearance, Palette};
 
 /// Det som huskes mellom øktene.
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
     pub lang: Lang,
+    pub appearance: Appearance,
     /// Antall spørsmål per runde. 0 betyr alle.
     pub count: usize,
     /// Skriv svaret i stedet for å velge blant fire.
@@ -64,9 +66,10 @@ impl App {
         serde_json::to_string(&self.settings).unwrap_or_default()
     }
 
-    /// Bakgrunnen bak kartet.
-    pub fn clear_color(&self) -> [f32; 4] {
-        theme::SEA
+    /// Bakgrunnen før noe er tegnet.
+    pub fn clear_color(&self, dark: bool) -> [f32; 4] {
+        let palette = if dark { &theme::DARK } else { &theme::LIGHT };
+        palette.bg.to_normalized_gamma_f32()
     }
 
     fn start(&mut self, pack: usize, board: usize, mode: Mode, now: f64) {
@@ -89,7 +92,8 @@ impl App {
 
     pub fn ui(&mut self, ui: &mut egui::Ui) {
         if !self.themed {
-            theme::apply(ui.ctx());
+            theme::install(ui.ctx());
+            theme::set_appearance(ui.ctx(), self.settings.appearance);
             self.themed = true;
         }
         let lang = self.settings.lang;
@@ -133,38 +137,57 @@ impl App {
     /// Startskjermen. Gir brettet og modusen spilleren valgte.
     fn home(&mut self, ui: &mut egui::Ui) -> Option<(usize, usize, Mode)> {
         let lang = self.settings.lang;
+        let palette = theme::palette(ui.ctx());
         let mut start = None;
-        page(ui, |ui| {
+        page(ui, palette, |ui| {
             ui.horizontal(|ui| {
-                ui.heading(lang.pick("Kartspill", "Map game"));
+                ui.heading(lang.pick("KARTSPILL", "MAP GAME"));
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if ui.selectable_label(lang == Lang::En, "English").clicked() {
-                        self.settings.lang = Lang::En;
-                    }
-                    if ui.selectable_label(lang == Lang::Nb, "Norsk").clicked() {
-                        self.settings.lang = Lang::Nb;
+                    ui.spacing_mut().item_spacing.x = 4.0;
+                    for (value, label) in [(Lang::En, "EN"), (Lang::Nb, "NO")] {
+                        if chip(ui, palette, lang == value, label) {
+                            self.settings.lang = value;
+                        }
                     }
                 });
             });
-            ui.horizontal_wrapped(|ui| {
-                ui.label(lang.pick("Spørsmål per runde:", "Questions per round:"));
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 4.0;
+                ui.label(theme::label(
+                    lang.pick("Spørsmål", "Questions"),
+                    palette.ink_soft,
+                ));
                 for (count, label) in [(10, "10"), (20, "20"), (0, lang.pick("Alle", "All"))] {
-                    if ui
-                        .selectable_label(self.settings.count == count, label)
-                        .clicked()
-                    {
+                    if chip(ui, palette, self.settings.count == count, label) {
                         self.settings.count = count;
+                    }
+                }
+            });
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 4.0;
+                ui.label(theme::label(
+                    lang.pick("Utseende", "Appearance"),
+                    palette.ink_soft,
+                ));
+                for (appearance, label) in [
+                    (Appearance::System, "Auto"),
+                    (Appearance::Light, lang.pick("Lys", "Light")),
+                    (Appearance::Dark, lang.pick("Mørk", "Dark")),
+                ] {
+                    if chip(ui, palette, self.settings.appearance == appearance, label) {
+                        self.settings.appearance = appearance;
+                        theme::set_appearance(ui.ctx(), appearance);
                     }
                 }
             });
             ui.checkbox(
                 &mut self.settings.typing,
                 lang.pick(
-                    "Skriv svaret selv i «Hva heter dette?»",
-                    "Type the answer in “What is this called?”",
+                    "Skriv svaret selv når du navngir",
+                    "Type the answer when naming",
                 ),
             );
-            ui.add_space(6.0);
+            ui.add_space(4.0);
 
             for (pack_index, pack) in self.packs.iter().enumerate() {
                 let (main, sub): (Vec<_>, Vec<_>) = pack
@@ -173,57 +196,68 @@ impl App {
                     .enumerate()
                     .partition(|(_, board)| !board.id.contains("-i-"));
                 for (board_index, board) in main {
-                    board_row(
-                        ui,
-                        lang,
+                    let row = BoardRow {
                         pack,
                         pack_index,
                         board_index,
                         board,
-                        &self.settings,
-                        &mut start,
-                    );
+                    };
+                    row.show(ui, lang, palette, &self.settings, &mut start);
                 }
                 if !sub.is_empty() {
                     let title = lang.pick("Kommuner per fylke", "Municipalities by county");
-                    egui::CollapsingHeader::new(title)
+                    egui::CollapsingHeader::new(theme::label(title, palette.ink))
                         .id_salt(("sub", pack_index))
                         .show(ui, |ui| {
                             for (board_index, board) in sub {
-                                board_row(
-                                    ui,
-                                    lang,
+                                let row = BoardRow {
                                     pack,
                                     pack_index,
                                     board_index,
                                     board,
-                                    &self.settings,
-                                    &mut start,
-                                );
+                                };
+                                row.show(ui, lang, palette, &self.settings, &mut start);
                             }
                         });
                 }
             }
 
-            ui.add_space(12.0);
-            ui.label(
-                egui::RichText::new(lang.pick("Kartdata", "Map data"))
-                    .small()
-                    .strong()
-                    .color(theme::INK_SOFT),
-            );
+            ui.add_space(10.0);
+            ui.label(theme::label(
+                lang.pick("Kartdata", "Map data"),
+                palette.ink_soft,
+            ));
             for pack in &self.packs {
                 for source in &pack.meta.sources {
                     let line = format!(
                         "{} · {} · {}",
                         source.name, source.attribution, source.license
                     );
-                    ui.label(egui::RichText::new(line).small().color(theme::INK_SOFT));
+                    ui.label(egui::RichText::new(line).small().color(palette.ink_soft));
                 }
             }
         });
         start
     }
+}
+
+/// Et lite valg i en rad. Det valgte er fylt med aksentfargen.
+fn chip(ui: &mut egui::Ui, palette: &Palette, selected: bool, text: &str) -> bool {
+    let (fill, ink, line) = if selected {
+        (palette.accent, palette.on_accent, palette.accent)
+    } else {
+        (egui::Color32::TRANSPARENT, palette.ink, palette.card_line)
+    };
+    ui.scope(|ui| {
+        ui.spacing_mut().button_padding = vec2(10.0, 6.0);
+        let button = egui::Button::new(theme::label(text, ink))
+            .fill(fill)
+            .stroke(egui::Stroke::new(1.0, line))
+            .corner_radius(6)
+            .min_size(vec2(34.0, 30.0));
+        ui.add(button).clicked()
+    })
+    .inner
 }
 
 fn best_key(pack: &Pack, config: &SessionConfig) -> String {
@@ -237,70 +271,73 @@ fn best_key(pack: &Pack, config: &SessionConfig) -> String {
     )
 }
 
-#[expect(clippy::too_many_arguments)]
-fn board_row(
-    ui: &mut egui::Ui,
-    lang: Lang,
-    pack: &Pack,
+/// Kortet for ett brett på startskjermen.
+struct BoardRow<'a> {
+    pack: &'a Pack,
     pack_index: usize,
     board_index: usize,
-    board: &kart_core::pack::Board,
-    settings: &Settings,
-    start: &mut Option<(usize, usize, Mode)>,
-) {
-    egui::Frame::NONE
-        .fill(Color32::WHITE)
-        .corner_radius(theme::RADIUS)
-        .inner_margin(12)
-        .stroke(egui::Stroke::new(1.0, Color32::from_rgb(226, 222, 212)))
-        .show(ui, |ui| {
+    board: &'a kart_core::pack::Board,
+}
+
+impl BoardRow<'_> {
+    fn show(
+        &self,
+        ui: &mut egui::Ui,
+        lang: Lang,
+        palette: &Palette,
+        settings: &Settings,
+        start: &mut Option<(usize, usize, Mode)>,
+    ) {
+        theme::card(palette).show(ui, |ui| {
             ui.set_width(ui.available_width());
             ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 6.0;
+                ui.label(egui::RichText::new(">").strong().color(palette.accent));
                 ui.label(
-                    egui::RichText::new(lang.name(&board.name))
+                    egui::RichText::new(lang.name(&self.board.name).to_uppercase())
                         .strong()
-                        .size(18.0),
+                        .size(15.0),
                 );
-                let count = format!("{} · {}", board.features.len(), pack.meta.label);
-                ui.label(egui::RichText::new(count).small().color(theme::INK_SOFT));
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    let count = format!("{} · {}", self.board.features.len(), self.pack.meta.label);
+                    ui.label(theme::label(&count, palette.ink_soft));
+                });
             });
-            ui.horizontal_wrapped(|ui| {
+            let width = (ui.available_width() - ui.spacing().item_spacing.x) / 2.0;
+            ui.horizontal(|ui| {
                 for (mode, label) in [
-                    (Mode::Find, lang.pick("Finn på kartet", "Find on the map")),
-                    (
-                        Mode::Name,
-                        lang.pick("Hva heter dette?", "What is this called?"),
-                    ),
+                    (Mode::Find, lang.pick("Finn", "Find")),
+                    (Mode::Name, lang.pick("Navngi", "Name")),
                 ] {
                     let config = SessionConfig {
-                        board: board_index,
+                        board: self.board_index,
                         mode,
                         count: None,
                         seed: 0,
                         choices: 4,
                         strict_spelling: false,
                     };
-                    let best = settings.best.get(&best_key(pack, &config));
-                    let text = match best {
+                    let text = match settings.best.get(&best_key(self.pack, &config)) {
                         Some((right, total)) => format!("{label}  {right}/{total}"),
                         None => label.to_string(),
                     };
-                    if ui
-                        .add(egui::Button::new(text).min_size(vec2(0.0, theme::TOUCH)))
-                        .clicked()
-                    {
-                        *start = Some((pack_index, board_index, mode));
+                    let button =
+                        egui::Button::new(text.to_uppercase()).min_size(vec2(width, theme::TOUCH));
+                    if ui.add(button).clicked() {
+                        *start = Some((self.pack_index, self.board_index, mode));
                     }
                 }
             });
         });
+    }
 }
 
 /// Resultatskjermen. Gir `Some(true)` for ny runde og `Some(false)` for start.
 fn result(ui: &mut egui::Ui, summary: &game::Summary, lang: Lang) -> Option<bool> {
+    let palette = theme::palette(ui.ctx());
     let mut choice = None;
-    page(ui, |ui| {
-        ui.heading(&summary.board_name);
+    page(ui, palette, |ui| {
+        ui.heading(summary.board_name.to_uppercase());
         let headline = format!(
             "{} {} {} {}",
             summary.first_try,
@@ -308,34 +345,42 @@ fn result(ui: &mut egui::Ui, summary: &game::Summary, lang: Lang) -> Option<bool
             summary.total,
             lang.pick("riktige på første forsøk", "right on the first try")
         );
-        ui.label(egui::RichText::new(headline).size(22.0).strong());
+        ui.label(egui::RichText::new(headline).size(17.0).strong());
         let seconds = summary.seconds.round() as u64;
-        ui.label(
-            egui::RichText::new(format!(
+        ui.label(theme::label(
+            &format!(
                 "{} {}:{:02}",
                 lang.pick("Tid", "Time"),
                 seconds / 60,
                 seconds % 60
-            ))
-            .color(theme::INK_SOFT),
-        );
+            ),
+            palette.ink_soft,
+        ));
         if !summary.missed.is_empty() {
             ui.add_space(6.0);
-            ui.label(
-                egui::RichText::new(lang.pick("Disse bør du øve på", "Worth practising")).strong(),
-            );
+            ui.label(theme::label(
+                lang.pick("Disse bør du øve på", "Worth practising"),
+                palette.bad,
+            ));
             ui.label(summary.missed.join(", "));
         }
         ui.add_space(10.0);
         let size = vec2(ui.available_width(), theme::TOUCH + 4.0);
         if ui
-            .add(egui::Button::new(lang.pick("Spill igjen", "Play again")).min_size(size))
+            .add(
+                egui::Button::new(
+                    egui::RichText::new(lang.pick("SPILL IGJEN", "PLAY AGAIN"))
+                        .color(palette.on_accent),
+                )
+                .fill(palette.accent)
+                .min_size(size),
+            )
             .clicked()
         {
             choice = Some(true);
         }
         if ui
-            .add(egui::Button::new(lang.pick("Til start", "Home")).min_size(size))
+            .add(egui::Button::new(lang.pick("TIL START", "HOME")).min_size(size))
             .clicked()
         {
             choice = Some(false);
@@ -350,10 +395,10 @@ fn result(ui: &mut egui::Ui, summary: &game::Summary, lang: Lang) -> Option<bool
     choice
 }
 
-/// En side med lys bakgrunn, rulling og en smal kolonne midt på skjermen.
-fn page(ui: &mut egui::Ui, add: impl FnOnce(&mut egui::Ui)) {
+/// En side med rulling og en smal kolonne midt på skjermen.
+fn page(ui: &mut egui::Ui, palette: &Palette, add: impl FnOnce(&mut egui::Ui)) {
     let full = ui.max_rect();
-    ui.painter().rect_filled(full, 0.0, theme::PAPER);
+    ui.painter().rect_filled(full, 0.0, palette.bg);
     let safe = ui.ctx().content_rect().intersect(full);
     let width = (safe.width() - 32.0).min(560.0);
     let column = egui::Rect::from_min_max(

@@ -59,8 +59,8 @@ impl eframe::App for KartApp {
         storage.set_string(SETTINGS_KEY, self.app.save());
     }
 
-    fn clear_color(&self, _visuals: &egui::Visuals) -> [f32; 4] {
-        self.app.clear_color()
+    fn clear_color(&self, visuals: &egui::Visuals) -> [f32; 4] {
+        self.app.clear_color(visuals.dark_mode)
     }
 }
 

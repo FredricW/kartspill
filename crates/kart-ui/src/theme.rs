@@ -1,55 +1,203 @@
 //! Farger og mål. Samlet her så uttrykket kan endres ett sted.
+//!
+//! Uttrykket er et tegnebrett: fastbreddeskrift, tynne streker, et svakt
+//! rutenett bak kartet og fire dempede toner som skiller naboflater.
 
-use egui::Color32;
-
-pub const SEA: [f32; 4] = [0.79, 0.87, 0.93, 1.0];
-pub const CONTEXT: [u8; 4] = [226, 226, 220, 255];
-pub const OUTSIDE_BOARD: [u8; 4] = [205, 208, 200, 255];
-pub const NEUTRAL: [[u8; 4]; 4] = [
-    [247, 242, 226, 255],
-    [240, 234, 214, 255],
-    [250, 246, 235, 255],
-    [236, 232, 218, 255],
-];
-pub const CORRECT: [u8; 4] = [106, 190, 120, 255];
-pub const CORRECT_LATE: [u8; 4] = [226, 200, 96, 255];
-pub const MISSED: [u8; 4] = [226, 122, 98, 255];
-pub const WRONG_FLASH: [u8; 4] = [214, 80, 70, 255];
-pub const HIGHLIGHT: [u8; 4] = [66, 132, 222, 255];
-
-pub const BORDER: [u8; 4] = [70, 78, 92, 255];
-pub const COAST: [u8; 4] = [58, 78, 104, 255];
-pub const FAINT: [u8; 4] = [150, 156, 160, 255];
-
-pub const INK: Color32 = Color32::from_rgb(28, 34, 44);
-pub const INK_SOFT: Color32 = Color32::from_rgb(92, 100, 112);
-pub const PAPER: Color32 = Color32::from_rgb(252, 250, 245);
-pub const ACCENT: Color32 = Color32::from_rgb(38, 98, 196);
-pub const GOOD: Color32 = Color32::from_rgb(46, 140, 70);
-pub const BAD: Color32 = Color32::from_rgb(196, 62, 52);
+use egui::{Color32, Stroke};
+use serde::{Deserialize, Serialize};
 
 /// Minste trykkfelt, i skjermpunkter.
 pub const TOUCH: f32 = 44.0;
-pub const RADIUS: u8 = 12;
+pub const CARD_RADIUS: u8 = 10;
+pub const BUTTON_RADIUS: u8 = 7;
+pub const LABEL_RADIUS: u8 = 5;
+/// Avstanden mellom strekene i rutenettet bak kartet, i skjermpunkter.
+pub const GRID: f32 = 24.0;
 
-pub fn apply(ctx: &egui::Context) {
-    ctx.set_visuals(egui::Visuals::light());
-    ctx.global_style_mut(|style| {
-        style.spacing.item_spacing = egui::vec2(10.0, 10.0);
-        style.spacing.button_padding = egui::vec2(16.0, 10.0);
-        style.visuals.widgets.inactive.corner_radius = RADIUS.into();
-        style.visuals.widgets.hovered.corner_radius = RADIUS.into();
-        style.visuals.widgets.active.corner_radius = RADIUS.into();
-        style.visuals.widgets.inactive.weak_bg_fill = Color32::from_rgb(238, 234, 224);
-        style.visuals.widgets.hovered.weak_bg_fill = Color32::from_rgb(226, 232, 244);
-        style.visuals.override_text_color = Some(INK);
-        for (text_style, font) in style.text_styles.iter_mut() {
-            font.size = match text_style {
-                egui::TextStyle::Heading => 26.0,
-                egui::TextStyle::Button => 17.0,
-                egui::TextStyle::Small => 13.0,
-                _ => 16.0,
+/// Om appen følger systemet eller holder seg til ett utseende.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Appearance {
+    #[default]
+    System,
+    Light,
+    Dark,
+}
+
+/// Alle fargene i ett utseende.
+pub struct Palette {
+    /// Bakgrunnen, også bak kartet.
+    pub bg: Color32,
+    pub grid: Color32,
+    pub card: Color32,
+    pub card_line: Color32,
+    pub button_line: Color32,
+    pub hover: Color32,
+    pub ink: Color32,
+    pub ink_soft: Color32,
+    pub accent: Color32,
+    pub on_accent: Color32,
+    pub good: Color32,
+    pub bad: Color32,
+
+    /// Toner for ubesvarte flater. Naboer får ulik tone.
+    pub tints: [[u8; 4]; 4],
+    pub context: [u8; 4],
+    pub outside_board: [u8; 4],
+    pub correct: [u8; 4],
+    pub correct_late: [u8; 4],
+    pub missed: [u8; 4],
+    pub wrong_flash: [u8; 4],
+    pub highlight: [u8; 4],
+    pub border: [u8; 4],
+    /// Kystlinjen er tett, så den er svakere enn grensene.
+    pub coast: [u8; 4],
+    pub faint: [u8; 4],
+}
+
+const fn rgb(hex: u32) -> Color32 {
+    Color32::from_rgb((hex >> 16) as u8, (hex >> 8) as u8, hex as u8)
+}
+
+const fn map(hex: u32) -> [u8; 4] {
+    [(hex >> 16) as u8, (hex >> 8) as u8, hex as u8, 255]
+}
+
+pub static DARK: Palette = Palette {
+    bg: rgb(0x0e1016),
+    grid: rgb(0x161a26),
+    card: rgb(0x12151d),
+    card_line: rgb(0x2f354d),
+    button_line: rgb(0x3b4261),
+    hover: rgb(0x1b2030),
+    ink: rgb(0xc8d3f5),
+    ink_soft: rgb(0x7a84b8),
+    accent: rgb(0x7aa2f7),
+    on_accent: rgb(0x0e1016),
+    good: rgb(0x9ece6a),
+    bad: rgb(0xf7768e),
+    tints: [map(0x1d2a4a), map(0x33264f), map(0x17383f), map(0x3d3324)],
+    context: map(0x11141b),
+    outside_board: map(0x161922),
+    correct: map(0x9ece6a),
+    correct_late: map(0xe0af68),
+    missed: map(0xf7768e),
+    wrong_flash: map(0xff4d6a),
+    highlight: map(0x7dcfff),
+    border: map(0x8fb0f9),
+    coast: map(0x5873b8),
+    faint: map(0x2f354d),
+};
+
+pub static LIGHT: Palette = Palette {
+    bg: rgb(0xf2f0ea),
+    grid: rgb(0xe4e1d8),
+    card: rgb(0xf8f6f1),
+    card_line: rgb(0x9aa3b8),
+    button_line: rgb(0x1f2a44),
+    hover: rgb(0xe6e9f2),
+    ink: rgb(0x1f2a44),
+    ink_soft: rgb(0x687089),
+    accent: rgb(0x1f4fbf),
+    on_accent: rgb(0xffffff),
+    good: rgb(0x2f7d3a),
+    bad: rgb(0xc23a50),
+    tints: [map(0xd9e4fb), map(0xe9dcf7), map(0xd3ece8), map(0xf6e8c9)],
+    context: map(0xedeae3),
+    outside_board: map(0xe6e3dc),
+    correct: map(0x4fae5a),
+    correct_late: map(0xe0b040),
+    missed: map(0xe0566a),
+    wrong_flash: map(0xd0283f),
+    highlight: map(0x1f4fbf),
+    border: map(0x1f4fbf),
+    coast: map(0x5f7fcf),
+    faint: map(0xa9b0c2),
+};
+
+/// Paletten som gjelder nå.
+pub fn palette(ctx: &egui::Context) -> &'static Palette {
+    match ctx.theme() {
+        egui::Theme::Dark => &DARK,
+        egui::Theme::Light => &LIGHT,
+    }
+}
+
+/// Setter skrift og mål én gang, og stilen for begge utseender.
+pub fn install(ctx: &egui::Context) {
+    // Fastbreddeskriften egui har med seg brukes til all tekst.
+    let mut fonts = egui::FontDefinitions::default();
+    if let Some(family) = fonts.families.get_mut(&egui::FontFamily::Proportional) {
+        family.insert(0, "Hack".to_owned());
+    }
+    ctx.set_fonts(fonts);
+
+    for (theme, palette) in [(egui::Theme::Dark, &DARK), (egui::Theme::Light, &LIGHT)] {
+        ctx.style_mut_of(theme, |style| {
+            style.spacing.item_spacing = egui::vec2(8.0, 8.0);
+            style.spacing.button_padding = egui::vec2(14.0, 9.0);
+            for (text_style, font) in style.text_styles.iter_mut() {
+                font.size = match text_style {
+                    egui::TextStyle::Heading => 22.0,
+                    egui::TextStyle::Button => 13.5,
+                    egui::TextStyle::Small => 11.5,
+                    _ => 14.0,
+                };
+            }
+
+            let visuals = &mut style.visuals;
+            *visuals = match theme {
+                egui::Theme::Dark => egui::Visuals::dark(),
+                egui::Theme::Light => egui::Visuals::light(),
             };
-        }
+            visuals.override_text_color = Some(palette.ink);
+            visuals.panel_fill = palette.bg;
+            visuals.window_fill = palette.card;
+            visuals.extreme_bg_color = palette.bg;
+            visuals.selection.bg_fill = palette.accent;
+            visuals.selection.stroke = Stroke::new(1.0, palette.on_accent);
+            visuals.widgets.noninteractive.bg_stroke = Stroke::new(1.0, palette.card_line);
+            let line = Stroke::new(1.0, palette.button_line);
+            for (widget, fill, stroke) in [
+                (&mut visuals.widgets.inactive, Color32::TRANSPARENT, line),
+                (&mut visuals.widgets.hovered, palette.hover, line),
+                (
+                    &mut visuals.widgets.active,
+                    palette.hover,
+                    Stroke::new(1.5, palette.accent),
+                ),
+                (&mut visuals.widgets.open, palette.hover, line),
+            ] {
+                widget.corner_radius = BUTTON_RADIUS.into();
+                widget.weak_bg_fill = fill;
+                widget.bg_fill = fill;
+                widget.bg_stroke = stroke;
+                widget.fg_stroke = Stroke::new(1.0, palette.ink);
+                widget.expansion = 0.0;
+            }
+        });
+    }
+}
+
+pub fn set_appearance(ctx: &egui::Context, appearance: Appearance) {
+    ctx.set_theme(match appearance {
+        Appearance::System => egui::ThemePreference::System,
+        Appearance::Light => egui::ThemePreference::Light,
+        Appearance::Dark => egui::ThemePreference::Dark,
     });
+}
+
+/// Et kort: flate med tynn ramme og avrundede hjørner.
+pub fn card(palette: &Palette) -> egui::Frame {
+    egui::Frame::NONE
+        .fill(palette.card)
+        .corner_radius(CARD_RADIUS)
+        .inner_margin(12)
+        .stroke(Stroke::new(1.0, palette.card_line))
+}
+
+/// Liten tekst i versaler, som merkelapper og tellere.
+pub fn label(text: &str, color: Color32) -> egui::RichText {
+    egui::RichText::new(text.to_uppercase())
+        .small()
+        .color(color)
 }

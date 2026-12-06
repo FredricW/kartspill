@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use egui::{Align2, Color32, FontId, Key, Rect, Sense, Stroke, pos2, vec2};
+use egui::{Align2, FontId, Key, Rect, Sense, Stroke, pos2, vec2};
 use kart_core::camera::Camera;
 use kart_core::game::{Action, Effect, Mode, Phase, Session, SessionConfig};
 use kart_core::map::LoadedMap;
@@ -10,7 +10,7 @@ use kart_core::pack::{Pack, Side};
 use kart_render::{LineStyle, MapRenderer};
 
 use crate::text::Lang;
-use crate::theme;
+use crate::theme::{self, Palette};
 
 /// Enheter som er mindre enn dette på skjermen får en ring å trykke på.
 const TINY_PX: f32 = 16.0;
@@ -50,6 +50,10 @@ pub struct Game {
     map: Arc<LoadedMap>,
     /// Forekomsten på brettets nivå som hver minste enhet hører til.
     group_of_unit: Arc<Vec<u32>>,
+    /// Tonen til hver forekomst. Naboer har ulik tone.
+    tints: Vec<u8>,
+    /// Paletten kartet sist ble lastet opp med.
+    uploaded_with: Option<&'static Palette>,
     in_board: Vec<bool>,
     feature_bounds: Vec<[f32; 4]>,
     board_bounds: [f32; 4],
@@ -58,7 +62,8 @@ pub struct Game {
     camera: Option<Camera>,
     camera_target: Option<Camera>,
     flash: Option<(u32, f64)>,
-    toast: Option<(String, Color32)>,
+    /// Meldingen nederst, og om den er god nytt.
+    toast: Option<(String, bool)>,
     advance_at: Option<f64>,
     text: String,
     typing: bool,
@@ -108,6 +113,15 @@ impl Game {
             ];
         }
 
+        let neighbors = map.arcs.iter().filter_map(|arc| match arc.sides {
+            [Side::Unit(a), Side::Unit(b)] => Some((
+                *group_of_unit.get(a as usize)?,
+                *group_of_unit.get(b as usize)?,
+            )),
+            _ => None,
+        });
+        let tints = kart_core::tint::color_graph(feature_count, neighbors, 4);
+
         let session = Session::new(&pack, config)?;
         let pending_focus = match session.config.mode {
             Mode::Name => session.question().map(|question| question.feature),
@@ -117,6 +131,8 @@ impl Game {
             pack_index,
             map,
             group_of_unit: Arc::new(group_of_unit),
+            tints,
+            uploaded_with: None,
             in_board,
             feature_bounds,
             board_bounds,
@@ -212,7 +228,7 @@ impl Game {
                             self.name(lang, feature)
                         )
                     };
-                    self.toast = Some((text, theme::GOOD));
+                    self.toast = Some((text, true));
                     self.advance_at = Some(now + ADVANCE_SECONDS);
                 }
                 Effect::Wrong { picked } => {
@@ -232,7 +248,7 @@ impl Game {
                             .to_string(),
                         (Mode::Name, _) => lang.pick("Feil", "Wrong").to_string(),
                     };
-                    self.toast = Some((text, theme::BAD));
+                    self.toast = Some((text, false));
                 }
                 Effect::Reveal { feature } => {
                     self.states[feature as usize] = FeatureState::Missed;
@@ -241,7 +257,7 @@ impl Game {
                         lang.pick("Riktig svar:", "The answer:"),
                         self.name(lang, feature)
                     );
-                    self.toast = Some((text, theme::BAD));
+                    self.toast = Some((text, false));
                 }
                 Effect::Focus { feature } => self.pending_focus = Some(feature),
                 Effect::SaveProgress => {}
@@ -258,7 +274,7 @@ impl Game {
         self.act(Action::Next, lang, now)
     }
 
-    fn colors(&self, now: f64) -> Vec<[u8; 4]> {
+    fn colors(&self, palette: &Palette, now: f64) -> Vec<[u8; 4]> {
         let asked = match (self.session.config.mode, self.session.phase) {
             (Mode::Name, Phase::Asking) => self.session.question().map(|question| question.feature),
             _ => None,
@@ -272,23 +288,25 @@ impl Game {
             .iter()
             .map(|&feature| {
                 if feature == u32::MAX || !self.in_board[feature as usize] {
-                    return theme::OUTSIDE_BOARD;
+                    return palette.outside_board;
                 }
                 if flashing == Some(feature) {
-                    return theme::WRONG_FLASH;
+                    return palette.wrong_flash;
                 }
                 if asked == Some(feature) {
-                    return theme::HIGHLIGHT;
+                    return palette.highlight;
                 }
                 match self.states[feature as usize] {
-                    FeatureState::Solved { misses: 0 } => theme::CORRECT,
-                    FeatureState::Solved { .. } => theme::CORRECT_LATE,
-                    FeatureState::Missed => theme::MISSED,
-                    FeatureState::Open => theme::NEUTRAL[feature as usize % theme::NEUTRAL.len()],
+                    FeatureState::Solved { misses: 0 } => palette.correct,
+                    FeatureState::Solved { .. } => palette.correct_late,
+                    FeatureState::Missed => palette.missed,
+                    FeatureState::Open => {
+                        palette.tints[self.tints[feature as usize] as usize % palette.tints.len()]
+                    }
                 }
             })
             .collect();
-        colors.push(theme::CONTEXT);
+        colors.push(palette.context);
         colors
     }
 
@@ -313,6 +331,14 @@ impl Game {
 
     pub fn ui(&mut self, ui: &mut egui::Ui, lang: Lang) -> Outcome {
         let ctx = ui.ctx().clone();
+        let palette = theme::palette(&ctx);
+        // Strekfargene ligger i geometrien, så et nytt utseende krever ny opplasting.
+        if self
+            .uploaded_with
+            .is_some_and(|used| !std::ptr::eq(used, palette))
+        {
+            self.needs_upload = true;
+        }
         let rect = ui.max_rect();
         let response = ui.allocate_rect(rect, Sense::click_and_drag());
         let viewport = [rect.width().max(1.0), rect.height().max(1.0)];
@@ -476,23 +502,28 @@ impl Game {
 
         // Kartet.
         let upload = std::mem::take(&mut self.needs_upload);
-        let colors = (upload || std::mem::take(&mut self.colors_dirty)).then(|| self.colors(now));
+        if upload {
+            self.uploaded_with = Some(palette);
+        }
+        let colors =
+            (upload || std::mem::take(&mut self.colors_dirty)).then(|| self.colors(palette, now));
         self.colors_dirty = false;
+        grid(ui, rect, palette);
         ui.painter().add(egui_wgpu::Callback::new_paint_callback(
             rect,
             MapCallback {
                 camera,
-                upload: upload.then(|| (self.map.clone(), self.group_of_unit.clone())),
+                upload: upload.then(|| (self.map.clone(), self.group_of_unit.clone(), palette)),
                 colors,
             },
         ));
 
-        self.overlays(ui, rect, &camera, lang);
+        self.overlays(ui, rect, &camera, lang, palette);
         let safe = ctx.content_rect().intersect(rect);
-        if self.prompt(ui, safe, lang) {
+        if self.prompt(ui, safe, lang, palette) {
             return Outcome::Quit;
         }
-        finished |= self.answers(ui, safe, lang, now);
+        finished |= self.answers(ui, safe, lang, now, palette);
 
         if finished {
             Outcome::Finished(self.summary(lang, now))
@@ -501,8 +532,8 @@ impl Game {
         }
     }
 
-    /// Ringer rundt små enheter og navn på dem som er besvart.
-    fn overlays(&self, ui: &egui::Ui, rect: Rect, camera: &Camera, lang: Lang) {
+    /// Ringer rundt små enheter og navnelapper på dem som er besvart.
+    fn overlays(&self, ui: &egui::Ui, rect: Rect, camera: &Camera, lang: Lang, palette: &Palette) {
         let painter = ui.painter_at(rect);
         let board = &self.pack.boards[self.session.config.board];
         let last = self.session.outcomes.last().map(|outcome| outcome.feature);
@@ -514,50 +545,73 @@ impl Game {
             }
             let size = self.feature_px(camera, feature);
             let state = self.states[feature as usize];
+            let state_color = match state {
+                FeatureState::Open => palette.ink_soft,
+                FeatureState::Solved { .. } => palette.good,
+                FeatureState::Missed => palette.bad,
+            };
             if size < TINY_PX {
-                let color = match state {
-                    FeatureState::Open => theme::INK_SOFT,
-                    FeatureState::Solved { .. } => theme::GOOD,
-                    FeatureState::Missed => theme::BAD,
-                };
-                painter.circle_stroke(at, RING_RADIUS, Stroke::new(1.8, color));
+                painter.circle_stroke(at, RING_RADIUS, Stroke::new(1.8, state_color));
             }
             let answered = state != FeatureState::Open;
             if answered && (size > 46.0 || last == Some(feature)) {
-                let font = FontId::proportional(12.5);
-                let name = self.name(lang, feature);
+                // Lappen har sin egen bakgrunn, så navnet kan leses uansett
+                // hvilken farge flaten under har.
                 let below = if size < TINY_PX {
-                    vec2(0.0, RING_RADIUS + 9.0)
+                    vec2(0.0, RING_RADIUS + 12.0)
                 } else {
                     vec2(0.0, 0.0)
                 };
-                for offset in [
-                    vec2(-1.0, 0.0),
-                    vec2(1.0, 0.0),
-                    vec2(0.0, -1.0),
-                    vec2(0.0, 1.0),
-                ] {
-                    painter.text(
-                        at + below + offset,
-                        Align2::CENTER_CENTER,
-                        name,
-                        font.clone(),
-                        Color32::from_white_alpha(230),
-                    );
-                }
-                painter.text(at + below, Align2::CENTER_CENTER, name, font, theme::INK);
+                let galley = painter.layout_no_wrap(
+                    self.name(lang, feature).to_uppercase(),
+                    FontId::proportional(10.5),
+                    palette.ink,
+                );
+                let plate = Rect::from_center_size(at + below, galley.size() + vec2(10.0, 6.0));
+                painter.rect(
+                    plate,
+                    theme::LABEL_RADIUS,
+                    palette.card,
+                    Stroke::new(1.0, state_color),
+                    egui::StrokeKind::Inside,
+                );
+                painter.galley(plate.center() - galley.size() / 2.0, galley, palette.ink);
             }
         }
     }
 
+    /// Én strek per spørsmål: grønn for riktig, rød for feil, lys for det som står for tur.
+    fn progress(&self, ui: &mut egui::Ui, palette: &Palette) {
+        let total = self.session.questions.len();
+        let gap = 3.0;
+        let width =
+            ((ui.available_width() - gap * total as f32) / total.max(1) as f32).clamp(2.0, 14.0);
+        let (rect, _) =
+            ui.allocate_exact_size(vec2((width + gap) * total as f32, 4.0), Sense::hover());
+        for index in 0..total {
+            let color = match self.session.outcomes.get(index) {
+                Some(outcome) if outcome.solved && outcome.misses == 0 => palette.good,
+                Some(_) => palette.bad,
+                None if index == self.session.current => palette.ink,
+                None => palette.card_line,
+            };
+            let left = rect.min.x + (width + gap) * index as f32;
+            ui.painter().rect_filled(
+                Rect::from_min_size(pos2(left, rect.min.y), vec2(width, 4.0)),
+                2.0,
+                color,
+            );
+        }
+    }
+
     /// Kortet øverst med spørsmålet. Gir `true` hvis spilleren vil tilbake.
-    fn prompt(&self, ui: &egui::Ui, safe: Rect, lang: Lang) -> bool {
+    fn prompt(&self, ui: &egui::Ui, safe: Rect, lang: Lang, palette: &Palette) -> bool {
         let mut quit = false;
         let width = (safe.width() - 24.0).min(520.0);
         egui::Area::new(egui::Id::unique("prompt"))
             .fixed_pos(pos2(safe.center().x - width / 2.0, safe.min.y + 10.0))
             .show(ui.ctx(), |ui| {
-                card().show(ui, |ui| {
+                theme::card(palette).show(ui, |ui| {
                     ui.set_width(width - 28.0);
                     ui.horizontal(|ui| {
                         if ui
@@ -569,37 +623,38 @@ impl Game {
                         ui.vertical(|ui| {
                             let total = self.session.questions.len();
                             let number = (self.session.current + 1).min(total);
-                            ui.label(
-                                egui::RichText::new(format!("{number} / {total}"))
-                                    .small()
-                                    .color(theme::INK_SOFT),
-                            );
+                            ui.label(theme::label(
+                                &format!("{number} / {total}"),
+                                palette.ink_soft,
+                            ));
                             match (self.session.config.mode, self.session.question()) {
                                 (Mode::Find, Some(question)) => {
                                     ui.horizontal_wrapped(|ui| {
                                         ui.spacing_mut().item_spacing.x = 5.0;
                                         ui.label(lang.pick("Hvor ligger", "Where is"));
                                         ui.label(
-                                            egui::RichText::new(format!(
-                                                "{}?",
-                                                self.name(lang, question.feature)
-                                            ))
+                                            egui::RichText::new(
+                                                format!("{}?", self.name(lang, question.feature))
+                                                    .to_uppercase(),
+                                            )
                                             .strong()
-                                            .size(20.0),
+                                            .size(18.0),
                                         );
                                     });
                                 }
                                 (Mode::Name, Some(_)) => {
                                     ui.label(
                                         egui::RichText::new(
-                                            lang.pick("Hva heter dette?", "What is this called?"),
+                                            lang.pick("Hva heter dette?", "What is this called?")
+                                                .to_uppercase(),
                                         )
                                         .strong()
-                                        .size(20.0),
+                                        .size(18.0),
                                     );
                                 }
                                 _ => {}
                             }
+                            self.progress(ui, palette);
                         });
                     });
                 });
@@ -608,7 +663,14 @@ impl Game {
     }
 
     /// Svarene nederst. Gir `true` når runden er ferdig.
-    fn answers(&mut self, ui: &egui::Ui, safe: Rect, lang: Lang, now: f64) -> bool {
+    fn answers(
+        &mut self,
+        ui: &egui::Ui,
+        safe: Rect,
+        lang: Lang,
+        now: f64,
+        palette: &Palette,
+    ) -> bool {
         let mut finished = false;
         let width = (safe.width() - 24.0).min(520.0);
         let mut action = None;
@@ -617,10 +679,11 @@ impl Game {
             .pivot(Align2::CENTER_BOTTOM)
             .fixed_pos(pos2(safe.center().x, safe.max.y - 12.0))
             .show(ui.ctx(), |ui| {
-                card().show(ui, |ui| {
+                theme::card(palette).show(ui, |ui| {
                     ui.set_width(width - 28.0);
-                    if let Some((text, color)) = &self.toast {
-                        ui.label(egui::RichText::new(text).color(*color).strong());
+                    if let Some((text, good)) = &self.toast {
+                        let color = if *good { palette.good } else { palette.bad };
+                        ui.label(egui::RichText::new(text).color(color));
                     }
                     match self.session.phase {
                         Phase::Asking => match self.session.config.mode {
@@ -630,7 +693,7 @@ impl Game {
                                         egui::RichText::new(
                                             lang.pick("Trykk på kartet", "Tap the map"),
                                         )
-                                        .color(theme::INK_SOFT),
+                                        .color(palette.ink_soft),
                                     );
                                 }
                                 if ui
@@ -716,22 +779,29 @@ impl Game {
     }
 }
 
-fn card() -> egui::Frame {
-    egui::Frame::NONE
-        .fill(theme::PAPER)
-        .corner_radius(16)
-        .inner_margin(14)
-        .shadow(egui::Shadow {
-            offset: [0, 3],
-            blur: 14,
-            spread: 0,
-            color: Color32::from_black_alpha(46),
-        })
+/// Bakgrunnen bak kartet: et svakt rutenett som står stille.
+fn grid(ui: &egui::Ui, rect: Rect, palette: &Palette) {
+    let painter = ui.painter_at(rect);
+    painter.rect_filled(rect, 0.0, palette.bg);
+    let stroke = Stroke::new(1.0, palette.grid);
+    let mut x = rect.min.x + theme::GRID;
+    while x < rect.max.x {
+        painter.vline(x.round(), rect.y_range(), stroke);
+        x += theme::GRID;
+    }
+    let mut y = rect.min.y + theme::GRID;
+    while y < rect.max.y {
+        painter.hline(rect.x_range(), y.round(), stroke);
+        y += theme::GRID;
+    }
 }
+
+/// Kartet, forekomsten hver enhet hører til, og paletten strekene tegnes med.
+type Upload = (Arc<LoadedMap>, Arc<Vec<u32>>, &'static Palette);
 
 struct MapCallback {
     camera: Camera,
-    upload: Option<(Arc<LoadedMap>, Arc<Vec<u32>>)>,
+    upload: Option<Upload>,
     colors: Option<Vec<[u8; 4]>>,
 }
 
@@ -747,26 +817,26 @@ impl egui_wgpu::CallbackTrait for MapCallback {
         let Some(renderer) = resources.get_mut::<MapRenderer>() else {
             return Vec::new();
         };
-        if let Some((map, group_of_unit)) = &self.upload {
+        if let Some((map, group_of_unit, palette)) = &self.upload {
             let group = |unit: u32| group_of_unit.get(unit as usize).copied();
             renderer.set_map(device, map, |sides| match sides {
                 [Side::Unit(a), Side::Unit(b)] => (group(a) != group(b)).then_some(LineStyle {
                     width: 1.0,
-                    color: theme::BORDER,
+                    color: palette.border,
                 }),
                 [Side::Unit(_), Side::Sea] | [Side::Sea, Side::Unit(_)] => Some(LineStyle {
-                    width: 0.9,
-                    color: theme::COAST,
+                    width: 0.8,
+                    color: palette.coast,
                 }),
                 [Side::Unit(_), Side::Context] | [Side::Context, Side::Unit(_)] => {
                     Some(LineStyle {
                         width: 1.3,
-                        color: theme::BORDER,
+                        color: palette.border,
                     })
                 }
                 _ => Some(LineStyle {
-                    width: 0.6,
-                    color: theme::FAINT,
+                    width: 0.7,
+                    color: palette.faint,
                 }),
             });
         }
@@ -778,7 +848,8 @@ impl egui_wgpu::CallbackTrait for MapCallback {
             .camera
             .viewport
             .map(|side| (side * screen.pixels_per_point).round() as u32);
-        renderer.render_resolved(device, encoder, size, theme::SEA);
+        // Gjennomsiktig bakgrunn, så rutenettet under synes.
+        renderer.render_resolved(device, encoder, size, [0.0; 4]);
         Vec::new()
     }
 
