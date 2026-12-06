@@ -182,11 +182,102 @@ byer() {
   (cd "$root" && tools/pipeline/punkter.py byer)
 }
 
+# Norsk natur: innsjøer, isbreer og øyer på ett kart, fjorder på et annet,
+# og fjell som punkter. Navnene er dem N1000 setter på kartet. Flatene til
+# fjordene er Miljødirektoratets fjordkatalog, og stedsnavnregisteret sier
+# hvilke flater som hører til hvilket navn.
+natur() {
+  local gdb ssr typer kind
+  gdb="$(ls -d "$src"/*N1000Kartdata*.gdb)"
+  ssr="$(ls -d "$src"/stedsnavn/*.gdb)"
+  typer="'fjord','innsjø','vann','øyISjø','øy','isbre','fjell','topp'"
+  rm -f "$work"/n1000-natur.csv "$work"/n1000-{innsjo,isbre,hoyde}.geojson \
+    "$work"/ssr-natur-*.geojson "$work/fjordkat.geojson"
+  ogr2ogr -f CSV "$work/n1000-natur.csv" "$gdb" \
+    -sql "SELECT fulltekst, sprak, FontSize, stedsnummer, navneobjekttype FROM N1000_Stedsnavn_tekstplassering WHERE navneobjekttype IN ($typer)"
+  ogr2ogr -f GeoJSON "$work/n1000-innsjo.geojson" "$gdb" N1000_Arealdekke_omrade -where "objtype='Innsjø'" 2>/dev/null
+  ogr2ogr -f GeoJSON "$work/n1000-isbre.geojson" "$gdb" N1000_Arealdekke_omrade -where "objtype='SnøIsbre'" 2>/dev/null
+  ogr2ogr -f GeoJSON "$work/n1000-hoyde.geojson" "$gdb" "N1000_Høyde_posisjon" -select hoyde
+  for kind in posisjon multipunkt omrade; do
+    ogr2ogr -f GeoJSON "$work/ssr-natur-$kind.geojson" "$ssr" "sted_$kind" \
+      -select stedsnummer -where "navneobjekttype IN ($typer)"
+  done
+  ogr2ogr -f GeoJSON "$work/fjordkat.geojson" "$src/fjordkatalogen/fjordkatalogen_omrade.shp" \
+    -oo ENCODING=ISO-8859-1 -select fjordid,navn
+  (cd "$root" && tools/pipeline/natur.py navn)
+
+  # Landet uten kommunegrenser, og delt i fastland og øyer.
+  "$ms" "$work/norge_land.geojson" -dissolve -o "$work/natur-land.geojson"
+  "$ms" "$work/natur-land.geojson" -explode -o "$work/natur-land-deler.geojson"
+  # Fjordkatalogen følger en finere kystlinje enn N1000. Forenkle den og
+  # trekk fra landet, så fjordene slutter der kartet har kyst.
+  "$ms" "$work/fjordkat.geojson" \
+    -simplify interval=150 keep-shapes -clean \
+    -erase "$work/natur-land.geojson" \
+    -o "$work/fjordkat-sjo.geojson"
+
+  # Hvilke navnepunkter som ligger i hver flate.
+  treff() {
+    "$ms" "$1" -each 'km2=this.area/1e6' \
+      -join "$work/natur-$2-navn.geojson" calc='codes=collect(code)' \
+      -filter-fields km2,codes \
+      -o "$work/natur-$2-treff.geojson"
+  }
+  treff "$work/n1000-innsjo.geojson" innsjo
+  treff "$work/n1000-isbre.geojson" isbre
+  treff "$work/natur-land-deler.geojson" oy
+  treff "$work/fjordkat-sjo.geojson" fjord
+  (cd "$root" && tools/pipeline/natur.py flater && tools/pipeline/natur.py fjell)
+
+  # Én flate per navn. `rank` er arealet i kvadratkilometer.
+  samle() {
+    "$ms" "$work/natur-$1.geojson" \
+      -dissolve code copy-fields=kind,name,alt,theme,water,size \
+      -o "$work/natur-$1-flater.geojson"
+  }
+  for kind in innsjo isbre oy fjord; do samle "$kind"; done
+  # En innsjø eller en isbre på en øy er ikke en del av øya.
+  "$ms" "$work/natur-oy-flater.geojson" \
+    -erase "$work/natur-innsjo-flater.geojson" \
+    -erase "$work/natur-isbre-flater.geojson" \
+    -o force "$work/natur-oy-flater.geojson"
+
+  # Resten av landet er bakgrunn, sammen med nabolandene. Kartene forenkles
+  # litt, fordi de ellers blir større enn hele Norge med kommunegrenser.
+  "$ms" "$work/natur-land.geojson" \
+    -erase "$work/natur-innsjo-flater.geojson" \
+    -erase "$work/natur-isbre-flater.geojson" \
+    -erase "$work/natur-oy-flater.geojson" \
+    -each 'kind="context", code="NO", name="Norge"' \
+    -o "$work/natur-land-rest.geojson"
+  "$ms" "$work/natur-land.geojson" \
+    -each 'kind="context", code="NO", name="Norge"' \
+    -o "$work/natur-land-hel.geojson"
+
+  "$ms" -i "$work/natur-innsjo-flater.geojson" "$work/natur-isbre-flater.geojson" \
+    "$work/natur-oy-flater.geojson" "$work/natur-land-rest.geojson" \
+    "$work/norge_context.geojson" combine-files \
+    -merge-layers force name=map \
+    -clean \
+    -simplify interval=250 keep-shapes \
+    -clean \
+    -each 'rank=this.area/1e6' \
+    -o "$work/natur-land.topojson" format=topojson no-quantization
+  "$ms" -i "$work/natur-fjord-flater.geojson" "$work/natur-land-hel.geojson" \
+    "$work/norge_context.geojson" combine-files \
+    -merge-layers force name=map \
+    -clean \
+    -simplify interval=250 keep-shapes \
+    -clean \
+    -each 'rank=this.area/1e6' \
+    -o "$work/natur-fjord.topojson" format=topojson no-quantization
+}
+
 case "${1:-alle}" in
   norge) norge ;;
-  europa | afrika | asia | oseania | verden | hovedsteder | byer) "$1" ;;
+  europa | afrika | asia | oseania | verden | hovedsteder | byer | natur) "$1" ;;
   nord-amerika) nord_amerika ;;
   sor-amerika) sor_amerika ;;
-  alle) norge; byer; verden ;;
-  *) echo "bruk: build.sh [norge|verden|<verdensdel>|alle]" >&2; exit 1 ;;
+  alle) norge; byer; natur; verden ;;
+  *) echo "bruk: build.sh [norge|natur|verden|<verdensdel>|alle]" >&2; exit 1 ;;
 esac

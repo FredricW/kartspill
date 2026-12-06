@@ -110,6 +110,25 @@
       "level": "by"
     },
     {
+      "id": "fjell-hoyeste",
+      "name": {
+        "nb": "Høye fjell",
+        "en": "High mountains"
+      },
+      "level": "fjell",
+      "section": "natur",
+      "top": 30
+    },
+    {
+      "id": "fjell",
+      "name": {
+        "nb": "Alle fjellene på kartet",
+        "en": "All mountains on the map"
+      },
+      "level": "fjell",
+      "section": "natur"
+    },
+    {
       "id": "kommuner-i",
       "name": {
         "nb": "Kommuner i {}",
@@ -129,6 +148,17 @@
       "backdrop": 1,
       "points": {
         "norge": ".cache/work/norge-byer.geojson"
+      }
+    },
+    {
+      "id": "fjell",
+      "name": {
+        "nb": "Fjell",
+        "en": "Mountains"
+      },
+      "backdrop": 1,
+      "points": {
+        "norge": ".cache/work/natur-fjell.geojson"
       }
     }
   ]
