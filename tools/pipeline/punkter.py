@@ -3,6 +3,7 @@
 
     punkter.py hovedsteder   Natural Earth-steder + navn fra Wikidata
     punkter.py byer          byene i N1000 + steder fra Kartverkets stedsnavn
+    punkter.py steder        byene og tettstedene i N1000, til veimodusen
 
 Svar fra nettet lagres i .cache/sources, så neste bygg ikke trenger nett.
 Kjøres fra roten av repoet, etter at build.sh har skrevet råfilene.
@@ -174,5 +175,51 @@ def byer():
     write_points(WORK / "norge-byer.geojson", points)
 
 
+def steder():
+    """Byene og tettstedene i N1000, med stedet fra stedsnavnregisteret."""
+    rows = list(csv.DictReader((WORK / "n1000-steder.csv").open()))
+    places = {}
+    for row in rows:
+        place = places.setdefault(row["stedsnummer"], {"alt": [], "size": 0.0, "town": False})
+        place["size"] = max(place["size"], float(row["FontSize"]))
+        place["town"] |= row["navneobjekttype"] == "by"
+        if row["sprak"] == "norsk" and "name" not in place:
+            place["name"] = row["fulltekst"]
+        elif row["fulltekst"] not in place["alt"]:
+            place["alt"].append(row["fulltekst"])
+
+    # Første punkt i registeret er stedets representasjonspunkt.
+    located = {}
+    for layer in ["posisjon", "multipunkt"]:
+        for feature in json.loads((WORK / f"ssr-steder-{layer}.geojson").read_text())["features"]:
+            at = feature["geometry"]["coordinates"]
+            while isinstance(at[0], list):
+                at = at[0]
+            located.setdefault(str(feature["properties"]["stedsnummer"]), at[:2])
+
+    points = []
+    missing = []
+    for number, place in sorted(places.items()):
+        if "name" not in place:
+            place["name"] = place["alt"].pop(0)
+        if number not in located:
+            missing.append(place["name"])
+            continue
+        points.append(
+            {
+                "at": located[number],
+                "code": number,
+                "name_nb": place["name"],
+                "name_en": place["name"],
+                "alt": "|".join(alt for alt in place["alt"] if alt != place["name"]),
+                # Byer går foran tettsteder når noe skal velges ut.
+                "rank": place["size"] + (10 if place["town"] else 0),
+            }
+        )
+    if missing:
+        print(f"uten sted i stedsnavnregisteret: {missing}", file=sys.stderr)
+    write_points(WORK / "norge-steder.geojson", points)
+
+
 if __name__ == "__main__":
-    {"hovedsteder": hovedsteder, "byer": byer}[sys.argv[1]]()
+    {"hovedsteder": hovedsteder, "byer": byer, "steder": steder}[sys.argv[1]]()

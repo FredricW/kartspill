@@ -3,8 +3,8 @@
 
 use anyhow::{Context, Result, bail, ensure};
 use kart_core::pack::{
-    Arc, Board, Feature, Level, Lod, MapGeometry, Names, Pack, PackMeta, Section, Shape, Side,
-    Source, encode_points,
+    Arc, Board, Feature, Level, Lod, MapGeometry, Names, Pack, PackMeta, RoadCategory, RoadKind,
+    RoadLink, Roads, Section, Shape, Side, Source, encode_points,
 };
 use serde_json::Value;
 use std::collections::BTreeMap;
@@ -230,6 +230,72 @@ pub fn build(definition_path: &str, out_path: &str) -> Result<()> {
         totals[2] += built.geometry.lods[0].arcs.len();
         present.insert((index, 0), built.present);
         maps.push(built.geometry);
+    }
+
+    // Veinett: linjer med veikategori, nummer og slag, per kart.
+    let mut road_total = 0;
+    for (map_id, path) in definition["roads"].as_object().into_iter().flatten() {
+        let map = maps
+            .iter_mut()
+            .find(|map| &map.id == map_id)
+            .with_context(|| format!("veinettet viser til ukjent kart {map_id}"))?;
+        let path = path.as_str().context("veifil uten sti")?;
+        let collection: Value = serde_json::from_str(
+            &std::fs::read_to_string(path).with_context(|| path.to_string())?,
+        )?;
+        let mut points: Vec<[f32; 2]> = Vec::new();
+        let mut links = Vec::new();
+        for feature in collection["features"].as_array().into_iter().flatten() {
+            let properties = &feature["properties"];
+            let category = match properties["category"].as_str() {
+                Some("E") => RoadCategory::European,
+                Some("R") => RoadCategory::National,
+                Some("F") => RoadCategory::County,
+                other => bail!("ukjent veikategori {other:?}"),
+            };
+            let kind = match properties["kind"].as_str() {
+                Some("road") => RoadKind::Road,
+                Some("motorway") => RoadKind::Motorway,
+                Some("ferry") => RoadKind::Ferry,
+                other => bail!("ukjent veislag {other:?}"),
+            };
+            let number = properties["number"].as_u64().unwrap_or(0) as u16;
+            let geometry = &feature["geometry"];
+            let lines: Vec<&Value> = match geometry["type"].as_str() {
+                Some("LineString") => vec![&geometry["coordinates"]],
+                Some("MultiLineString") => geometry["coordinates"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .collect(),
+                other => bail!("uventet veigeometri {other:?}"),
+            };
+            for line in lines {
+                let line: Vec<[f32; 2]> = line
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter_map(point)
+                    .map(|at| [at[0] as f32, -at[1] as f32])
+                    .collect();
+                if line.len() < 2 {
+                    continue;
+                }
+                links.push(RoadLink {
+                    vertex_count: line.len() as u32,
+                    category,
+                    number,
+                    kind,
+                });
+                points.extend(line);
+            }
+        }
+        ensure!(!links.is_empty(), "veinettet for {map_id} er tomt");
+        road_total += links.len();
+        map.roads = Some(Roads {
+            vertices: encode_points(&points, map.unit),
+            links,
+        });
     }
 
     // `rank` i kilden sier hvor stor eller høy en forekomst er, og `theme`
@@ -517,7 +583,7 @@ pub fn build(definition_path: &str, out_path: &str) -> Result<()> {
     std::fs::write(out_path, &bytes)?;
     registry.save()?;
     println!(
-        "{out_path}: {} enheter, {} grupper, {} steder, {} kart, {} brett, {} punkter, {} trekanter, {} buer, {:.0} kB",
+        "{out_path}: {} enheter, {} grupper, {} steder, {} kart, {} brett, {} punkter, {} trekanter, {} buer, {} veilenker, {:.0} kB",
         pack.levels[0].features.len(),
         group_count.unwrap_or(0),
         point_total,
@@ -526,6 +592,7 @@ pub fn build(definition_path: &str, out_path: &str) -> Result<()> {
         totals[0],
         totals[1],
         totals[2],
+        road_total,
         bytes.len() as f64 / 1000.0
     );
     Ok(())
@@ -732,6 +799,7 @@ fn build_map(
                 arcs,
             }],
             anchors,
+            roads: None,
         },
         present,
         vertices: vertices.len(),

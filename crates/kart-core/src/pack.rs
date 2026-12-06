@@ -8,7 +8,7 @@
 use serde::{Deserialize, Serialize};
 
 pub const MAGIC: &[u8; 8] = b"KARTPACK";
-pub const FORMAT_VERSION: u16 = 3;
+pub const FORMAT_VERSION: u16 = 4;
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Pack {
@@ -83,6 +83,39 @@ pub struct MapGeometry {
     pub lods: Vec<Lod>,
     /// Etikettpunkt per forekomst, per nivå. For et punktnivå er det stedet.
     pub anchors: Vec<Vec<[f32; 2]>>,
+    /// Veinettet, hvis kartet har ett. Se [`crate::route`].
+    pub roads: Option<Roads>,
+}
+
+/// Et veinett som lenker mellom kryss. To lenker møtes der de har samme
+/// endepunkt.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Roads {
+    /// x og y for alle lenkene etter hverandre, delta-kodet.
+    pub vertices: Vec<i32>,
+    pub links: Vec<RoadLink>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RoadLink {
+    pub vertex_count: u32,
+    pub category: RoadCategory,
+    pub number: u16,
+    pub kind: RoadKind,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum RoadCategory {
+    European,
+    National,
+    County,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum RoadKind {
+    Road,
+    Motorway,
+    Ferry,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -143,6 +176,8 @@ pub enum Section {
     Places,
     /// Fjorder, innsjøer, øyer, isbreer og fjell.
     Nature,
+    /// Lages i appen for en rute mellom to steder. Står ikke i pakkefilen.
+    Route,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -283,6 +318,7 @@ pub(crate) mod tests {
                     }],
                 }],
                 anchors: vec![vec![[5.0, 5.0], [15.0, 5.0]]],
+                roads: None,
             }],
             boards: vec![Board {
                 id: "alle".into(),

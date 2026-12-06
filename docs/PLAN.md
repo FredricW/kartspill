@@ -822,3 +822,5 @@ Disse står åpne. Planen har et forslag til hver, så arbeidet kan starte uten 
 - [Natural Earth](https://github.com/nvkelso/natural-earth-vector)
 
 **Natur er flater i en egen pakke.** `norge-natur` har innsjøer, isbreer og øyer som enheter på ett kart og fjordene på et annet, med resten av landet som omgivelser. `Feature::water` sier at en flate er vann, så den tegnes som hav når brettet ikke spør om den. `Board::section` plasserer brettet under Områder, Steder eller Natur på startskjermen. Valgene står i `data/datasets/POLICY-norge-natur.md`.
+
+**Veimodus regner ruten i appen.** Europa-, riks- og fylkesveiene i N1000 henger sammen i ett nett med bilferjene, så ruter trenger verken nett eller en betalt tjeneste. Veinettet ligger i `MapGeometry::roads`, og `kart_core::route` finner raskeste vei mellom to steder med grove farter per veislag. Appen lager to brett for ruten og legger dem i pakken med `Section::Route`: kommunene veien går gjennom, og byene og tettstedene nærmere enn 2,5 km fra den. Stedene er punktnivået `sted`, som ikke har egne brett.

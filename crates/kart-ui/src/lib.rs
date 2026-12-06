@@ -1,6 +1,7 @@
 //! Skjermer og komponenter. Kjenner egui, men ikke eframe eller plattformen.
 
 mod game;
+mod route;
 pub mod text;
 pub mod theme;
 
@@ -28,6 +29,8 @@ pub struct Settings {
     pub typing: bool,
     /// Hvilke brett startskjermen viser.
     pub section: Section,
+    /// Kodene til stedene den siste ruten gikk mellom.
+    pub route: Option<(String, String)>,
     /// Beste resultat per brett og modus: riktige på første forsøk og antall spørsmål.
     pub best: BTreeMap<String, (usize, usize)>,
 }
@@ -44,6 +47,9 @@ pub struct App {
     screen: Screen,
     rounds_started: u64,
     themed: bool,
+    /// Ruteplanleggeren lages første gang veifanen vises.
+    planner: Option<route::Planner>,
+    planner_tried: bool,
 }
 
 impl App {
@@ -61,6 +67,8 @@ impl App {
             screen: Screen::Home,
             rounds_started: 0,
             themed: false,
+            planner: None,
+            planner_tried: false,
         }
     }
 
@@ -85,10 +93,49 @@ impl App {
             choices: 4,
             strict_spelling: false,
         };
-        if let Some(game) =
+        if let Some(mut game) =
             game::Game::new(pack, self.packs[pack].clone(), config, self.settings.typing)
         {
+            let plan = self
+                .planner
+                .as_ref()
+                .and_then(|planner| planner.plan.as_ref());
+            if let Some(plan) = plan
+                && self.packs[pack].boards[board].section == Section::Route
+            {
+                game.show_route(plan.route.clone());
+            }
             self.screen = Screen::Game(Box::new(game));
+        }
+    }
+
+    /// Feltene for fra og til på veifanen. Brettene for ruten legges i pakken
+    /// med veinettet, så de vises og spilles som alle andre brett.
+    fn route_panel(&mut self, ui: &mut egui::Ui, lang: Lang, palette: &Palette) {
+        let mut changed = false;
+        if !self.planner_tried {
+            self.planner_tried = true;
+            self.planner = route::Planner::new(&self.packs, self.settings.route.as_ref());
+            changed = true;
+        }
+        let Some(planner) = &mut self.planner else {
+            ui.label(theme::label(
+                lang.pick("Ingen kart har veinett", "No map has a road network"),
+                palette.ink_soft,
+            ));
+            return;
+        };
+        let pack = self.packs[planner.pack].clone();
+        changed |= planner.ui(ui, &pack, lang, palette);
+        if changed {
+            let mut pack = (*pack).clone();
+            pack.boards.retain(|board| board.section != Section::Route);
+            let boards = planner.boards(&pack);
+            pack.boards.extend(boards);
+            self.packs[planner.pack] = Arc::new(pack);
+            if let Some(plan) = &planner.plan {
+                self.settings.route = Some((plan.codes[0].clone(), plan.codes[1].clone()));
+            }
         }
     }
 
@@ -197,6 +244,7 @@ impl App {
                     (Section::Areas, lang.pick("Områder", "Areas")),
                     (Section::Places, lang.pick("Steder", "Places")),
                     (Section::Nature, lang.pick("Natur", "Nature")),
+                    (Section::Route, lang.pick("Vei", "Road")),
                 ] {
                     if chip(ui, palette, self.settings.section == section, label) {
                         self.settings.section = section;
@@ -204,6 +252,9 @@ impl App {
                 }
             });
 
+            if self.settings.section == Section::Route {
+                self.route_panel(ui, lang, palette);
+            }
             for (pack_index, pack) in self.packs.iter().enumerate() {
                 let section = self.settings.section;
                 let (main, sub): (Vec<_>, Vec<_>) = pack

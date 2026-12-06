@@ -8,6 +8,7 @@ use kart_core::camera::Camera;
 use kart_core::game::{Action, Effect, Mode, Phase, Session, SessionConfig};
 use kart_core::map::LoadedMap;
 use kart_core::pack::{Pack, Section, Side};
+use kart_core::route::Route;
 use kart_render::{LineStyle, MapRenderer};
 
 use crate::text::Lang;
@@ -63,6 +64,8 @@ pub struct Game {
     group_of_unit: Arc<Vec<u32>>,
     /// Tonen til hver flate. Naboer har ulik tone.
     tints: Vec<u8>,
+    /// Ruten brettet er laget for, tegnet oppå kartet.
+    route: Option<Arc<Route>>,
     /// Om brettet spør om steder og ikke flater.
     points: bool,
     /// Flatene som hører til brettet og derfor får farge.
@@ -223,6 +226,7 @@ impl Game {
             map,
             group_of_unit: Arc::new(group_of_unit),
             tints,
+            route: None,
             points,
             area_in_board,
             uploaded_with: None,
@@ -248,6 +252,10 @@ impl Game {
             colors_upload: 0,
             pending_focus,
         })
+    }
+
+    pub fn show_route(&mut self, route: Arc<Route>) {
+        self.route = Some(route);
     }
 
     fn name(&self, lang: Lang, feature: u32) -> &str {
@@ -682,6 +690,22 @@ impl Game {
         now: f64,
     ) {
         let painter = ui.painter_at(rect);
+        if let Some(route) = &self.route {
+            let line: Vec<egui::Pos2> = route
+                .points
+                .iter()
+                .map(|&point| {
+                    let at = camera.map_to_screen(point);
+                    pos2(rect.min.x + at[0], rect.min.y + at[1])
+                })
+                .collect();
+            // En lys kant under streken holder den synlig over alle farger.
+            painter.add(egui::Shape::line(
+                line.clone(),
+                Stroke::new(5.0, palette.card),
+            ));
+            painter.add(egui::Shape::line(line, Stroke::new(2.5, palette.accent)));
+        }
         let (asked, flashing) = (self.asked(), self.flashing(now));
         let board = &self.pack.boards[self.session.config.board];
         let last = self.session.outcomes.last().map(|outcome| outcome.feature);
