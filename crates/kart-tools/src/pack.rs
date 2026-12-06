@@ -175,6 +175,7 @@ pub fn build(definition_path: &str, out_path: &str) -> Result<()> {
         id: unit_level_id,
         name: level_names("unit_level"),
         features: unit_features,
+        backdrop: None,
     }];
     if parent_level.is_some() {
         let id = level_id("parent_level");
@@ -195,15 +196,17 @@ pub fn build(definition_path: &str, out_path: &str) -> Result<()> {
             id,
             name: level_names("parent_level"),
             features,
+            backdrop: None,
         });
     }
 
     let unit_parents: Vec<Option<u32>> = levels[0].features.iter().map(|f| f.parent).collect();
     let group_count = parent_level.map(|_| parents.len());
     let mut maps = Vec::new();
-    let mut on_map: Vec<Vec<bool>> = Vec::new();
+    // Om hver forekomst finnes på kartet, per kart og nivå.
+    let mut present: BTreeMap<(usize, usize), Vec<bool>> = BTreeMap::new();
     let mut totals = [0usize; 3];
-    for source in &sources {
+    for (index, source) in sources.iter().enumerate() {
         let built = build_map(source, &unit_index, &unit_parents, group_count)?;
         totals[0] += built.vertices;
         totals[1] += built.geometry.lods[0]
@@ -212,9 +215,92 @@ pub fn build(definition_path: &str, out_path: &str) -> Result<()> {
             .map(|s| s.indices.len() / 3)
             .sum::<usize>();
         totals[2] += built.geometry.lods[0].arcs.len();
-        on_map.push(built.present);
+        present.insert((index, 0), built.present);
         maps.push(built.geometry);
     }
+
+    // Punktnivåer: steder med navn, lagt oppå et flatenivå.
+    let mut point_total = 0;
+    for point_level in definition["point_levels"].as_array().into_iter().flatten() {
+        let id = point_level["id"].as_str().context("punktnivå uten id")?;
+        let backdrop = point_level["backdrop"].as_u64().unwrap_or(0) as u32;
+        ensure!(
+            (backdrop as usize) < levels.len() && levels[backdrop as usize].backdrop.is_none(),
+            "punktnivået {id} har en bakgrunn som ikke er et flatenivå"
+        );
+        // Per kart: kode til sted. Forekomstene er alle koder, sortert.
+        let mut per_map: Vec<BTreeMap<String, [f32; 2]>> = vec![BTreeMap::new(); maps.len()];
+        let mut features: BTreeMap<String, Names> = BTreeMap::new();
+        for (map_id, path) in point_level["points"].as_object().into_iter().flatten() {
+            let map = maps
+                .iter()
+                .position(|map| &map.id == map_id)
+                .with_context(|| format!("punktnivået {id} viser til ukjent kart {map_id}"))?;
+            let path = path.as_str().context("punktfil uten sti")?;
+            let collection: Value = serde_json::from_str(
+                &std::fs::read_to_string(path).with_context(|| path.to_string())?,
+            )?;
+            for feature in collection["features"].as_array().into_iter().flatten() {
+                let properties = &feature["properties"];
+                let code = properties["code"].as_str().context("punkt uten kode")?;
+                let at = point(&feature["geometry"]["coordinates"])
+                    .with_context(|| format!("punktet {code} mangler koordinater"))?;
+                let name = |key: &str| properties[key].as_str().unwrap_or_default().to_string();
+                ensure!(!name("name_nb").is_empty(), "punktet {code} mangler navn");
+                ensure!(
+                    per_map[map]
+                        .insert(code.to_string(), [at[0] as f32, -at[1] as f32])
+                        .is_none(),
+                    "to punkter har koden {code} på kartet {map_id}"
+                );
+                features.entry(code.to_string()).or_insert(Names {
+                    nb: name("name_nb"),
+                    en: match name("name_en") {
+                        en if en.is_empty() => name("name_nb"),
+                        en => en,
+                    },
+                    alt: name("alt")
+                        .split('|')
+                        .filter(|alt| !alt.is_empty())
+                        .map(String::from)
+                        .collect(),
+                });
+            }
+        }
+        ensure!(!features.is_empty(), "punktnivået {id} er tomt");
+        let level = levels.len();
+        for (map, positions) in per_map.iter().enumerate() {
+            maps[map].anchors.push(
+                features
+                    .keys()
+                    .map(|code| positions.get(code).copied().unwrap_or_default())
+                    .collect(),
+            );
+            present.insert(
+                (map, level),
+                features
+                    .keys()
+                    .map(|code| positions.contains_key(code))
+                    .collect(),
+            );
+        }
+        point_total += features.len();
+        levels.push(Level {
+            id: id.to_string(),
+            name: names_from(&point_level["name"]),
+            features: features
+                .into_iter()
+                .map(|(code, names)| Feature {
+                    entity: registry.id(id, &code),
+                    code,
+                    names,
+                    parent: None,
+                })
+                .collect(),
+            backdrop: Some(backdrop),
+        });
+    }
+
     let map_index = |board: &Value| -> Result<usize> {
         match board["map"].as_str() {
             Some(id) => maps
@@ -224,14 +310,45 @@ pub fn build(definition_path: &str, out_path: &str) -> Result<()> {
             None => Ok(0),
         }
     };
+    // Et brett peker på nivået med nummer eller med id.
+    let level_index = |board: &Value| -> Result<usize> {
+        match board["level"].as_str() {
+            Some(id) => levels
+                .iter()
+                .position(|level| level.id == id)
+                .with_context(|| format!("ukjent nivå {id}")),
+            None => Ok(board["level"].as_u64().unwrap_or(0) as usize),
+        }
+    };
+    let board_definitions: Vec<&Value> = definition["boards"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .collect();
 
     let mut boards = Vec::new();
-    for board in definition["boards"].as_array().into_iter().flatten() {
-        let level = board["level"].as_u64().unwrap_or(0) as usize;
+    for board in &board_definitions {
+        let level = level_index(board)?;
         let id = board["id"].as_str().context("brett uten id")?;
         let name = names_from(&board["name"]);
         let map = map_index(board)?;
-        let all: Vec<u32> = (0..levels[level].features.len() as u32).collect();
+        let on_map = present.get(&(map, level));
+        let all: Vec<u32> = (0..levels[level].features.len() as u32)
+            .filter(|&feature| on_map.is_none_or(|on_map| on_map[feature as usize]))
+            .collect();
+        // `codes_from` låner kodelisten til et annet brett, for eksempel
+        // hovedstedene til landene på et landbrett.
+        let codes = match board["codes_from"].as_str() {
+            Some(other) => {
+                board_definitions
+                    .iter()
+                    .find(|candidate| candidate["id"] == other)
+                    .with_context(|| format!("brettet {id} låner koder fra ukjent brett {other}"))?
+                    ["codes"]
+                    .as_array()
+            }
+            None => board["codes"].as_array(),
+        };
         if board["per_parent"] == true {
             for (parent_index, parent) in levels[1].features.iter().enumerate() {
                 let members: Vec<u32> = levels[0]
@@ -256,17 +373,15 @@ pub fn build(definition_path: &str, out_path: &str) -> Result<()> {
                     features: members,
                 });
             }
-        } else if let Some(codes) = board["codes"].as_array() {
+        } else if let Some(codes) = codes {
             let mut features = Vec::new();
             for code in codes.iter().filter_map(Value::as_str) {
-                let feature = *unit_index
-                    .get(code)
+                let feature = levels[level]
+                    .features
+                    .iter()
+                    .position(|feature| feature.code == code)
                     .with_context(|| format!("brettet {id} spør om ukjent kode {code}"))?;
-                ensure!(
-                    on_map[map][feature as usize],
-                    "brettet {id} spør om {code}, som ikke finnes på kartet"
-                );
-                features.push(feature);
+                features.push(feature as u32);
             }
             boards.push(Board {
                 id: id.to_string(),
@@ -286,13 +401,17 @@ pub fn build(definition_path: &str, out_path: &str) -> Result<()> {
         }
     }
 
-    for board in boards.iter().filter(|board| board.level == 0) {
+    for board in &boards {
+        ensure!(!board.features.is_empty(), "brettet {} er tomt", board.id);
+        let Some(on_map) = present.get(&(board.map as usize, board.level as usize)) else {
+            continue;
+        };
         for &feature in &board.features {
             ensure!(
-                on_map[board.map as usize][feature as usize],
-                "brettet {} spør om {}, som ikke har noen flate på kartet",
+                on_map[feature as usize],
+                "brettet {} spør om {}, som ikke finnes på kartet",
                 board.id,
-                levels[0].features[feature as usize].code
+                levels[board.level as usize].features[feature as usize].code
             );
         }
     }
@@ -328,9 +447,10 @@ pub fn build(definition_path: &str, out_path: &str) -> Result<()> {
     std::fs::write(out_path, &bytes)?;
     registry.save()?;
     println!(
-        "{out_path}: {} enheter, {} grupper, {} kart, {} brett, {} punkter, {} trekanter, {} buer, {:.0} kB",
+        "{out_path}: {} enheter, {} grupper, {} steder, {} kart, {} brett, {} punkter, {} trekanter, {} buer, {:.0} kB",
         pack.levels[0].features.len(),
-        pack.levels.get(1).map_or(0, |level| level.features.len()),
+        group_count.unwrap_or(0),
+        point_total,
         pack.maps.len(),
         pack.boards.len(),
         totals[0],

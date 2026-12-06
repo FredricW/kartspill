@@ -27,8 +27,10 @@ pub fn preview(
         .with_context(|| format!("fant ikke brettet {board_id}. Brett: {}", ids(&pack)))?;
     let map =
         LoadedMap::from_pack(&pack, board.map as usize).context("kunne ikke pakke ut kartet")?;
+    // Et punktbrett tegnes med flatene bak punktene.
+    let area_level = pack.area_level(board.level);
     let group: Vec<Option<u32>> = (0..map.unit_count)
-        .map(|unit| pack.feature_of(board.level, unit))
+        .map(|unit| pack.feature_of(area_level, unit))
         .collect();
 
     let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
@@ -88,11 +90,14 @@ pub fn preview(
         }),
     });
     let in_board: Vec<bool> = {
-        let mut flags = vec![false; pack.levels[board.level as usize].features.len()];
-        board
-            .features
-            .iter()
-            .for_each(|&feature| flags[feature as usize] = true);
+        let is_points = area_level != board.level;
+        let mut flags = vec![is_points; pack.levels[area_level as usize].features.len()];
+        if !is_points {
+            board
+                .features
+                .iter()
+                .for_each(|&feature| flags[feature as usize] = true);
+        }
         flags
     };
     let tints = [

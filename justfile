@@ -31,13 +31,16 @@ preview pack board out="target/preview.png":
 
 # Henter kildedataene til .cache/sources. Trengs bare når kartdata skal bygges.
 data-fetch:
-    mkdir -p .cache/sources/ne
+    mkdir -p .cache/sources/ne .cache/sources/ne_places
     cd .cache/sources && curl -sSf -o n1000.zip https://nedlasting.geonorge.no/geonorge/Basisdata/N1000Kartdata/FGDB/Basisdata_0000_Norge_25833_N1000Kartdata_FGDB.zip && unzip -o -q n1000.zip
     cd .cache/sources && curl -sSf -o ne_countries.zip https://naciscdn.org/naturalearth/10m/cultural/ne_10m_admin_0_countries_swe.zip && unzip -o -q ne_countries.zip -d ne
+    cd .cache/sources && curl -sSf -o ne_places.zip https://naciscdn.org/naturalearth/10m/cultural/ne_10m_populated_places.zip && unzip -o -q ne_places.zip -d ne_places
     cd .cache/sources && curl -sSf -o cldr_nb.json https://raw.githubusercontent.com/unicode-org/cldr-json/main/cldr-json/cldr-localenames-full/main/nb/territories.json
     cd .cache/sources && curl -sSf -o cldr_en.json https://raw.githubusercontent.com/unicode-org/cldr-json/main/cldr-json/cldr-localenames-full/main/en/territories.json
 
-# Bygger kartpakkene i assets/packs. Krever GDAL, og `bun install` i tools/pipeline.
+# Bygger kartpakkene i assets/packs. Krever GDAL, Python 3, og `bun install` i
+# tools/pipeline. Navn på hovedsteder og stedet til norske byer hentes fra
+# nettet første gang og lagres i .cache/sources.
 data: 
     tools/pipeline/build.sh
     cargo run --release -p kart-tools -- pack data/datasets/verden.json assets/packs/verden-2026.kartpack

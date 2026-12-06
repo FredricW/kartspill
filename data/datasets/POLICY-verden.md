@@ -41,3 +41,15 @@ delen av hvert land beholdes, så små øystater ikke forsvinner.
 Navnene kommer fra Unicode CLDR. `rename` i `verden.json` overstyrer der
 CLDR bruker en form som er uvanlig på norsk, for eksempel «Myanmar
 (Burma)». `alt` lister andre skrivemåter som godtas som svar.
+
+## Hovedsteder
+
+Stedene kommer fra Natural Earth og navnene fra Wikidata. Reglene ligger
+i `hovedsteder.json`.
+
+- Land med flere hovedsteder får den offisielle: Pretoria, Sucre,
+  Yamoussoukro, Dodoma, Porto-Novo og Naypyidaw.
+- Gitega er lagt inn for Burundi, Yaren for Nauru og Ramallah for
+  Palestina, fordi kilden mangler dem.
+- Jerusalem står som hovedstad i Israel, slik kilden har det. Norge har
+  ambassaden sin i Tel Aviv.

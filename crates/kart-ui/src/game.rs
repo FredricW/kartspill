@@ -1,6 +1,7 @@
 //! Spillskjermen: kartet, spørsmålet og svarene.
 
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use egui::{Align2, FontId, Key, Rect, Sense, Stroke, pos2, vec2};
 use kart_core::camera::Camera;
@@ -16,9 +17,18 @@ use crate::theme::{self, Palette};
 const TINY_PX: f32 = 16.0;
 const RING_RADIUS: f32 = 11.0;
 const RING_HIT: f32 = 24.0;
+const DOT_RADIUS: f32 = 4.5;
 /// Hvor lenge et riktig svar står før neste spørsmål kommer.
 const ADVANCE_SECONDS: f64 = 0.9;
 const FLASH_SECONDS: f64 = 0.7;
+
+/// Nummererer det som sendes til skjermkortet. Rendereren laster opp når
+/// nummeret er nytt, så en opplasting ikke går tapt om egui forkaster et bilde.
+static NEXT_UPLOAD: AtomicU64 = AtomicU64::new(1);
+
+fn next_upload() -> u64 {
+    NEXT_UPLOAD.fetch_add(1, Ordering::Relaxed)
+}
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum FeatureState {
@@ -48,10 +58,15 @@ pub struct Game {
     pack_index: usize,
     pack: Arc<Pack>,
     map: Arc<LoadedMap>,
-    /// Forekomsten på brettets nivå som hver minste enhet hører til.
+    /// Flaten hver minste enhet hører til: forekomsten på brettets nivå,
+    /// eller på bakgrunnsnivået når brettet spør om steder.
     group_of_unit: Arc<Vec<u32>>,
-    /// Tonen til hver forekomst. Naboer har ulik tone.
+    /// Tonen til hver flate. Naboer har ulik tone.
     tints: Vec<u8>,
+    /// Om brettet spør om steder og ikke flater.
+    points: bool,
+    /// Flatene som hører til brettet og derfor får farge.
+    area_in_board: Vec<bool>,
     /// Paletten kartet sist ble lastet opp med.
     uploaded_with: Option<&'static Palette>,
     in_board: Vec<bool>,
@@ -72,6 +87,9 @@ pub struct Game {
     started: Option<f64>,
     needs_upload: bool,
     colors_dirty: bool,
+    map_upload: u64,
+    colors: Arc<Vec<[u8; 4]>>,
+    colors_upload: u64,
     pending_focus: Option<u32>,
 }
 
@@ -84,29 +102,49 @@ impl Game {
     ) -> Option<Self> {
         let board = pack.boards.get(config.board)?;
         let level = board.level;
+        let area_level = pack.area_level(level);
+        let points = area_level != level;
         let map = Arc::new(LoadedMap::from_pack(&pack, board.map as usize)?);
         let feature_count = pack.levels.get(level as usize)?.features.len();
+        let area_count = pack.levels.get(area_level as usize)?.features.len();
         let group_of_unit: Vec<u32> = (0..map.unit_count)
-            .map(|unit| pack.feature_of(level, unit).unwrap_or(u32::MAX))
+            .map(|unit| pack.feature_of(area_level, unit).unwrap_or(u32::MAX))
             .collect();
+        let anchors = pack
+            .maps
+            .get(board.map as usize)?
+            .anchors
+            .get(level as usize)?;
 
         let mut feature_bounds = vec![[f32::MAX, f32::MAX, f32::MIN, f32::MIN]; feature_count];
-        for (unit, &feature) in group_of_unit.iter().enumerate() {
-            if let Some(bounds) = feature_bounds.get_mut(feature as usize) {
-                let unit_bounds = map.unit_bounds[unit];
-                *bounds = [
-                    bounds[0].min(unit_bounds[0]),
-                    bounds[1].min(unit_bounds[1]),
-                    bounds[2].max(unit_bounds[2]),
-                    bounds[3].max(unit_bounds[3]),
-                ];
+        if points {
+            // Et sted har ingen utstrekning.
+            for (bounds, at) in feature_bounds.iter_mut().zip(anchors) {
+                *bounds = [at[0], at[1], at[0], at[1]];
+            }
+        } else {
+            for (unit, &feature) in group_of_unit.iter().enumerate() {
+                if let Some(bounds) = feature_bounds.get_mut(feature as usize) {
+                    let unit_bounds = map.unit_bounds[unit];
+                    *bounds = [
+                        bounds[0].min(unit_bounds[0]),
+                        bounds[1].min(unit_bounds[1]),
+                        bounds[2].max(unit_bounds[2]),
+                        bounds[3].max(unit_bounds[3]),
+                    ];
+                }
             }
         }
         // En øygruppe kan strekke seg langt og likevel være prikker på
         // kartet. Størrelsen er derfor det minste av utstrekningen og siden i
         // et kvadrat med dobbelt så stort areal som flaten.
         let mut areas = vec![0.0f32; feature_count];
-        for triangle in map.indices.as_chunks::<3>().0 {
+        let triangles: &[[u32; 3]] = if points {
+            &[]
+        } else {
+            map.indices.as_chunks::<3>().0
+        };
+        for triangle in triangles {
             let [a, b, c] = triangle.map(|index| map.positions[index as usize]);
             let unit = map.vertex_units[triangle[0] as usize] as usize;
             if let Some(area) = group_of_unit
@@ -127,6 +165,7 @@ impl Game {
             .collect();
 
         let mut in_board = vec![false; feature_count];
+        let mut area_in_board = vec![false; area_count];
         let mut board_bounds = [f32::MAX, f32::MAX, f32::MIN, f32::MIN];
         for &feature in &board.features {
             in_board[feature as usize] = true;
@@ -137,6 +176,32 @@ impl Game {
                 board_bounds[2].max(bounds[2]),
                 board_bounds[3].max(bounds[3]),
             ];
+            // På et stedbrett får flaten stedet ligger i farge.
+            let area = if points {
+                map.unit_at([bounds[0], bounds[1]])
+                    .and_then(|unit| group_of_unit.get(unit as usize).copied())
+            } else {
+                Some(feature)
+            };
+            if let Some(flag) = area.and_then(|area| area_in_board.get_mut(area as usize)) {
+                *flag = true;
+            }
+        }
+        if points && area_level > 0 {
+            // Bakgrunnen er en gruppering av hele datasettet, som fylkene i
+            // Norge. Da hører alle flatene til brettet.
+            area_in_board.fill(true);
+        }
+        if points {
+            // Luft rundt de ytterste stedene.
+            let pad =
+                (board_bounds[2] - board_bounds[0]).max(board_bounds[3] - board_bounds[1]) * 0.08;
+            board_bounds = [
+                board_bounds[0] - pad,
+                board_bounds[1] - pad,
+                board_bounds[2] + pad,
+                board_bounds[3] + pad,
+            ];
         }
 
         let neighbors = map.arcs.iter().filter_map(|arc| match arc.sides {
@@ -146,7 +211,7 @@ impl Game {
             )),
             _ => None,
         });
-        let tints = kart_core::tint::color_graph(feature_count, neighbors, 4);
+        let tints = kart_core::tint::color_graph(area_count, neighbors, 4);
 
         let session = Session::new(&pack, config)?;
         let pending_focus = match session.config.mode {
@@ -158,6 +223,8 @@ impl Game {
             map,
             group_of_unit: Arc::new(group_of_unit),
             tints,
+            points,
+            area_in_board,
             uploaded_with: None,
             in_board,
             feature_bounds,
@@ -176,6 +243,9 @@ impl Game {
             started: None,
             needs_upload: true,
             colors_dirty: true,
+            map_upload: 0,
+            colors: Arc::default(),
+            colors_upload: 0,
             pending_focus,
         })
     }
@@ -221,8 +291,8 @@ impl Game {
             })
             .filter(|(_, distance)| *distance <= RING_HIT)
             .min_by(|a, b| a.1.total_cmp(&b.1));
-        if let Some((feature, _)) = ring {
-            return Some(feature);
+        if ring.is_some() || self.points {
+            return ring.map(|(feature, _)| feature);
         }
         let unit = self.map.unit_at(camera.screen_to_map(screen))?;
         self.group_of_unit
@@ -301,20 +371,20 @@ impl Game {
     }
 
     fn colors(&self, palette: &Palette, now: f64) -> Vec<[u8; 4]> {
-        let asked = match (self.session.config.mode, self.session.phase) {
-            (Mode::Name, Phase::Asking) => self.session.question().map(|question| question.feature),
-            _ => None,
-        };
-        let flashing = self
-            .flash
-            .filter(|(_, until)| now < *until)
-            .map(|(feature, _)| feature);
+        let asked = self.asked();
+        let flashing = self.flashing(now);
         let mut colors: Vec<[u8; 4]> = self
             .group_of_unit
             .iter()
             .map(|&feature| {
-                if feature == u32::MAX || !self.in_board[feature as usize] {
+                if feature == u32::MAX || !self.area_in_board[feature as usize] {
                     return palette.outside_board;
+                }
+                let tint =
+                    palette.tints[self.tints[feature as usize] as usize % palette.tints.len()];
+                if self.points {
+                    // Svarene vises på stedene, ikke på flatene bak.
+                    return tint;
                 }
                 if flashing == Some(feature) {
                     return palette.wrong_flash;
@@ -326,14 +396,27 @@ impl Game {
                     FeatureState::Solved { misses: 0 } => palette.correct,
                     FeatureState::Solved { .. } => palette.correct_late,
                     FeatureState::Missed => palette.missed,
-                    FeatureState::Open => {
-                        palette.tints[self.tints[feature as usize] as usize % palette.tints.len()]
-                    }
+                    FeatureState::Open => tint,
                 }
             })
             .collect();
         colors.push(palette.context);
         colors
+    }
+
+    /// Forekomsten som er uthevet fordi spilleren skal navngi den.
+    fn asked(&self) -> Option<u32> {
+        match (self.session.config.mode, self.session.phase) {
+            (Mode::Name, Phase::Asking) => self.session.question().map(|question| question.feature),
+            _ => None,
+        }
+    }
+
+    /// Forekomsten som blinker etter et galt trykk.
+    fn flashing(&self, now: f64) -> Option<u32> {
+        self.flash
+            .filter(|(_, until)| now < *until)
+            .map(|(feature, _)| feature)
     }
 
     fn summary(&self, lang: Lang, now: f64) -> Summary {
@@ -447,8 +530,20 @@ impl Game {
         // Et nytt spørsmål i «Hva heter dette?» flytter kameraet til området.
         if let Some(feature) = self.pending_focus.take() {
             let bounds = self.feature_bounds[feature as usize];
-            let mut target = Camera::fit([bounds[0], bounds[1]], [bounds[2], bounds[3]], viewport);
-            target.scale = (target.scale * 0.3).clamp(board_camera.scale, board_camera.scale * 8.0);
+            let target = if self.points {
+                // Et sted har ingen størrelse å zoome etter.
+                Camera {
+                    center: [bounds[0], bounds[1]],
+                    scale: board_camera.scale * 2.0,
+                    viewport,
+                }
+            } else {
+                let mut target =
+                    Camera::fit([bounds[0], bounds[1]], [bounds[2], bounds[3]], viewport);
+                target.scale =
+                    (target.scale * 0.3).clamp(board_camera.scale, board_camera.scale * 8.0);
+                target
+            };
             self.camera_target = Some(target);
         }
         if let Some(target) = self.camera_target {
@@ -527,24 +622,30 @@ impl Game {
         }
 
         // Kartet.
-        let upload = std::mem::take(&mut self.needs_upload);
-        if upload {
+        if std::mem::take(&mut self.needs_upload) {
             self.uploaded_with = Some(palette);
+            self.map_upload = next_upload();
+            self.colors_dirty = true;
         }
-        let colors =
-            (upload || std::mem::take(&mut self.colors_dirty)).then(|| self.colors(palette, now));
-        self.colors_dirty = false;
+        if std::mem::take(&mut self.colors_dirty) {
+            self.colors = Arc::new(self.colors(palette, now));
+            self.colors_upload = next_upload();
+        }
         grid(ui, rect, palette);
         ui.painter().add(egui_wgpu::Callback::new_paint_callback(
             rect,
             MapCallback {
                 camera,
-                upload: upload.then(|| (self.map.clone(), self.group_of_unit.clone(), palette)),
-                colors,
+                map: self.map.clone(),
+                group_of_unit: self.group_of_unit.clone(),
+                palette,
+                map_upload: self.map_upload,
+                colors: self.colors.clone(),
+                colors_upload: self.colors_upload,
             },
         ));
 
-        self.overlays(ui, rect, &camera, lang, palette);
+        self.overlays(ui, rect, &camera, lang, palette, now);
         let safe = ctx.content_rect().intersect(rect);
         if self.prompt(ui, safe, lang, palette) {
             return Outcome::Quit;
@@ -558,9 +659,19 @@ impl Game {
         }
     }
 
-    /// Ringer rundt små enheter og navnelapper på dem som er besvart.
-    fn overlays(&self, ui: &egui::Ui, rect: Rect, camera: &Camera, lang: Lang, palette: &Palette) {
+    /// Ringer rundt små enheter, prikker på steder og navnelapper på dem som
+    /// er besvart.
+    fn overlays(
+        &self,
+        ui: &egui::Ui,
+        rect: Rect,
+        camera: &Camera,
+        lang: Lang,
+        palette: &Palette,
+        now: f64,
+    ) {
         let painter = ui.painter_at(rect);
+        let (asked, flashing) = (self.asked(), self.flashing(now));
         let board = &self.pack.boards[self.session.config.board];
         let last = self.session.outcomes.last().map(|outcome| outcome.feature);
         for &feature in &board.features {
@@ -576,14 +687,28 @@ impl Game {
                 FeatureState::Solved { .. } => palette.good,
                 FeatureState::Missed => palette.bad,
             };
-            if size < TINY_PX {
+            if self.points {
+                let color = match state {
+                    _ if flashing == Some(feature) => palette.bad,
+                    _ if asked == Some(feature) => palette.accent,
+                    FeatureState::Open => palette.ink,
+                    _ => state_color,
+                };
+                if asked == Some(feature) {
+                    painter.circle_stroke(at, RING_RADIUS, Stroke::new(2.0, palette.accent));
+                }
+                // Kanten i kortfargen skiller prikken fra flaten under.
+                painter.circle(at, DOT_RADIUS, color, Stroke::new(1.5, palette.card));
+            } else if size < TINY_PX {
                 painter.circle_stroke(at, RING_RADIUS, Stroke::new(1.8, state_color));
             }
             let answered = state != FeatureState::Open;
             if answered && (size > 46.0 || last == Some(feature)) {
                 // Lappen har sin egen bakgrunn, så navnet kan leses uansett
                 // hvilken farge flaten under har.
-                let below = if size < TINY_PX {
+                let below = if self.points {
+                    vec2(0.0, DOT_RADIUS + 13.0)
+                } else if size < TINY_PX {
                     vec2(0.0, RING_RADIUS + 12.0)
                 } else {
                     vec2(0.0, 0.0)
@@ -822,13 +947,23 @@ fn grid(ui: &egui::Ui, rect: Rect, palette: &Palette) {
     }
 }
 
-/// Kartet, forekomsten hver enhet hører til, og paletten strekene tegnes med.
-type Upload = (Arc<LoadedMap>, Arc<Vec<u32>>, &'static Palette);
+/// Det rendereren sist lastet opp, som numre fra [`next_upload`].
+#[derive(Clone, Copy, Default)]
+struct Uploaded {
+    map: u64,
+    colors: u64,
+}
 
 struct MapCallback {
     camera: Camera,
-    upload: Option<Upload>,
-    colors: Option<Vec<[u8; 4]>>,
+    map: Arc<LoadedMap>,
+    /// Flaten hver enhet hører til. Grenser tegnes bare mellom ulike flater.
+    group_of_unit: Arc<Vec<u32>>,
+    /// Strekfargene ligger i geometrien, så paletten følger kartet.
+    palette: &'static Palette,
+    map_upload: u64,
+    colors: Arc<Vec<[u8; 4]>>,
+    colors_upload: u64,
 }
 
 impl egui_wgpu::CallbackTrait for MapCallback {
@@ -840,12 +975,19 @@ impl egui_wgpu::CallbackTrait for MapCallback {
         encoder: &mut egui_wgpu::wgpu::CommandEncoder,
         resources: &mut egui_wgpu::CallbackResources,
     ) -> Vec<egui_wgpu::wgpu::CommandBuffer> {
+        let uploaded = resources.get::<Uploaded>().copied().unwrap_or_default();
+        resources.insert(Uploaded {
+            map: self.map_upload,
+            colors: self.colors_upload,
+        });
         let Some(renderer) = resources.get_mut::<MapRenderer>() else {
             return Vec::new();
         };
-        if let Some((map, group_of_unit, palette)) = &self.upload {
-            let group = |unit: u32| group_of_unit.get(unit as usize).copied();
-            renderer.set_map(device, map, |sides| match sides {
+        let new_map = uploaded.map != self.map_upload;
+        if new_map {
+            let palette = self.palette;
+            let group = |unit: u32| self.group_of_unit.get(unit as usize).copied();
+            renderer.set_map(device, &self.map, |sides| match sides {
                 [Side::Unit(a), Side::Unit(b)] => (group(a) != group(b)).then_some(LineStyle {
                     width: 1.0,
                     color: palette.border,
@@ -866,8 +1008,8 @@ impl egui_wgpu::CallbackTrait for MapCallback {
                 }),
             });
         }
-        if let Some(colors) = &self.colors {
-            renderer.set_colors(queue, colors);
+        if new_map || uploaded.colors != self.colors_upload {
+            renderer.set_colors(queue, &self.colors);
         }
         renderer.set_camera(queue, &self.camera, screen.pixels_per_point);
         let size = self

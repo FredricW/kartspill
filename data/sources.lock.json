@@ -22,5 +22,23 @@
     "license": "Unicode License v3",
     "sha256": "1326fb3bcdf8b8cf63df73ea02ea7f8bf7a8362cbb60bd12bcdb53f3ad22bf04",
     "retrieved": "2026-12-05"
+  },
+  "ne_places.zip": {
+    "url": "https://naciscdn.org/naturalearth/10m/cultural/ne_10m_populated_places.zip",
+    "license": "Fritt, Natural Earth 5.1.2",
+    "sha256": "cd149186f03d2603e0410da399b980a4357d0ac32d3a2305a49ed3dffcc41d7b",
+    "retrieved": "2026-12-06"
+  },
+  "wikidata_hovedsteder.json": {
+    "url": "https://www.wikidata.org/w/api.php?action=wbgetentities (navn på nb og en for hovedstedene, hentet av tools/pipeline/punkter.py)",
+    "license": "CC0",
+    "sha256": "0077c1259c881f702ca0387ae4e741ea87f59f5ff92b6d52d279968f8918cebe",
+    "retrieved": "2026-12-06"
+  },
+  "ssr_byer.json": {
+    "url": "https://api.kartverket.no/stedsnavn/v1/sted (stedet til byene i N1000, hentet av tools/pipeline/punkter.py)",
+    "license": "CC BY 4.0, © Kartverket",
+    "sha256": "6f8bb36fc02cf4cd55b272a3989a6804960ee9c6ec981e275da3ef92711ea389",
+    "retrieved": "2026-12-06"
   }
 }

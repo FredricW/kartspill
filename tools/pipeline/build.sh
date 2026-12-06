@@ -50,6 +50,32 @@ norge() {
     -o "$work/norge.topojson" format=topojson no-quantization
 }
 
+laea() { echo "+proj=laea +lat_0=$1 +lon_0=$2 +ellps=WGS84 +units=m +no_defs"; }
+
+# Hver verdensdel har en flatetro projeksjon med sentrum midt i verdensdelen.
+projeksjon() {
+  case "$1" in
+    europa) laea 53 14 ;;
+    afrika) laea 1 17 ;;
+    asia) laea 30 88 ;;
+    nord-amerika) laea 42 -96 ;;
+    sor-amerika) laea -21 -60 ;;
+    oseania) laea -17 152 ;;
+  esac
+}
+
+# Utsnittet av hvert kart, i meter i projeksjonen.
+utsnitt() {
+  case "$1" in
+    europa) echo -2450000,-2350000,2350000,2250000 ;;
+    afrika) echo -4750000,-4150000,4750000,4250000 ;;
+    asia) echo -5500000,-4800000,6300000,5400000 ;;
+    nord-amerika) echo -4500000,-4300000,4900000,4700000 ;;
+    sor-amerika) echo -3600000,-4000000,3000000,3950000 ;;
+    oseania) echo -4300000,-3700000,4400000,3700000 ;;
+  esac
+}
+
 europa() {
   # Alle land i utsnittet blir enheter. Hvilke det spørres om, står i
   # data/datasets/verden.json. Åland tegnes som en del av Finland.
@@ -57,8 +83,8 @@ europa() {
     -each 'code = ISO_A2_EH == "AX" ? "FI" : (ISO_A2_EH == "-99" ? ADM0_A3 : ISO_A2_EH), name = NAME' \
     -clip bbox=-28,30,62,73 \
     -dissolve code copy-fields=name \
-    -proj '+proj=laea +lat_0=53 +lon_0=14 +ellps=WGS84 +units=m +no_defs' \
-    -clip bbox=-2450000,-2350000,2350000,2250000 \
+    -proj "$(projeksjon europa)" \
+    -clip bbox="$(utsnitt europa)" \
     -filter-islands min-area=4000000 \
     -each 'kind="unit", parent="", parent_name=""' \
     -filter-fields kind,code,name,parent,parent_name \
@@ -68,9 +94,12 @@ europa() {
 }
 
 # Én verdensdel: klipp, projiser og gi hvert land én flate.
-#   $1 navn, $2 filter (mapshaper-uttrykk), $3 projeksjon, $4 utsnitt i meter
+#   $1 navn, $2 filter (mapshaper-uttrykk) som velger landene i nærheten
 verdensdel() {
-  local name="$1" filter="$2" proj="$3" bbox="$4" min=4000000
+  local name="$1" filter="$2" min=4000000
+  local proj bbox
+  proj="$(projeksjon "$name")"
+  bbox="$(utsnitt "$name")"
   # Guantánamo tegnes som Cuba og Åland som Finland. Flater uten ISO-kode
   # får Natural Earths egen kode.
   "$ms" "$ne" \
@@ -105,40 +134,59 @@ verdensdel() {
     -o "$work/$name.topojson" format=topojson no-quantization
 }
 
-laea() { echo "+proj=laea +lat_0=$1 +lon_0=$2 +ellps=WGS84 +units=m +no_defs"; }
-
 afrika() {
-  verdensdel afrika 'this.bounds[2] > -30 && this.bounds[0] < 65 && this.bounds[1] < 48 && this.bounds[3] > -40' \
-    "$(laea 1 17)" -4750000,-4150000,4750000,4250000
+  verdensdel afrika 'this.bounds[2] > -30 && this.bounds[0] < 65 && this.bounds[1] < 48 && this.bounds[3] > -40'
 }
 
 asia() {
-  verdensdel asia 'this.bounds[2] > 15 && this.bounds[3] > -20' \
-    "$(laea 30 88)" -5500000,-4800000,6300000,5400000
+  verdensdel asia 'this.bounds[2] > 15 && this.bounds[3] > -20'
 }
 
 nord_amerika() {
-  verdensdel nord-amerika 'this.bounds[0] < -10 && this.bounds[3] > 0' \
-    "$(laea 42 -96)" -4500000,-4300000,4900000,4700000
+  verdensdel nord-amerika 'this.bounds[0] < -10 && this.bounds[3] > 0'
 }
 
 sor_amerika() {
-  verdensdel sor-amerika 'this.bounds[0] < -25 && this.bounds[2] > -100 && this.bounds[1] < 25' \
-    "$(laea -21 -60)" -3600000,-4000000,3000000,3950000
+  verdensdel sor-amerika 'this.bounds[0] < -25 && this.bounds[2] > -100 && this.bounds[1] < 25'
 }
 
 oseania() {
-  verdensdel oseania 'CONTINENT == "Oceania" || ["ID","TL","MY","PH","BN"].includes(ISO_A2_EH)' \
-    "$(laea -17 152)" -4300000,-3700000,4400000,3700000
+  verdensdel oseania 'CONTINENT == "Oceania" || ["ID","TL","MY","PH","BN"].includes(ISO_A2_EH)'
 }
 
-verden() { europa; afrika; asia; nord_amerika; sor_amerika; oseania; }
+verden() { europa; afrika; asia; nord_amerika; sor_amerika; oseania; hovedsteder; }
+
+# Hovedstedene, projisert til hvert verdensdelskart.
+hovedsteder() {
+  "$ms" "$src/ne_places/ne_10m_populated_places.shp" \
+    -filter 'FEATURECLA.indexOf("Admin-0 capital") == 0' \
+    -filter-fields NAME,FEATURECLA,ADM0_A3,ISO_A2,WIKIDATAID \
+    -o "$work/ne-hovedsteder.geojson"
+  (cd "$root" && tools/pipeline/punkter.py hovedsteder)
+  local name
+  for name in europa afrika asia nord-amerika sor-amerika oseania; do
+    "$ms" "$work/hovedsteder.geojson" \
+      -proj "$(projeksjon "$name")" \
+      -clip bbox="$(utsnitt "$name")" \
+      -o "$work/$name-hovedsteder.geojson"
+  done
+}
+
+# Byene i N1000, med stedet fra Kartverkets stedsnavn.
+byer() {
+  local gdb
+  gdb="$(ls -d "$src"/*N1000Kartdata*.gdb)"
+  rm -f "$work/n1000-byer.csv"
+  ogr2ogr -f CSV "$work/n1000-byer.csv" "$gdb" \
+    -sql "SELECT fulltekst, sprak, FontSize, stedsnummer FROM N1000_Stedsnavn_tekstplassering WHERE navneobjekttype = 'by'"
+  (cd "$root" && tools/pipeline/punkter.py byer)
+}
 
 case "${1:-alle}" in
   norge) norge ;;
-  europa | afrika | asia | oseania | verden) "$1" ;;
+  europa | afrika | asia | oseania | verden | hovedsteder | byer) "$1" ;;
   nord-amerika) nord_amerika ;;
   sor-amerika) sor_amerika ;;
-  alle) norge; verden ;;
+  alle) norge; byer; verden ;;
   *) echo "bruk: build.sh [norge|verden|<verdensdel>|alle]" >&2; exit 1 ;;
 esac
