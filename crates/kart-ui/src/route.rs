@@ -203,7 +203,9 @@ impl Planner {
                     let field = egui::TextEdit::singleline(&mut self.ends[end].text)
                         .hint_text(lang.pick("Skriv et sted", "Type a place"))
                         .desired_width(ui.available_width());
-                    if ui.add(field).changed() {
+                    let field = ui.add(field);
+                    crate::note_text_field(ui.ctx(), field.rect);
+                    if field.changed() {
                         self.ends[end].chosen = None;
                     }
                 });

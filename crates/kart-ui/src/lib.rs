@@ -35,6 +35,23 @@ pub struct Settings {
     pub best: BTreeMap<String, (usize, usize)>,
 }
 
+/// Hvor tekstfeltene står denne framen, i eguis punkter.
+///
+/// Safari på iOS åpner bare tastaturet når et felt får fokus mens fingeren
+/// slipper skjermen. egui gir fokus først i neste frame, så nettsiden må
+/// selv vite om et trykk traff et tekstfelt. Se `platforms/web/index.html`.
+#[derive(Clone, Default)]
+pub struct TextFields(pub Vec<egui::Rect>);
+
+/// Melder fra om et tekstfelt som er tegnet denne framen.
+pub(crate) fn note_text_field(ctx: &egui::Context, rect: egui::Rect) {
+    ctx.data_mut(|data| {
+        data.get_temp_mut_or_default::<TextFields>(egui::Id::NULL)
+            .0
+            .push(rect);
+    });
+}
+
 enum Screen {
     Home,
     Game(Box<game::Game>),
@@ -145,6 +162,7 @@ impl App {
             theme::set_appearance(ui.ctx(), self.settings.appearance);
             self.themed = true;
         }
+        ui.data_mut(|data| data.insert_temp(egui::Id::NULL, TextFields::default()));
         let lang = self.settings.lang;
         let now = ui.input(|i| i.time);
         let mut next: Option<Screen> = None;

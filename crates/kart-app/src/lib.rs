@@ -19,6 +19,9 @@ const SETTINGS_KEY: &str = "settings";
 
 pub struct KartApp {
     app: kart_ui::App,
+    /// Det som sist ble lagt i `window.kartTextFields`.
+    #[cfg(target_arch = "wasm32")]
+    text_fields: Vec<f32>,
 }
 
 impl KartApp {
@@ -47,13 +50,39 @@ impl KartApp {
             .and_then(|storage| storage.get_string(SETTINGS_KEY));
         Self {
             app: kart_ui::App::new(packs, saved.as_deref()),
+            #[cfg(target_arch = "wasm32")]
+            text_fields: Vec::new(),
         }
+    }
+}
+
+#[cfg(target_arch = "wasm32")]
+impl KartApp {
+    /// Legger tekstfeltenes rektangler i `window.kartTextFields`, som
+    /// `[venstre, topp, høyre, bunn, …]` i CSS-piksler fra lerretets hjørne.
+    /// Nettsiden bruker dem til å åpne tastaturet på iOS.
+    fn publish_text_fields(&mut self, ctx: &egui::Context) {
+        let fields: Vec<f32> = ctx
+            .data(|data| data.get_temp::<kart_ui::TextFields>(egui::Id::NULL))
+            .unwrap_or_default()
+            .0
+            .iter()
+            .flat_map(|rect| [rect.min.x, rect.min.y, rect.max.x, rect.max.y])
+            .collect();
+        if fields == self.text_fields {
+            return;
+        }
+        let array = js_sys::Float32Array::from(fields.as_slice());
+        let _ = js_sys::Reflect::set(&js_sys::global(), &"kartTextFields".into(), &array);
+        self.text_fields = fields;
     }
 }
 
 impl eframe::App for KartApp {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         self.app.ui(ui);
+        #[cfg(target_arch = "wasm32")]
+        self.publish_text_fields(ui.ctx());
     }
 
     fn save(&mut self, storage: &mut dyn eframe::Storage) {

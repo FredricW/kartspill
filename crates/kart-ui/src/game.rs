@@ -896,6 +896,7 @@ impl Game {
                                             .hint_text(lang.pick("Skriv navnet", "Type the name"))
                                             .desired_width(width - 150.0),
                                     );
+                                    crate::note_text_field(ui.ctx(), field.rect);
                                     let submitted = field.lost_focus()
                                         && ui.input(|i| i.key_pressed(Key::Enter));
                                     field.request_focus();
