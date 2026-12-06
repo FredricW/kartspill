@@ -273,11 +273,37 @@ natur() {
     -o "$work/natur-fjord.topojson" format=topojson no-quantization
 }
 
+# Veinettet i N1000: europa-, riks- og fylkesveier med bilferjer. Sammen
+# henger de i ett nett, så appen kan regne ut ruter selv. Stedene er byene og
+# tettstedene i N1000, som rutene går mellom og forbi.
+veier() {
+  local gdb ssr kind
+  gdb="$(ls -d "$src"/*N1000Kartdata*.gdb)"
+  ssr="$(ls -d "$src"/stedsnavn/*.gdb)"
+  rm -f "$work/n1000-veg.geojson" "$work/n1000-steder.csv" "$work"/ssr-steder-*.geojson
+  ogr2ogr -f GeoJSON "$work/n1000-veg.geojson" "$gdb" N1000_Samferdsel_senterlinje \
+    -select typeveg,vegkategori,vegnummer,motorvegtype \
+    -where "objtype='Veglenke' AND vegkategori IN ('E','R','F')" 2>/dev/null
+  # Forenklingen flytter ikke endepunktene, så lenkene henger fortsatt sammen.
+  "$ms" "$work/n1000-veg.geojson" \
+    -simplify interval=120 \
+    -each 'category=vegkategori, number=vegnummer, kind=typeveg=="bilferje" ? "ferry" : motorvegtype=="motorveg" ? "motorway" : "road"' \
+    -filter-fields category,number,kind \
+    -o "$work/norge-veier.geojson"
+  ogr2ogr -f CSV "$work/n1000-steder.csv" "$gdb" \
+    -sql "SELECT fulltekst, sprak, FontSize, stedsnummer, navneobjekttype FROM N1000_Stedsnavn_tekstplassering WHERE navneobjekttype IN ('by','tettsted')"
+  for kind in posisjon multipunkt; do
+    ogr2ogr -f GeoJSON "$work/ssr-steder-$kind.geojson" "$ssr" "sted_$kind" \
+      -select stedsnummer -where "navneobjekttype IN ('by','tettsted')"
+  done
+  (cd "$root" && tools/pipeline/punkter.py steder)
+}
+
 case "${1:-alle}" in
   norge) norge ;;
-  europa | afrika | asia | oseania | verden | hovedsteder | byer | natur) "$1" ;;
+  europa | afrika | asia | oseania | verden | hovedsteder | byer | natur | veier) "$1" ;;
   nord-amerika) nord_amerika ;;
   sor-amerika) sor_amerika ;;
-  alle) norge; byer; natur; verden ;;
+  alle) norge; byer; veier; natur; verden ;;
   *) echo "bruk: build.sh [norge|natur|verden|<verdensdel>|alle]" >&2; exit 1 ;;
 esac

@@ -160,6 +160,20 @@
       "points": {
         "norge": ".cache/work/natur-fjell.geojson"
       }
+    },
+    {
+      "id": "sted",
+      "name": {
+        "nb": "Steder",
+        "en": "Places"
+      },
+      "backdrop": 0,
+      "points": {
+        "norge": ".cache/work/norge-steder.geojson"
+      }
     }
-  ]
+  ],
+  "roads": {
+    "norge": ".cache/work/norge-veier.geojson"
+  }
 }
