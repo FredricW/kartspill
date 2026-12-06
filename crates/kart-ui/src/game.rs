@@ -7,7 +7,7 @@ use egui::{Align2, FontId, Key, Rect, Sense, Stroke, pos2, vec2};
 use kart_core::camera::Camera;
 use kart_core::game::{Action, Effect, Mode, Phase, Session, SessionConfig};
 use kart_core::map::LoadedMap;
-use kart_core::pack::{Pack, Side};
+use kart_core::pack::{Pack, Section, Side};
 use kart_render::{LineStyle, MapRenderer};
 
 use crate::text::Lang;
@@ -373,12 +373,22 @@ impl Game {
     fn colors(&self, palette: &Palette, now: f64) -> Vec<[u8; 4]> {
         let asked = self.asked();
         let flashing = self.flashing(now);
+        let areas = &self.pack.levels[self.pack.area_level(self.session.level) as usize].features;
         let mut colors: Vec<[u8; 4]> = self
             .group_of_unit
             .iter()
             .map(|&feature| {
-                if feature == u32::MAX || !self.area_in_board[feature as usize] {
+                if feature == u32::MAX {
                     return palette.outside_board;
+                }
+                if !self.area_in_board[feature as usize] {
+                    // Vann utenfor brettet er gjennomsiktig, så det ser ut
+                    // som havet rundt.
+                    return if areas[feature as usize].water {
+                        [0; 4]
+                    } else {
+                        palette.outside_board
+                    };
                 }
                 let tint =
                     palette.tints[self.tints[feature as usize] as usize % palette.tints.len()];
@@ -639,6 +649,7 @@ impl Game {
                 map: self.map.clone(),
                 group_of_unit: self.group_of_unit.clone(),
                 palette,
+                shore: self.pack.boards[self.session.config.board].section == Section::Nature,
                 map_upload: self.map_upload,
                 colors: self.colors.clone(),
                 colors_upload: self.colors_upload,
@@ -961,6 +972,8 @@ struct MapCallback {
     group_of_unit: Arc<Vec<u32>>,
     /// Strekfargene ligger i geometrien, så paletten følger kartet.
     palette: &'static Palette,
+    /// Enhetene er naturflater og får strandlinje mot landet rundt.
+    shore: bool,
     map_upload: u64,
     colors: Arc<Vec<[u8; 4]>>,
     colors_upload: u64,
@@ -996,6 +1009,14 @@ impl egui_wgpu::CallbackTrait for MapCallback {
                     width: 0.8,
                     color: palette.coast,
                 }),
+                // Naturflater ligger i landet som innsjøer i terrenget, og
+                // får en strandlinje i stedet for en grense.
+                [Side::Unit(_), Side::Context] | [Side::Context, Side::Unit(_)] if self.shore => {
+                    Some(LineStyle {
+                        width: 0.8,
+                        color: palette.coast,
+                    })
+                }
                 [Side::Unit(_), Side::Context] | [Side::Context, Side::Unit(_)] => {
                     Some(LineStyle {
                         width: 1.3,

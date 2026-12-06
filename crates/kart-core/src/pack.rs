@@ -8,7 +8,7 @@
 use serde::{Deserialize, Serialize};
 
 pub const MAGIC: &[u8; 8] = b"KARTPACK";
-pub const FORMAT_VERSION: u16 = 2;
+pub const FORMAT_VERSION: u16 = 3;
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Pack {
@@ -67,6 +67,9 @@ pub struct Feature {
     pub names: Names,
     /// Indeks i nivået over.
     pub parent: Option<u32>,
+    /// Flaten er vann, som en fjord eller en innsjø. Utenfor brettet tegnes
+    /// den som hav og ikke som land.
+    pub water: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -125,8 +128,21 @@ pub struct Board {
     pub name: Names,
     pub map: u32,
     pub level: u32,
+    /// Hvor på startskjermen brettet hører hjemme.
+    pub section: Section,
     /// Forekomstene det spørres om, som indekser i nivået.
     pub features: Vec<u32>,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Section {
+    /// Land, fylker og kommuner.
+    #[default]
+    Areas,
+    /// Byer og andre steder.
+    Places,
+    /// Fjorder, innsjøer, øyer, isbreer og fjell.
+    Nature,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -240,12 +256,14 @@ pub(crate) mod tests {
                         code: "A".into(),
                         names: names("Alfa"),
                         parent: None,
+                        water: false,
                     },
                     Feature {
                         entity: "t2".into(),
                         code: "B".into(),
                         names: names("Beta"),
                         parent: None,
+                        water: false,
                     },
                 ],
                 backdrop: None,
@@ -271,6 +289,7 @@ pub(crate) mod tests {
                 name: names("Alle"),
                 map: 0,
                 level: 0,
+                section: Section::Areas,
                 features: vec![0, 1],
             }],
         }

@@ -3,8 +3,8 @@
 
 use anyhow::{Context, Result, bail, ensure};
 use kart_core::pack::{
-    Arc, Board, Feature, Level, Lod, MapGeometry, Names, Pack, PackMeta, Shape, Side, Source,
-    encode_points,
+    Arc, Board, Feature, Level, Lod, MapGeometry, Names, Pack, PackMeta, Section, Shape, Side,
+    Source, encode_points,
 };
 use serde_json::Value;
 use std::collections::BTreeMap;
@@ -159,7 +159,18 @@ pub fn build(definition_path: &str, out_path: &str) -> Result<()> {
             names: Names {
                 nb,
                 en,
-                alt: alt(code),
+                // Kilden kan også ha skrivemåter, skilt med `|`.
+                alt: alt(code)
+                    .into_iter()
+                    .chain(
+                        properties["alt"]
+                            .as_str()
+                            .unwrap_or_default()
+                            .split('|')
+                            .filter(|alt| !alt.is_empty())
+                            .map(String::from),
+                    )
+                    .collect(),
             },
             parent: parent_index
                 .get(
@@ -169,6 +180,7 @@ pub fn build(definition_path: &str, out_path: &str) -> Result<()> {
                         .to_string(),
                 )
                 .copied(),
+            water: properties["water"] == true,
         });
     }
     let mut levels = vec![Level {
@@ -190,6 +202,7 @@ pub fn build(definition_path: &str, out_path: &str) -> Result<()> {
                     alt: alt(code),
                 },
                 parent: None,
+                water: false,
             })
             .collect();
         levels.push(Level {
@@ -217,6 +230,15 @@ pub fn build(definition_path: &str, out_path: &str) -> Result<()> {
         totals[2] += built.geometry.lods[0].arcs.len();
         present.insert((index, 0), built.present);
         maps.push(built.geometry);
+    }
+
+    // `rank` i kilden sier hvor stor eller høy en forekomst er, og `theme`
+    // hva slags flate det er. Brett kan velge på begge.
+    let mut ranks: BTreeMap<(usize, String), f64> = BTreeMap::new();
+    for (code, properties) in &units {
+        if let Some(rank) = properties["rank"].as_f64() {
+            ranks.insert((0, code.clone()), rank);
+        }
     }
 
     // Punktnivåer: steder med navn, lagt oppå et flatenivå.
@@ -253,6 +275,9 @@ pub fn build(definition_path: &str, out_path: &str) -> Result<()> {
                         .is_none(),
                     "to punkter har koden {code} på kartet {map_id}"
                 );
+                if let Some(rank) = properties["rank"].as_f64() {
+                    ranks.insert((levels.len(), code.to_string()), rank);
+                }
                 features.entry(code.to_string()).or_insert(Names {
                     nb: name("name_nb"),
                     en: match name("name_en") {
@@ -295,6 +320,7 @@ pub fn build(definition_path: &str, out_path: &str) -> Result<()> {
                     code,
                     names,
                     parent: None,
+                    water: false,
                 })
                 .collect(),
             backdrop: Some(backdrop),
@@ -329,13 +355,54 @@ pub fn build(definition_path: &str, out_path: &str) -> Result<()> {
     let mut boards = Vec::new();
     for board in &board_definitions {
         let level = level_index(board)?;
+        // Seksjonen står på brettet eller på datasettet. Ellers følger den
+        // av om nivået er steder eller flater.
+        let section = match board["section"].as_str().or(definition["section"].as_str()) {
+            Some("natur") => Section::Nature,
+            Some(other) => bail!("ukjent seksjon {other}"),
+            None if levels[level].backdrop.is_some() => Section::Places,
+            None => Section::Areas,
+        };
         let id = board["id"].as_str().context("brett uten id")?;
         let name = names_from(&board["name"]);
         let map = map_index(board)?;
         let on_map = present.get(&(map, level));
-        let all: Vec<u32> = (0..levels[level].features.len() as u32)
+        let mut all: Vec<u32> = (0..levels[level].features.len() as u32)
             .filter(|&feature| on_map.is_none_or(|on_map| on_map[feature as usize]))
             .collect();
+        // `theme` begrenser brettet til ett slag flater.
+        if let Some(theme) = board["theme"].as_str() {
+            ensure!(
+                level == 0,
+                "brettet {id} har theme, men spør ikke om flater"
+            );
+            all.retain(|&feature| {
+                units[&levels[0].features[feature as usize].code]["theme"] == theme
+            });
+        }
+        // `min_size` tar bare dem kartet setter navnet på i minst denne
+        // skriftstørrelsen.
+        if let Some(min_size) = board["min_size"].as_f64() {
+            ensure!(
+                level == 0,
+                "brettet {id} har min_size, men spør ikke om flater"
+            );
+            all.retain(|&feature| {
+                units[&levels[0].features[feature as usize].code]["size"]
+                    .as_f64()
+                    .is_some_and(|size| size >= min_size)
+            });
+        }
+        // `top` tar bare de største eller høyeste.
+        if let Some(top) = board["top"].as_u64() {
+            let rank = |feature: &u32| {
+                let code = levels[level].features[*feature as usize].code.clone();
+                ranks.get(&(level, code)).copied().unwrap_or(0.0)
+            };
+            all.sort_by(|a, b| rank(b).total_cmp(&rank(a)));
+            all.truncate(top as usize);
+            all.sort();
+        }
         // `codes_from` låner kodelisten til et annet brett, for eksempel
         // hovedstedene til landene på et landbrett.
         let codes = match board["codes_from"].as_str() {
@@ -370,6 +437,7 @@ pub fn build(definition_path: &str, out_path: &str) -> Result<()> {
                     },
                     map: map as u32,
                     level: 0,
+                    section,
                     features: members,
                 });
             }
@@ -388,6 +456,7 @@ pub fn build(definition_path: &str, out_path: &str) -> Result<()> {
                 name,
                 map: map as u32,
                 level: level as u32,
+                section,
                 features,
             });
         } else {
@@ -396,6 +465,7 @@ pub fn build(definition_path: &str, out_path: &str) -> Result<()> {
                 name,
                 map: map as u32,
                 level: level as u32,
+                section,
                 features: all,
             });
         }

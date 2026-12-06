@@ -40,5 +40,17 @@
     "license": "CC BY 4.0, © Kartverket",
     "sha256": "6f8bb36fc02cf4cd55b272a3989a6804960ee9c6ec981e275da3ef92711ea389",
     "retrieved": "2026-12-06"
+  },
+  "stedsnavn.zip": {
+    "url": "https://nedlasting.geonorge.no/geonorge/Basisdata/Stedsnavn/FGDB/Basisdata_0000_Norge_25833_Stedsnavn_FGDB.zip",
+    "license": "CC BY 4.0, © Kartverket",
+    "sha256": "e4a97ed1680e68107e474267a89f12bf8a0eccbb77bc15c69fb92678f900ed6d",
+    "retrieved": "2026-12-06"
+  },
+  "fjordkatalogen.zip": {
+    "url": "https://kart.miljodirektoratet.no/geoserver/fjordkatalogen/ows?service=WFS&version=1.0.0&request=GetFeature&typeName=fjordkatalogen_omrade&outputformat=SHAPE-ZIP",
+    "license": "NLOD 2.0, © Miljødirektoratet",
+    "sha256": "e56c2a625d61faac5efd8a32f201cce0787d1b436089821f39770a565642845e",
+    "retrieved": "2026-12-06"
   }
 }

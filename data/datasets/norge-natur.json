@@ -1,0 +1,122 @@
+{
+  "dataset": "norge-natur",
+  "valid_from": "2026-01-01",
+  "label": "2026",
+  "revision": 1,
+  "section": "natur",
+  "maps": [
+    {
+      "id": "land",
+      "topojson": ".cache/work/natur-land.topojson",
+      "unit": 1.0
+    },
+    {
+      "id": "fjord",
+      "topojson": ".cache/work/natur-fjord.topojson",
+      "unit": 1.0
+    }
+  ],
+  "names": "source",
+  "sources": [
+    {
+      "name": "N1000 Kartdata",
+      "license": "CC BY 4.0",
+      "attribution": "© Kartverket",
+      "url": "https://kartkatalog.geonorge.no/metadata/n1000-kartdata/aee42bb6-d0e9-4d70-86fe-6ea76c381055"
+    },
+    {
+      "name": "Sentralt stedsnavnregister (navn og steder)",
+      "license": "CC BY 4.0",
+      "attribution": "© Kartverket",
+      "url": "https://kartkatalog.geonorge.no/metadata/stedsnavn/30caed2f-454e-44be-b5cc-26bb5c0110ca"
+    },
+    {
+      "name": "Fjordkatalogen (flatene til fjordene)",
+      "license": "NLOD 2.0",
+      "attribution": "© Miljødirektoratet",
+      "url": "https://kartkatalog.geonorge.no/metadata/fjordkatalogen/d4b28454-ebd6-4425-9a66-00cb2d7e57ed"
+    },
+    {
+      "name": "Natural Earth 5.1.2 (naboland)",
+      "license": "Fritt",
+      "attribution": "Made with Natural Earth",
+      "url": "https://www.naturalearthdata.com/"
+    }
+  ],
+  "unit_level": {
+    "id": "natur",
+    "name": {
+      "nb": "Natur",
+      "en": "Nature"
+    }
+  },
+  "alt": {},
+  "boards": [
+    {
+      "id": "fjorder-store",
+      "name": {
+        "nb": "De store fjordene",
+        "en": "The major fjords"
+      },
+      "map": "fjord",
+      "theme": "fjord",
+      "min_size": 6.75
+    },
+    {
+      "id": "fjorder",
+      "name": {
+        "nb": "Alle fjordene på kartet",
+        "en": "All fjords on the map"
+      },
+      "map": "fjord",
+      "theme": "fjord"
+    },
+    {
+      "id": "innsjoer-storste",
+      "name": {
+        "nb": "Norges største innsjøer",
+        "en": "Norway's largest lakes"
+      },
+      "map": "land",
+      "theme": "innsjo",
+      "top": 30
+    },
+    {
+      "id": "innsjoer",
+      "name": {
+        "nb": "Alle innsjøene på kartet",
+        "en": "All lakes on the map"
+      },
+      "map": "land",
+      "theme": "innsjo"
+    },
+    {
+      "id": "oyer-storste",
+      "name": {
+        "nb": "Norges største øyer",
+        "en": "Norway's largest islands"
+      },
+      "map": "land",
+      "theme": "oy",
+      "top": 30
+    },
+    {
+      "id": "oyer",
+      "name": {
+        "nb": "Alle øyene på kartet",
+        "en": "All islands on the map"
+      },
+      "map": "land",
+      "theme": "oy"
+    },
+    {
+      "id": "isbreer",
+      "name": {
+        "nb": "Isbreer",
+        "en": "Glaciers"
+      },
+      "map": "land",
+      "theme": "isbre"
+    }
+  ]
+}

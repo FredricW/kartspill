@@ -12,6 +12,7 @@ pub const MSAA: u32 = 4;
 static PACKS: &[&[u8]] = &[
     include_bytes!("../../../assets/packs/verden-2026.kartpack"),
     include_bytes!("../../../assets/packs/norge-2026.kartpack"),
+    include_bytes!("../../../assets/packs/norge-natur-2026.kartpack"),
 ];
 
 const SETTINGS_KEY: &str = "settings";

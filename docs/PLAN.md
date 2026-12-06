@@ -820,3 +820,5 @@ Disse står åpne. Planen har et forslag til hver, så arbeidet kan starte uten 
 - [Administrative enheter – historiske versjoner, Geonorge](https://kartkatalog.geonorge.no/metadata/administrative-enheter-historiske-versjoner/9bc064e3-6c34-4c3a-8421-00290052e9c0)
 - [Varsel om avviklet datasett, Geonorge](https://register.geonorge.no/varsler/norske-fylker-og-kommuner-illustrasjonsdata-2024-klippet-etter-kyst/37dab573-8dcd-46a1-9be6-f43b0a547aac)
 - [Natural Earth](https://github.com/nvkelso/natural-earth-vector)
+
+**Natur er flater i en egen pakke.** `norge-natur` har innsjøer, isbreer og øyer som enheter på ett kart og fjordene på et annet, med resten av landet som omgivelser. `Feature::water` sier at en flate er vann, så den tegnes som hav når brettet ikke spør om den. `Board::section` plasserer brettet under Områder, Steder eller Natur på startskjermen. Valgene står i `data/datasets/POLICY-norge-natur.md`.
