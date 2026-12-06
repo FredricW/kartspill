@@ -358,6 +358,8 @@ pub struct Lod {
 }
 ```
 
+**Steder ligger som egne nivåer.** Formatet som er bygd, har ikke feltet `points`. Et punktnivå er et vanlig nivå med `backdrop` satt til flatenivået som tegnes bak, og stedet til hvert punkt ligger i `anchors`. Da virker brett, spørsmål og svaralternativer likt for flater og steder.
+
 Valgene bak formatet:
 
 - **Koordinatene er heltall i et rutenett per kart**, lagret som forskjeller fra forrige punkt. postcard lagrer små tall i én byte, så filene blir små uten egen komprimering.

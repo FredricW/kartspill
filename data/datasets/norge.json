@@ -20,14 +20,116 @@
       "license": "Fritt",
       "attribution": "Made with Natural Earth",
       "url": "https://www.naturalearthdata.com/"
+    },
+    {
+      "name": "Sentralt stedsnavnregister (stedet til byene)",
+      "license": "CC BY 4.0",
+      "attribution": "© Kartverket",
+      "url": "https://www.kartverket.no/api-og-data/stedsnavndata"
     }
   ],
-  "unit_level": { "id": "kommune", "name": { "nb": "Kommuner", "en": "Municipalities" } },
-  "parent_level": { "id": "fylke", "name": { "nb": "Fylker", "en": "Counties" } },
+  "unit_level": {
+    "id": "kommune",
+    "name": {
+      "nb": "Kommuner",
+      "en": "Municipalities"
+    }
+  },
+  "parent_level": {
+    "id": "fylke",
+    "name": {
+      "nb": "Fylker",
+      "en": "Counties"
+    }
+  },
   "alt": {},
   "boards": [
-    { "id": "fylker", "name": { "nb": "Fylker", "en": "Counties" }, "level": 1 },
-    { "id": "kommuner", "name": { "nb": "Alle kommuner", "en": "All municipalities" }, "level": 0 },
-    { "id": "kommuner-i", "name": { "nb": "Kommuner i {}", "en": "Municipalities in {}" }, "level": 0, "per_parent": true }
+    {
+      "id": "fylker",
+      "name": {
+        "nb": "Fylker",
+        "en": "Counties"
+      },
+      "level": 1
+    },
+    {
+      "id": "kommuner",
+      "name": {
+        "nb": "Alle kommuner",
+        "en": "All municipalities"
+      },
+      "level": 0
+    },
+    {
+      "id": "storbyer",
+      "name": {
+        "nb": "Norges største byer",
+        "en": "Norway's largest towns"
+      },
+      "level": "by",
+      "codes": [
+        "139510",
+        "192945",
+        "245560",
+        "245734",
+        "260979",
+        "303227",
+        "305902",
+        "307915",
+        "311824",
+        "365324",
+        "365574",
+        "375055",
+        "427982",
+        "487975",
+        "494040",
+        "503295",
+        "551660",
+        "558690",
+        "608185",
+        "609364",
+        "667594",
+        "684116",
+        "692216",
+        "730045",
+        "789065",
+        "792644",
+        "851640",
+        "859443",
+        "911983",
+        "923708",
+        "926688"
+      ]
+    },
+    {
+      "id": "byer",
+      "name": {
+        "nb": "Alle norske byer",
+        "en": "All Norwegian towns"
+      },
+      "level": "by"
+    },
+    {
+      "id": "kommuner-i",
+      "name": {
+        "nb": "Kommuner i {}",
+        "en": "Municipalities in {}"
+      },
+      "level": 0,
+      "per_parent": true
+    }
+  ],
+  "point_levels": [
+    {
+      "id": "by",
+      "name": {
+        "nb": "Byer",
+        "en": "Towns"
+      },
+      "backdrop": 1,
+      "points": {
+        "norge": ".cache/work/norge-byer.geojson"
+      }
+    }
   ]
 }

@@ -26,6 +26,8 @@ pub struct Settings {
     pub count: usize,
     /// Skriv svaret i stedet for å velge blant fire.
     pub typing: bool,
+    /// Startskjermen viser brettene med steder i stedet for flater.
+    pub places: bool,
     /// Beste resultat per brett og modus: riktige på første forsøk og antall spørsmål.
     pub best: BTreeMap<String, (usize, usize)>,
 }
@@ -188,12 +190,32 @@ impl App {
                 ),
             );
             ui.add_space(4.0);
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 4.0;
+                ui.label(theme::label(lang.pick("Brett", "Boards"), palette.ink_soft));
+                for (places, label) in [
+                    (false, lang.pick("Land og områder", "Countries and areas")),
+                    (true, lang.pick("Byer og steder", "Towns and places")),
+                ] {
+                    if chip(ui, palette, self.settings.places == places, label) {
+                        self.settings.places = places;
+                    }
+                }
+            });
 
             for (pack_index, pack) in self.packs.iter().enumerate() {
+                let places = self.settings.places;
                 let (main, sub): (Vec<_>, Vec<_>) = pack
                     .boards
                     .iter()
                     .enumerate()
+                    .filter(|(_, board)| {
+                        let is_places = pack
+                            .levels
+                            .get(board.level as usize)
+                            .is_some_and(|level| level.backdrop.is_some());
+                        is_places == places
+                    })
                     .partition(|(_, board)| !board.id.contains("-i-"));
                 for (board_index, board) in main {
                     let row = BoardRow {

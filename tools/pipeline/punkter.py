@@ -1,0 +1,178 @@
+#!/usr/bin/env python3
+"""Lager punktfilene som `kart-tools pack` leser.
+
+    punkter.py hovedsteder   Natural Earth-steder + navn fra Wikidata
+    punkter.py byer          byene i N1000 + steder fra Kartverkets stedsnavn
+
+Svar fra nettet lagres i .cache/sources, så neste bygg ikke trenger nett.
+Kjøres fra roten av repoet, etter at build.sh har skrevet råfilene.
+"""
+
+import csv
+import json
+import sys
+import urllib.parse
+import urllib.request
+from pathlib import Path
+
+SOURCES = Path(".cache/sources")
+WORK = Path(".cache/work")
+AGENT = {"User-Agent": "kartspill-pipeline/1.0"}
+
+
+def fetch_json(url):
+    request = urllib.request.Request(url, headers=AGENT)
+    with urllib.request.urlopen(request, timeout=30) as response:
+        return json.load(response)
+
+
+def cached(path, build):
+    """Leser `path`, eller bygger innholdet og lagrer det."""
+    if path.exists():
+        return json.loads(path.read_text())
+    value = build()
+    path.write_text(json.dumps(value, ensure_ascii=False, indent=1, sort_keys=True) + "\n")
+    return value
+
+
+def write_points(path, points):
+    features = [
+        {
+            "type": "Feature",
+            "geometry": {"type": "Point", "coordinates": point.pop("at")},
+            "properties": point,
+        }
+        for point in points
+    ]
+    collection = {"type": "FeatureCollection", "features": features}
+    path.write_text(json.dumps(collection, ensure_ascii=False) + "\n")
+    print(f"{path}: {len(features)} punkter")
+
+
+def hovedsteder():
+    rules = json.loads(Path("data/datasets/hovedsteder.json").read_text())
+    places = json.loads((WORK / "ne-hovedsteder.geojson").read_text())["features"]
+
+    by_country = {}
+    for place in places:
+        properties = place["properties"]
+        code = properties["ISO_A2"]
+        if code == "-99":
+            code = rules["codes"].get(properties["ADM0_A3"])
+        if code is None:
+            continue
+        by_country.setdefault(code, []).append(place)
+
+    chosen = {}
+    for code, candidates in by_country.items():
+        wanted = rules["pick"].get(code)
+        if wanted:
+            candidates = [c for c in candidates if c["properties"]["NAME"] == wanted]
+            if len(candidates) != 1:
+                sys.exit(f"fant ikke {wanted} for {code}")
+        else:
+            candidates = [c for c in candidates if c["properties"]["FEATURECLA"] == "Admin-0 capital"]
+            if not candidates:
+                continue  # området har ingen hovedstad i kilden
+            if len(candidates) != 1:
+                names = [c["properties"]["NAME"] for c in candidates]
+                sys.exit(f"{code} har {len(candidates)} hovedsteder ({names}). Velg én i hovedsteder.json")
+        chosen[code] = candidates[0]
+
+    def labels():
+        ids = sorted({p["properties"]["WIKIDATAID"] for p in chosen.values() if p["properties"]["WIKIDATAID"]})
+        found = {}
+        for start in range(0, len(ids), 50):
+            query = urllib.parse.urlencode(
+                {
+                    "action": "wbgetentities",
+                    "ids": "|".join(ids[start : start + 50]),
+                    "props": "labels",
+                    "languages": "nb|en",
+                    "format": "json",
+                }
+            )
+            entities = fetch_json(f"https://www.wikidata.org/w/api.php?{query}")["entities"]
+            for entity_id, entity in entities.items():
+                found[entity_id] = {
+                    language: label["value"] for language, label in entity.get("labels", {}).items()
+                }
+        return found
+
+    names = cached(SOURCES / "wikidata_hovedsteder.json", labels)
+
+    points = []
+    for code, place in sorted(chosen.items()):
+        properties = place["properties"]
+        label = names.get(properties["WIKIDATAID"], {})
+        rename = rules["rename"].get(code, {})
+        english = rename.get("en") or label.get("en") or properties["NAME"]
+        points.append(
+            {
+                "at": place["geometry"]["coordinates"],
+                "code": code,
+                "name_nb": rename.get("nb") or label.get("nb") or english,
+                "name_en": english,
+                "alt": "|".join(rules["alt"].get(code, [])),
+            }
+        )
+    # `add` legger til hovedsteder kilden mangler, og erstatter dem den har feil.
+    added = {extra["code"] for extra in rules["add"]}
+    points = [point for point in points if point["code"] not in added]
+    for extra in rules["add"]:
+        points.append(
+            {
+                "at": extra["at"],
+                "code": extra["code"],
+                "name_nb": extra["nb"],
+                "name_en": extra["en"],
+                "alt": "|".join(rules["alt"].get(extra["code"], [])),
+            }
+        )
+    points.sort(key=lambda point: point["code"])
+    write_points(WORK / "hovedsteder.geojson", points)
+
+
+def byer():
+    rows = list(csv.DictReader((WORK / "n1000-byer.csv").open()))
+    towns = {}
+    for row in rows:
+        town = towns.setdefault(row["stedsnummer"], {"alt": [], "size": 0.0})
+        town["size"] = max(town["size"], float(row["FontSize"]))
+        if row["sprak"] == "norsk":
+            town["name"] = row["fulltekst"]
+        else:
+            town["alt"].append(row["fulltekst"])
+
+    def positions():
+        found = {}
+        for number in sorted(towns):
+            url = f"https://api.kartverket.no/stedsnavn/v1/sted?stedsnummer={number}&utkoordsys=25833"
+            hits = fetch_json(url)["navn"]
+            if len(hits) != 1:
+                sys.exit(f"stedsnummer {number} ga {len(hits)} treff")
+            point = hits[0]["representasjonspunkt"]
+            found[number] = [point["øst"], point["nord"]]
+        return found
+
+    places = cached(SOURCES / "ssr_byer.json", positions)
+
+    points = []
+    for number, town in sorted(towns.items()):
+        if "name" not in town:
+            sys.exit(f"stedsnummer {number} mangler norsk navn")
+        points.append(
+            {
+                "at": places[number],
+                "code": number,
+                "name_nb": town["name"],
+                "name_en": town["name"],
+                "alt": "|".join(town["alt"]),
+                "size": town["size"],
+            }
+        )
+    write_points(WORK / "norge-byer.geojson", points)
+
+
+if __name__ == "__main__":
+    {"hovedsteder": hovedsteder, "byer": byer}[sys.argv[1]]()

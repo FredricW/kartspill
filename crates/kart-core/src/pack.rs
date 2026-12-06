@@ -8,12 +8,13 @@
 use serde::{Deserialize, Serialize};
 
 pub const MAGIC: &[u8; 8] = b"KARTPACK";
-pub const FORMAT_VERSION: u16 = 1;
+pub const FORMAT_VERSION: u16 = 2;
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Pack {
     pub meta: PackMeta,
-    /// Nivå 0 er minste enhet. Høyere nivåer er grupperinger av nivået under.
+    /// Nivå 0 er minste enhet. Deretter kommer grupperinger av nivået under,
+    /// og til slutt punktnivåer, som har [`Level::backdrop`].
     pub levels: Vec<Level>,
     pub maps: Vec<MapGeometry>,
     pub boards: Vec<Board>,
@@ -51,6 +52,10 @@ pub struct Level {
     pub id: String,
     pub name: Names,
     pub features: Vec<Feature>,
+    /// Satt for punktnivåer, der forekomstene er steder og ikke flater.
+    /// Verdien er flatenivået som tegnes bak punktene. Stedet til hvert
+    /// punkt ligger i [`MapGeometry::anchors`].
+    pub backdrop: Option<u32>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -73,7 +78,7 @@ pub struct MapGeometry {
     pub bounds: [f32; 4],
     /// Fra grovest til finest.
     pub lods: Vec<Lod>,
-    /// Etikettpunkt per forekomst, per nivå.
+    /// Etikettpunkt per forekomst, per nivå. For et punktnivå er det stedet.
     pub anchors: Vec<Vec<[f32; 2]>>,
 }
 
@@ -243,6 +248,7 @@ pub(crate) mod tests {
                         parent: None,
                     },
                 ],
+                backdrop: None,
             }],
             maps: vec![MapGeometry {
                 id: "test".into(),

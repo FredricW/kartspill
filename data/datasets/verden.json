@@ -75,6 +75,12 @@
       "license": "Unicode License v3",
       "attribution": "© Unicode, Inc.",
       "url": "https://cldr.unicode.org/"
+    },
+    {
+      "name": "Wikidata (navn på hovedsteder)",
+      "license": "CC0",
+      "attribution": "Wikidata",
+      "url": "https://www.wikidata.org/"
     }
   ],
   "unit_level": {
@@ -490,6 +496,104 @@
         "FM",
         "MH"
       ]
+    },
+    {
+      "id": "hovedsteder-europa",
+      "name": {
+        "nb": "Hovedsteder i Europa",
+        "en": "Capitals of Europe"
+      },
+      "level": "hovedstad",
+      "map": "europa",
+      "codes_from": "europa"
+    },
+    {
+      "id": "hovedsteder-afrika",
+      "name": {
+        "nb": "Hovedsteder i Afrika",
+        "en": "Capitals of Africa"
+      },
+      "level": "hovedstad",
+      "map": "afrika",
+      "codes_from": "afrika"
+    },
+    {
+      "id": "hovedsteder-asia",
+      "name": {
+        "nb": "Hovedsteder i Asia",
+        "en": "Capitals of Asia"
+      },
+      "level": "hovedstad",
+      "map": "asia",
+      "codes_from": "asia"
+    },
+    {
+      "id": "hovedsteder-nord-amerika",
+      "name": {
+        "nb": "Hovedsteder i Nord-Amerika",
+        "en": "Capitals of North America"
+      },
+      "level": "hovedstad",
+      "map": "nord-amerika",
+      "codes_from": "nord-amerika"
+    },
+    {
+      "id": "hovedsteder-mellom-amerika",
+      "name": {
+        "nb": "Hovedsteder i Mellom-Amerika",
+        "en": "Capitals of Central America"
+      },
+      "level": "hovedstad",
+      "map": "nord-amerika",
+      "codes_from": "mellom-amerika"
+    },
+    {
+      "id": "hovedsteder-karibia",
+      "name": {
+        "nb": "Hovedsteder i Karibia",
+        "en": "Capitals of The Caribbean"
+      },
+      "level": "hovedstad",
+      "map": "nord-amerika",
+      "codes_from": "karibia"
+    },
+    {
+      "id": "hovedsteder-sor-amerika",
+      "name": {
+        "nb": "Hovedsteder i Sør-Amerika",
+        "en": "Capitals of South America"
+      },
+      "level": "hovedstad",
+      "map": "sor-amerika",
+      "codes_from": "sor-amerika"
+    },
+    {
+      "id": "hovedsteder-oseania",
+      "name": {
+        "nb": "Hovedsteder i Oseania",
+        "en": "Capitals of Oceania"
+      },
+      "level": "hovedstad",
+      "map": "oseania",
+      "codes_from": "oseania"
+    }
+  ],
+  "point_levels": [
+    {
+      "id": "hovedstad",
+      "name": {
+        "nb": "Hovedsteder",
+        "en": "Capitals"
+      },
+      "backdrop": 0,
+      "points": {
+        "europa": ".cache/work/europa-hovedsteder.geojson",
+        "afrika": ".cache/work/afrika-hovedsteder.geojson",
+        "asia": ".cache/work/asia-hovedsteder.geojson",
+        "nord-amerika": ".cache/work/nord-amerika-hovedsteder.geojson",
+        "sor-amerika": ".cache/work/sor-amerika-hovedsteder.geojson",
+        "oseania": ".cache/work/oseania-hovedsteder.geojson"
+      }
     }
   ]
 }

@@ -1,0 +1,126 @@
+{
+  "codes": {
+    "KOS": "XK"
+  },
+  "pick": {
+    "ZA": "Pretoria",
+    "CI": "Yamoussoukro",
+    "BO": "Sucre",
+    "MM": "Naypyidaw",
+    "TZ": "Dodoma",
+    "BJ": "Porto-Novo"
+  },
+  "add": [
+    {
+      "code": "NR",
+      "nb": "Yaren",
+      "en": "Yaren",
+      "at": [
+        166.9209,
+        -0.5477
+      ]
+    },
+    {
+      "code": "PS",
+      "nb": "Ramallah",
+      "en": "Ramallah",
+      "at": [
+        35.2034,
+        31.9038
+      ]
+    },
+    {
+      "code": "BI",
+      "nb": "Gitega",
+      "en": "Gitega",
+      "at": [
+        29.9306,
+        -3.4264
+      ]
+    }
+  ],
+  "rename": {
+    "MM": {
+      "nb": "Naypyidaw"
+    },
+    "LU": {
+      "nb": "Luxembourg"
+    },
+    "CL": {
+      "nb": "Santiago"
+    }
+  },
+  "alt": {
+    "MM": [
+      "Nay Pyi Taw"
+    ],
+    "CL": [
+      "Santiago de Chile"
+    ],
+    "US": [
+      "Washington",
+      "Washington DC"
+    ],
+    "UA": [
+      "Kiev"
+    ],
+    "MD": [
+      "Chisinau"
+    ],
+    "RO": [
+      "Bucuresti",
+      "Bukarest"
+    ],
+    "XK": [
+      "Pristina"
+    ],
+    "TO": [
+      "Nukualofa"
+    ],
+    "TD": [
+      "Ndjamena"
+    ],
+    "GD": [
+      "Saint George's",
+      "St Georges"
+    ],
+    "AG": [
+      "St. John's",
+      "St Johns"
+    ],
+    "CN": [
+      "Peking"
+    ],
+    "KZ": [
+      "Nur-Sultan"
+    ],
+    "KW": [
+      "Kuwait by"
+    ],
+    "YE": [
+      "Sanaa"
+    ],
+    "MN": [
+      "Ulaanbaatar"
+    ],
+    "GR": [
+      "Aten"
+    ],
+    "TM": [
+      "Asjgabat",
+      "Ashgabat"
+    ],
+    "LK": [
+      "Sri Jayawardenepura Kotte"
+    ],
+    "BI": [
+      "Bujumbura"
+    ],
+    "LU": [
+      "Luxembourg by"
+    ],
+    "KI": [
+      "Tarawa"
+    ]
+  }
+}

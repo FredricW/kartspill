@@ -135,6 +135,15 @@ fn cell(bounds: [f32; 4], point: [f32; 2]) -> (usize, usize) {
 }
 
 impl Pack {
+    /// Flatenivået som tegnes for et brett på `level`: nivået selv, eller
+    /// bakgrunnen til et punktnivå.
+    pub fn area_level(&self, level: u32) -> u32 {
+        self.levels
+            .get(level as usize)
+            .and_then(|level| level.backdrop)
+            .unwrap_or(level)
+    }
+
     /// Forekomsten på `level` som minste enhet `unit` hører til.
     pub fn feature_of(&self, level: u32, unit: u32) -> Option<u32> {
         let mut feature = unit;
