@@ -30,6 +30,26 @@
   <body>
     <canvas id="kart"></canvas>
     <script>
+      // Safari på iOS åpner bare tastaturet når et felt får fokus mens fingeren
+      // slipper skjermen. Spillet tegner tekstfeltene selv og gir dem fokus en
+      // frame senere, så det er for sent. Spillet legger derfor feltenes
+      // rektangler i window.kartTextFields, og et trykk i et av dem gir fokus
+      // til det skjulte inndatafeltet med en gang.
+      addEventListener("touchend", (event) => {
+        const fields = window.kartTextFields || [];
+        const touch = event.changedTouches[0];
+        const input = document.querySelector("input");
+        if (!touch || !input) return;
+        const box = document.getElementById("kart").getBoundingClientRect();
+        const x = touch.clientX - box.left, y = touch.clientY - box.top;
+        for (let i = 0; i < fields.length; i += 4) {
+          if (x >= fields[i] && y >= fields[i + 1] && x <= fields[i + 2] && y <= fields[i + 3]) {
+            input.focus({ preventScroll: true });
+            break;
+          }
+        }
+      }, { capture: true, passive: true });
+
       // Tjenestearbeideren lagrer spillet, så det starter uten nett neste gang.
       if ("serviceWorker" in navigator && location.hostname !== "127.0.0.1" && location.hostname !== "localhost") {
         addEventListener("load", () => navigator.serviceWorker.register("sw.js"));

@@ -1292,6 +1292,7 @@ dependencies = [
  "egui",
  "egui-wgpu",
  "env_logger",
+ "js-sys",
  "kart-core",
  "kart-ui",
  "log",
