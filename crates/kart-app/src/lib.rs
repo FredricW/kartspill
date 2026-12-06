@@ -22,6 +22,9 @@ pub struct KartApp {
     /// Det som sist ble lagt i `window.kartTextFields`.
     #[cfg(target_arch = "wasm32")]
     text_fields: Vec<f32>,
+    /// Om nettsiden sist fikk mørk bakgrunn. `None` før første frame.
+    #[cfg(target_arch = "wasm32")]
+    page_dark: Option<bool>,
 }
 
 impl KartApp {
@@ -52,6 +55,8 @@ impl KartApp {
             app: kart_ui::App::new(packs, saved.as_deref()),
             #[cfg(target_arch = "wasm32")]
             text_fields: Vec::new(),
+            #[cfg(target_arch = "wasm32")]
+            page_dark: None,
         }
     }
 }
@@ -76,13 +81,36 @@ impl KartApp {
         let _ = js_sys::Reflect::set(&js_sys::global(), &"kartTextFields".into(), &array);
         self.text_fields = fields;
     }
+
+    /// Gir nettsiden spillets bakgrunnsfarge når utseendet skifter, så feltene
+    /// nettleseren tegner rundt siden får samme farge.
+    fn publish_background(&mut self, ctx: &egui::Context) {
+        let dark = ctx.global_style().visuals.dark_mode;
+        if self.page_dark == Some(dark) {
+            return;
+        }
+        self.page_dark = Some(dark);
+        let [r, g, b, _] = self
+            .app
+            .clear_color(dark)
+            .map(|part| (part * 255.0).round() as u8);
+        let color = format!("#{r:02x}{g:02x}{b:02x}");
+        if let Ok(set) = js_sys::Reflect::get(&js_sys::global(), &"kartSetBackground".into()) {
+            if let Ok(set) = wasm_bindgen::JsCast::dyn_into::<js_sys::Function>(set) {
+                let _ = set.call1(&wasm_bindgen::JsValue::NULL, &color.into());
+            }
+        }
+    }
 }
 
 impl eframe::App for KartApp {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         self.app.ui(ui);
         #[cfg(target_arch = "wasm32")]
-        self.publish_text_fields(ui.ctx());
+        {
+            self.publish_text_fields(ui.ctx());
+            self.publish_background(ui.ctx());
+        }
     }
 
     fn save(&mut self, storage: &mut dyn eframe::Storage) {

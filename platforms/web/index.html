@@ -3,7 +3,8 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no" />
-    <meta name="theme-color" content="#c9deed" />
+    <meta name="theme-color" content="#f2f0ea" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#0e1016" media="(prefers-color-scheme: dark)" />
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-title" content="Kartspill" />
@@ -18,7 +19,10 @@
     <link data-trunk rel="copy-file" href="icon-192.png" />
     <link data-trunk rel="copy-file" href="icon-512.png" />
     <style>
-      html, body { margin: 0; height: 100%; overflow: hidden; background: #c9deed; touch-action: none; }
+      /* Fargene er spillets bakgrunn i lyst og mørkt utseende. Spillet setter
+         riktig farge selv når det har startet, se kartSetBackground. */
+      html, body { margin: 0; height: 100%; overflow: hidden; background: #f2f0ea; touch-action: none; }
+      @media (prefers-color-scheme: dark) { html, body { background: #0e1016; } }
       /* eframe kjenner ikke trygt område på web, så siden holder lerretet unna hakk og hjemstrek. */
       body {
         box-sizing: border-box;
@@ -30,6 +34,17 @@
   <body>
     <canvas id="kart"></canvas>
     <script>
+      // Spillet kaller denne med bakgrunnsfargen sin, så feltene nettleseren
+      // tegner over og under siden får samme farge som spillet.
+      window.kartSetBackground = (color) => {
+        document.documentElement.style.background = color;
+        document.body.style.background = color;
+        for (const meta of document.querySelectorAll('meta[name="theme-color"]')) {
+          meta.removeAttribute("media");
+          meta.content = color;
+        }
+      };
+
       // Safari på iOS åpner bare tastaturet når et felt får fokus mens fingeren
       // slipper skjermen. Spillet tegner tekstfeltene selv og gir dem fokus en
       // frame senere, så det er for sent. Spillet legger derfor feltenes
