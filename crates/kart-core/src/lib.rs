@@ -7,3 +7,4 @@ pub mod geo;
 pub mod map;
 pub mod names;
 pub mod pack;
+pub mod tint;
