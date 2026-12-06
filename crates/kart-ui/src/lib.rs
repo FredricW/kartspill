@@ -1,6 +1,7 @@
 //! Skjermer og komponenter. Kjenner egui, men ikke eframe eller plattformen.
 
 mod game;
+mod minimap;
 mod route;
 pub mod text;
 pub mod theme;
