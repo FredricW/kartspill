@@ -10,7 +10,7 @@ pub const MSAA: u32 = 4;
 
 /// Kartpakkene bygges inn, så appen aldri trenger nett.
 static PACKS: &[&[u8]] = &[
-    include_bytes!("../../../assets/packs/europa-2026.kartpack"),
+    include_bytes!("../../../assets/packs/verden-2026.kartpack"),
     include_bytes!("../../../assets/packs/norge-2026.kartpack"),
 ];
 

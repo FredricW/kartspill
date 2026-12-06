@@ -52,7 +52,7 @@ norge() {
 
 europa() {
   # Alle land i utsnittet blir enheter. Hvilke det spørres om, står i
-  # data/datasets/verden/europa.json. Åland tegnes som en del av Finland.
+  # data/datasets/verden.json. Åland tegnes som en del av Finland.
   "$ms" "$ne" \
     -each 'code = ISO_A2_EH == "AX" ? "FI" : (ISO_A2_EH == "-99" ? ADM0_A3 : ISO_A2_EH), name = NAME' \
     -clip bbox=-28,30,62,73 \
@@ -67,9 +67,78 @@ europa() {
     -o "$work/europa.topojson" format=topojson no-quantization
 }
 
+# Én verdensdel: klipp, projiser og gi hvert land én flate.
+#   $1 navn, $2 filter (mapshaper-uttrykk), $3 projeksjon, $4 utsnitt i meter
+verdensdel() {
+  local name="$1" filter="$2" proj="$3" bbox="$4" min=4000000
+  # Guantánamo tegnes som Cuba og Åland som Finland. Flater uten ISO-kode
+  # får Natural Earths egen kode.
+  "$ms" "$ne" \
+    -filter "$filter" \
+    -each 'code = ISO_A2_EH == "AX" ? "FI" : (ADM0_A3 == "USG" ? "CU" : (ISO_A2_EH == "-99" ? ADM0_A3 : ISO_A2_EH)), name = NAME' \
+    -proj "$proj" \
+    -clip bbox="$bbox" \
+    -dissolve code copy-fields=name \
+    -o "$work/$name-alle.geojson"
+
+  # Småøyer fjernes, men den største delen av hvert land beholdes, så
+  # øystater ikke forsvinner.
+  "$ms" "$work/$name-alle.geojson" \
+    -filter-islands min-area=$min \
+    -o "$work/$name-store.geojson"
+  "$ms" "$work/$name-alle.geojson" \
+    -explode \
+    -each 'area = this.area' \
+    -sort area descending \
+    -uniq code \
+    -filter "area < $min" \
+    -erase "$work/$name-store.geojson" \
+    -o "$work/$name-sma.geojson"
+
+  "$ms" -i "$work/$name-store.geojson" "$work/$name-sma.geojson" combine-files \
+    -merge-layers force name=map \
+    -dissolve code copy-fields=name \
+    -simplify interval=2000 keep-shapes \
+    -each 'kind="unit", parent="", parent_name=""' \
+    -filter-fields kind,code,name,parent,parent_name \
+    -clean \
+    -o "$work/$name.topojson" format=topojson no-quantization
+}
+
+laea() { echo "+proj=laea +lat_0=$1 +lon_0=$2 +ellps=WGS84 +units=m +no_defs"; }
+
+afrika() {
+  verdensdel afrika 'this.bounds[2] > -30 && this.bounds[0] < 65 && this.bounds[1] < 48 && this.bounds[3] > -40' \
+    "$(laea 1 17)" -4750000,-4150000,4750000,4250000
+}
+
+asia() {
+  verdensdel asia 'this.bounds[2] > 15 && this.bounds[3] > -20' \
+    "$(laea 30 88)" -5500000,-4800000,6300000,5400000
+}
+
+nord_amerika() {
+  verdensdel nord-amerika 'this.bounds[0] < -10 && this.bounds[3] > 0' \
+    "$(laea 42 -96)" -4500000,-4300000,4900000,4700000
+}
+
+sor_amerika() {
+  verdensdel sor-amerika 'this.bounds[0] < -25 && this.bounds[2] > -100 && this.bounds[1] < 25' \
+    "$(laea -21 -60)" -3600000,-4000000,3000000,3950000
+}
+
+oseania() {
+  verdensdel oseania 'CONTINENT == "Oceania" || ["ID","TL","MY","PH","BN"].includes(ISO_A2_EH)' \
+    "$(laea -17 152)" -4300000,-3700000,4400000,3700000
+}
+
+verden() { europa; afrika; asia; nord_amerika; sor_amerika; oseania; }
+
 case "${1:-alle}" in
   norge) norge ;;
-  europa) europa ;;
-  alle) norge; europa ;;
-  *) echo "bruk: build.sh [norge|europa|alle]" >&2; exit 1 ;;
+  europa | afrika | asia | oseania | verden) "$1" ;;
+  nord-amerika) nord_amerika ;;
+  sor-amerika) sor_amerika ;;
+  alle) norge; verden ;;
+  *) echo "bruk: build.sh [norge|verden|<verdensdel>|alle]" >&2; exit 1 ;;
 esac

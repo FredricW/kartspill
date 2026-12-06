@@ -18,54 +18,58 @@ pub fn build(definition_path: &str, out_path: &str) -> Result<()> {
             .to_string())
     };
     let dataset = text("dataset")?;
-    let unit = definition["unit"].as_f64().context("mangler unit")? as f32;
-    let topology: Value = serde_json::from_str(&std::fs::read_to_string(text("topojson")?)?)?;
+    // Ett kart per oppføring i `maps`. Uten `maps` er datasettet ett kart.
+    let map_definitions: Vec<Value> = match definition["maps"].as_array() {
+        Some(maps) => maps.clone(),
+        None => vec![serde_json::json!({
+            "id": dataset,
+            "topojson": definition["topojson"],
+            "unit": definition["unit"],
+        })],
+    };
+    let mut sources = Vec::new();
+    for map in &map_definitions {
+        let id = map["id"].as_str().context("kart uten id")?.to_string();
+        let path = map["topojson"].as_str().context("kart uten topojson")?;
+        let unit = map["unit"].as_f64().context("kart uten unit")? as f32;
+        let topology: Value = serde_json::from_str(
+            &std::fs::read_to_string(path).with_context(|| path.to_string())?,
+        )?;
+        ensure!(
+            topology.get("transform").is_none(),
+            "TopoJSON må skrives med no-quantization"
+        );
+        ensure!(
+            topology["objects"]["map"]["geometries"].is_array(),
+            "{path} mangler laget map"
+        );
+        sources.push(MapSource { id, unit, topology });
+    }
 
-    let arcs_raw: Vec<Vec<[f64; 2]>> = topology["arcs"]
-        .as_array()
-        .context("TopoJSON uten arcs")?
-        .iter()
-        .map(|arc| {
-            arc.as_array()
-                .into_iter()
-                .flatten()
-                .filter_map(point)
-                .collect()
-        })
-        .collect();
-    ensure!(
-        topology.get("transform").is_none(),
-        "TopoJSON må skrives med no-quantization"
-    );
-    let geometries = topology["objects"]["map"]["geometries"]
-        .as_array()
-        .context("mangler laget map")?;
-
-    // Enhetene sorteres på kode, så rekkefølgen ikke avhenger av mapshaper.
-    let mut units: Vec<&Value> = geometries
-        .iter()
-        .filter(|g| g["properties"]["kind"] == "unit")
-        .collect();
-    units.sort_by_key(|g| {
-        g["properties"]["code"]
-            .as_str()
-            .unwrap_or_default()
-            .to_string()
-    });
+    // Enhetene er alle som finnes på minst ett kart, sortert på kode, så
+    // rekkefølgen ikke avhenger av mapshaper.
+    let mut units: BTreeMap<String, &Value> = BTreeMap::new();
+    for source in &sources {
+        let mut seen = std::collections::BTreeSet::new();
+        for geometry in source.geometries() {
+            let properties = &geometry["properties"];
+            if properties["kind"] != "unit" {
+                continue;
+            }
+            let code = properties["code"].as_str().unwrap_or_default().to_string();
+            ensure!(
+                seen.insert(code.clone()),
+                "to enheter har koden {code} på kartet {}",
+                source.id
+            );
+            units.entry(code).or_insert(properties);
+        }
+    }
     let unit_index: BTreeMap<String, u32> = units
-        .iter()
+        .keys()
         .enumerate()
-        .map(|(index, g)| {
-            (
-                g["properties"]["code"]
-                    .as_str()
-                    .unwrap_or_default()
-                    .to_string(),
-                index as u32,
-            )
-        })
+        .map(|(index, code)| (code.clone(), index as u32))
         .collect();
-    ensure!(unit_index.len() == units.len(), "to enheter har samme kode");
     if let Some(expected) = definition["expect_units"].as_u64() {
         ensure!(
             units.len() as u64 == expected,
@@ -92,8 +96,7 @@ pub fn build(definition_path: &str, out_path: &str) -> Result<()> {
     let parent_level = definition["parent_level"].as_object();
     let mut parents: BTreeMap<String, String> = BTreeMap::new();
     if parent_level.is_some() {
-        for unit in &units {
-            let properties = &unit["properties"];
+        for properties in units.values() {
             parents.insert(
                 properties["parent"]
                     .as_str()
@@ -128,9 +131,8 @@ pub fn build(definition_path: &str, out_path: &str) -> Result<()> {
     let level_names = |key: &str| names_from(&definition[key]["name"]);
     let unit_level_id = level_id("unit_level");
     let mut unit_features = Vec::new();
-    for unit in &units {
-        let properties = &unit["properties"];
-        let code = properties["code"].as_str().unwrap_or_default();
+    for (code, properties) in &units {
+        let code = code.as_str();
         let source_name = properties["name"].as_str().unwrap_or_default();
         let (nb, en) = match &cldr {
             Some((nb, en)) => (
@@ -143,6 +145,13 @@ pub fn build(definition_path: &str, out_path: &str) -> Result<()> {
             ),
             None => (source_name.to_string(), source_name.to_string()),
         };
+        // `rename` i datasettet går foran kilden.
+        let renamed = |language: &str, name: String| {
+            definition["rename"][code][language]
+                .as_str()
+                .map_or(name, String::from)
+        };
+        let (nb, en) = (renamed("nb", nb), renamed("en", en));
         ensure!(!nb.is_empty(), "enheten {code} mangler navn");
         unit_features.push(Feature {
             entity: registry.id(&unit_level_id, code),
@@ -189,7 +198,191 @@ pub fn build(definition_path: &str, out_path: &str) -> Result<()> {
         });
     }
 
-    // Geometri: hvert polygon blir én flate med trekanter.
+    let unit_parents: Vec<Option<u32>> = levels[0].features.iter().map(|f| f.parent).collect();
+    let group_count = parent_level.map(|_| parents.len());
+    let mut maps = Vec::new();
+    let mut on_map: Vec<Vec<bool>> = Vec::new();
+    let mut totals = [0usize; 3];
+    for source in &sources {
+        let built = build_map(source, &unit_index, &unit_parents, group_count)?;
+        totals[0] += built.vertices;
+        totals[1] += built.geometry.lods[0]
+            .shapes
+            .iter()
+            .map(|s| s.indices.len() / 3)
+            .sum::<usize>();
+        totals[2] += built.geometry.lods[0].arcs.len();
+        on_map.push(built.present);
+        maps.push(built.geometry);
+    }
+    let map_index = |board: &Value| -> Result<usize> {
+        match board["map"].as_str() {
+            Some(id) => maps
+                .iter()
+                .position(|map| map.id == id)
+                .with_context(|| format!("ukjent kart {id}")),
+            None => Ok(0),
+        }
+    };
+
+    let mut boards = Vec::new();
+    for board in definition["boards"].as_array().into_iter().flatten() {
+        let level = board["level"].as_u64().unwrap_or(0) as usize;
+        let id = board["id"].as_str().context("brett uten id")?;
+        let name = names_from(&board["name"]);
+        let map = map_index(board)?;
+        let all: Vec<u32> = (0..levels[level].features.len() as u32).collect();
+        if board["per_parent"] == true {
+            for (parent_index, parent) in levels[1].features.iter().enumerate() {
+                let members: Vec<u32> = levels[0]
+                    .features
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, feature)| feature.parent == Some(parent_index as u32))
+                    .map(|(index, _)| index as u32)
+                    .collect();
+                if members.len() < 4 {
+                    continue; // for få til en runde
+                }
+                boards.push(Board {
+                    id: format!("{id}-{}", parent.code),
+                    name: Names {
+                        nb: name.nb.replace("{}", &parent.names.nb),
+                        en: name.en.replace("{}", &parent.names.en),
+                        alt: vec![],
+                    },
+                    map: map as u32,
+                    level: 0,
+                    features: members,
+                });
+            }
+        } else if let Some(codes) = board["codes"].as_array() {
+            let mut features = Vec::new();
+            for code in codes.iter().filter_map(Value::as_str) {
+                let feature = *unit_index
+                    .get(code)
+                    .with_context(|| format!("brettet {id} spør om ukjent kode {code}"))?;
+                ensure!(
+                    on_map[map][feature as usize],
+                    "brettet {id} spør om {code}, som ikke finnes på kartet"
+                );
+                features.push(feature);
+            }
+            boards.push(Board {
+                id: id.to_string(),
+                name,
+                map: map as u32,
+                level: level as u32,
+                features,
+            });
+        } else {
+            boards.push(Board {
+                id: id.to_string(),
+                name,
+                map: map as u32,
+                level: level as u32,
+                features: all,
+            });
+        }
+    }
+
+    for board in boards.iter().filter(|board| board.level == 0) {
+        for &feature in &board.features {
+            ensure!(
+                on_map[board.map as usize][feature as usize],
+                "brettet {} spør om {}, som ikke har noen flate på kartet",
+                board.id,
+                levels[0].features[feature as usize].code
+            );
+        }
+    }
+
+    let pack = Pack {
+        meta: PackMeta {
+            dataset: dataset.clone(),
+            valid_from: text("valid_from")?,
+            label: text("label")?,
+            revision: definition["revision"].as_u64().unwrap_or(1) as u32,
+            sources: definition["sources"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .map(|s| Source {
+                    name: s["name"].as_str().unwrap_or_default().into(),
+                    license: s["license"].as_str().unwrap_or_default().into(),
+                    attribution: s["attribution"].as_str().unwrap_or_default().into(),
+                    url: s["url"].as_str().unwrap_or_default().into(),
+                })
+                .collect(),
+        },
+        levels,
+        maps,
+        boards,
+    };
+
+    let bytes = pack.encode();
+    ensure!(
+        Pack::decode(&bytes).as_ref() == Ok(&pack),
+        "pakken overlever ikke en tur-retur"
+    );
+    std::fs::write(out_path, &bytes)?;
+    registry.save()?;
+    println!(
+        "{out_path}: {} enheter, {} grupper, {} kart, {} brett, {} punkter, {} trekanter, {} buer, {:.0} kB",
+        pack.levels[0].features.len(),
+        pack.levels.get(1).map_or(0, |level| level.features.len()),
+        pack.maps.len(),
+        pack.boards.len(),
+        totals[0],
+        totals[1],
+        totals[2],
+        bytes.len() as f64 / 1000.0
+    );
+    Ok(())
+}
+
+struct MapSource {
+    id: String,
+    unit: f32,
+    topology: Value,
+}
+
+impl MapSource {
+    fn geometries(&self) -> impl Iterator<Item = &Value> {
+        self.topology["objects"]["map"]["geometries"]
+            .as_array()
+            .into_iter()
+            .flatten()
+    }
+}
+
+struct BuiltMap {
+    geometry: MapGeometry,
+    /// Om hver enhet har en flate på dette kartet.
+    present: Vec<bool>,
+    vertices: usize,
+}
+
+/// Geometrien til ett kart: hvert polygon blir én flate med trekanter.
+fn build_map(
+    source: &MapSource,
+    unit_index: &BTreeMap<String, u32>,
+    unit_parents: &[Option<u32>],
+    group_count: Option<usize>,
+) -> Result<BuiltMap> {
+    let unit = source.unit;
+    let arcs_raw: Vec<Vec<[f64; 2]>> = source.topology["arcs"]
+        .as_array()
+        .context("TopoJSON uten arcs")?
+        .iter()
+        .map(|arc| {
+            arc.as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(point)
+                .collect()
+        })
+        .collect();
     let ring_points = |ring: &Value| -> Vec<[f32; 2]> {
         let mut points: Vec<[f32; 2]> = Vec::new();
         for reference in ring
@@ -220,9 +413,9 @@ pub fn build(definition_path: &str, out_path: &str) -> Result<()> {
     let mut arc_sides: Vec<Vec<Side>> = vec![Vec::new(); arcs_raw.len()];
     let mut vertices: Vec<[f32; 2]> = Vec::new();
     let mut shapes: Vec<Shape> = Vec::new();
-    let mut triangles_per_unit: Vec<Vec<[[f32; 2]; 3]>> = vec![Vec::new(); units.len()];
+    let mut triangles_per_unit: Vec<Vec<[[f32; 2]; 3]>> = vec![Vec::new(); unit_index.len()];
 
-    for geometry in geometries {
+    for geometry in source.geometries() {
         let properties = &geometry["properties"];
         let feature = match properties["kind"].as_str() {
             Some("unit") => Some(unit_index[properties["code"].as_str().unwrap_or_default()]),
@@ -317,107 +510,28 @@ pub fn build(definition_path: &str, out_path: &str) -> Result<()> {
         ];
     }
 
+    // Enheter som ikke er med på kartet får et etikettpunkt i origo. Det
+    // brukes aldri, fordi brettene bare spør om enheter som finnes.
+    let present: Vec<bool> = triangles_per_unit.iter().map(|t| !t.is_empty()).collect();
     let mut anchors = vec![
         triangles_per_unit
             .iter()
             .map(|t| anchor(t))
             .collect::<Vec<_>>(),
     ];
-    if parent_level.is_some() {
-        let mut grouped: Vec<Vec<[[f32; 2]; 3]>> = vec![Vec::new(); parents.len()];
-        for (unit, triangles) in levels[0].features.iter().zip(&triangles_per_unit) {
-            if let Some(parent) = unit.parent {
-                grouped[parent as usize].extend(triangles.iter().copied());
+    if let Some(count) = group_count {
+        let mut grouped: Vec<Vec<[[f32; 2]; 3]>> = vec![Vec::new(); count];
+        for (parent, triangles) in unit_parents.iter().zip(&triangles_per_unit) {
+            if let Some(parent) = parent {
+                grouped[*parent as usize].extend(triangles.iter().copied());
             }
         }
         anchors.push(grouped.iter().map(|t| anchor(t)).collect());
     }
-    for (index, triangles) in triangles_per_unit.iter().enumerate() {
-        ensure!(
-            !triangles.is_empty(),
-            "enheten {} har ingen flate",
-            levels[0].features[index].code
-        );
-    }
 
-    let mut boards = Vec::new();
-    for board in definition["boards"].as_array().into_iter().flatten() {
-        let level = board["level"].as_u64().unwrap_or(0) as usize;
-        let id = board["id"].as_str().context("brett uten id")?;
-        let name = names_from(&board["name"]);
-        let all: Vec<u32> = (0..levels[level].features.len() as u32).collect();
-        if board["per_parent"] == true {
-            for (parent_index, parent) in levels[1].features.iter().enumerate() {
-                let members: Vec<u32> = levels[0]
-                    .features
-                    .iter()
-                    .enumerate()
-                    .filter(|(_, feature)| feature.parent == Some(parent_index as u32))
-                    .map(|(index, _)| index as u32)
-                    .collect();
-                if members.len() < 4 {
-                    continue; // for få til en runde
-                }
-                boards.push(Board {
-                    id: format!("{id}-{}", parent.code),
-                    name: Names {
-                        nb: name.nb.replace("{}", &parent.names.nb),
-                        en: name.en.replace("{}", &parent.names.en),
-                        alt: vec![],
-                    },
-                    map: 0,
-                    level: 0,
-                    features: members,
-                });
-            }
-        } else if let Some(codes) = board["codes"].as_array() {
-            let mut features = Vec::new();
-            for code in codes.iter().filter_map(Value::as_str) {
-                features.push(
-                    *unit_index
-                        .get(code)
-                        .with_context(|| format!("brettet {id} spør om ukjent kode {code}"))?,
-                );
-            }
-            boards.push(Board {
-                id: id.to_string(),
-                name,
-                map: 0,
-                level: level as u32,
-                features,
-            });
-        } else {
-            boards.push(Board {
-                id: id.to_string(),
-                name,
-                map: 0,
-                level: level as u32,
-                features: all,
-            });
-        }
-    }
-
-    let pack = Pack {
-        meta: PackMeta {
-            dataset: dataset.clone(),
-            valid_from: text("valid_from")?,
-            label: text("label")?,
-            revision: definition["revision"].as_u64().unwrap_or(1) as u32,
-            sources: definition["sources"]
-                .as_array()
-                .into_iter()
-                .flatten()
-                .map(|s| Source {
-                    name: s["name"].as_str().unwrap_or_default().into(),
-                    license: s["license"].as_str().unwrap_or_default().into(),
-                    attribution: s["attribution"].as_str().unwrap_or_default().into(),
-                    url: s["url"].as_str().unwrap_or_default().into(),
-                })
-                .collect(),
-        },
-        levels,
-        maps: vec![MapGeometry {
-            id: dataset.clone(),
+    Ok(BuiltMap {
+        geometry: MapGeometry {
+            id: source.id.clone(),
             unit,
             bounds,
             lods: vec![Lod {
@@ -428,32 +542,10 @@ pub fn build(definition_path: &str, out_path: &str) -> Result<()> {
                 arcs,
             }],
             anchors,
-        }],
-        boards,
-    };
-
-    let bytes = pack.encode();
-    ensure!(
-        Pack::decode(&bytes).as_ref() == Ok(&pack),
-        "pakken overlever ikke en tur-retur"
-    );
-    std::fs::write(out_path, &bytes)?;
-    registry.save()?;
-    println!(
-        "{out_path}: {} enheter, {} grupper, {} brett, {} punkter, {} trekanter, {} buer, {:.0} kB",
-        pack.levels[0].features.len(),
-        pack.levels.get(1).map_or(0, |level| level.features.len()),
-        pack.boards.len(),
-        vertices.len(),
-        pack.maps[0].lods[0]
-            .shapes
-            .iter()
-            .map(|s| s.indices.len() / 3)
-            .sum::<usize>(),
-        pack.maps[0].lods[0].arcs.len(),
-        bytes.len() as f64 / 1000.0
-    );
-    Ok(())
+        },
+        present,
+        vertices: vertices.len(),
+    })
 }
 
 fn point(value: &Value) -> Option<[f64; 2]> {

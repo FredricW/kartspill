@@ -256,7 +256,7 @@ Disse er kjente fallgruver som ikke er sjekket i dag, og som bekreftes i Fase 1:
 
 ### Redaksjonelle valg for verdenskartet
 
-Disse skrives ned i `data/datasets/verden/POLICY.md` og ligger som data, ikke som kode:
+Disse skrives ned i `data/datasets/POLICY-verden.md` og ligger som data, ikke som kode:
 
 - **Hvilke land det spørres om.** Forslag: de 193 medlemslandene i FN, pluss Vatikanstaten, Palestina og Kosovo, som Norge anerkjenner. Det gir 196. Taiwan, Vest-Sahara og avhengige områder tegnes, men det spørres ikke om dem.
 - **Omstridte grenser** tegnes slik norske myndigheter ser dem.

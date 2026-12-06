@@ -40,5 +40,5 @@ data-fetch:
 # Bygger kartpakkene i assets/packs. Krever GDAL, og `bun install` i tools/pipeline.
 data: 
     tools/pipeline/build.sh
-    cargo run --release -p kart-tools -- pack data/datasets/europa.json assets/packs/europa-2026.kartpack
+    cargo run --release -p kart-tools -- pack data/datasets/verden.json assets/packs/verden-2026.kartpack
     cargo run --release -p kart-tools -- pack data/datasets/norge.json assets/packs/norge-2026.kartpack
