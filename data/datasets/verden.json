@@ -1,0 +1,495 @@
+{
+  "dataset": "verden",
+  "valid_from": "2026-01-01",
+  "label": "2026",
+  "revision": 1,
+  "maps": [
+    {
+      "id": "europa",
+      "topojson": ".cache/work/europa.topojson",
+      "unit": 10.0
+    },
+    {
+      "id": "afrika",
+      "topojson": ".cache/work/afrika.topojson",
+      "unit": 20.0
+    },
+    {
+      "id": "asia",
+      "topojson": ".cache/work/asia.topojson",
+      "unit": 20.0
+    },
+    {
+      "id": "nord-amerika",
+      "topojson": ".cache/work/nord-amerika.topojson",
+      "unit": 20.0
+    },
+    {
+      "id": "sor-amerika",
+      "topojson": ".cache/work/sor-amerika.topojson",
+      "unit": 20.0
+    },
+    {
+      "id": "oseania",
+      "topojson": ".cache/work/oseania.topojson",
+      "unit": 20.0
+    }
+  ],
+  "expect_units": 238,
+  "names": "cldr",
+  "rename": {
+    "CD": {
+      "nb": "DR Kongo",
+      "en": "DR Congo"
+    },
+    "CG": {
+      "en": "Republic of the Congo"
+    },
+    "MM": {
+      "nb": "Myanmar",
+      "en": "Myanmar"
+    },
+    "PS": {
+      "nb": "Palestina",
+      "en": "Palestine"
+    },
+    "FM": {
+      "nb": "Mikronesia"
+    },
+    "LC": {
+      "nb": "Saint Lucia"
+    },
+    "VC": {
+      "nb": "Saint Vincent og Grenadinene"
+    }
+  },
+  "sources": [
+    {
+      "name": "Natural Earth 5.1.2, 1:10 mill., svensk synspunkt",
+      "license": "Fritt",
+      "attribution": "Made with Natural Earth",
+      "url": "https://www.naturalearthdata.com/"
+    },
+    {
+      "name": "Unicode CLDR (landnavn)",
+      "license": "Unicode License v3",
+      "attribution": "© Unicode, Inc.",
+      "url": "https://cldr.unicode.org/"
+    }
+  ],
+  "unit_level": {
+    "id": "land",
+    "name": {
+      "nb": "Land",
+      "en": "Countries"
+    }
+  },
+  "parent_level": null,
+  "alt": {
+    "GB": [
+      "Det forente kongerike",
+      "UK",
+      "England"
+    ],
+    "CZ": [
+      "Den tsjekkiske republikk",
+      "Tsjekkoslovakia"
+    ],
+    "BY": [
+      "Hviterussland"
+    ],
+    "NL": [
+      "Holland"
+    ],
+    "MK": [
+      "Makedonia"
+    ],
+    "BA": [
+      "Bosnia",
+      "Bosnia og Hercegovina"
+    ],
+    "VA": [
+      "Vatikanet"
+    ],
+    "RU": [
+      "Den russiske føderasjon"
+    ],
+    "MD": [
+      "Moldavia"
+    ],
+    "CD": [
+      "Den demokratiske republikken Kongo",
+      "Kongo-Kinshasa",
+      "Kongo"
+    ],
+    "CG": [
+      "Republikken Kongo",
+      "Kongo"
+    ],
+    "CI": [
+      "Côte d'Ivoire"
+    ],
+    "SZ": [
+      "Swaziland"
+    ],
+    "CV": [
+      "Cabo Verde"
+    ],
+    "CF": [
+      "Sentralafrikanske republikk"
+    ],
+    "MM": [
+      "Burma"
+    ],
+    "TL": [
+      "Timor-Leste"
+    ],
+    "AE": [
+      "Emiratene",
+      "Forente arabiske emirater",
+      "UAE"
+    ],
+    "PS": [
+      "Det palestinske området",
+      "Palestinske territorier"
+    ],
+    "TR": [
+      "Türkiye"
+    ],
+    "US": [
+      "Amerikas forente stater",
+      "De forente stater",
+      "United States"
+    ],
+    "DO": [
+      "Dominikanske republikk"
+    ],
+    "LC": [
+      "St. Lucia",
+      "St Lucia"
+    ],
+    "VC": [
+      "St. Vincent og Grenadinene",
+      "St Vincent og Grenadinene",
+      "Saint Vincent"
+    ],
+    "KN": [
+      "St. Kitts og Nevis",
+      "St Kitts og Nevis"
+    ],
+    "FM": [
+      "Mikronesiaføderasjonen"
+    ],
+    "PG": [
+      "Papua New Guinea"
+    ]
+  },
+  "boards": [
+    {
+      "id": "europa",
+      "name": {
+        "nb": "Europa",
+        "en": "Europe"
+      },
+      "level": 0,
+      "codes": [
+        "AL",
+        "AD",
+        "AT",
+        "BY",
+        "BE",
+        "BA",
+        "BG",
+        "HR",
+        "CY",
+        "CZ",
+        "DK",
+        "EE",
+        "FI",
+        "FR",
+        "DE",
+        "GR",
+        "HU",
+        "IS",
+        "IE",
+        "IT",
+        "XK",
+        "LV",
+        "LI",
+        "LT",
+        "LU",
+        "MT",
+        "MD",
+        "MC",
+        "ME",
+        "NL",
+        "MK",
+        "NO",
+        "PL",
+        "PT",
+        "RO",
+        "RU",
+        "SM",
+        "RS",
+        "SK",
+        "SI",
+        "ES",
+        "SE",
+        "CH",
+        "UA",
+        "GB",
+        "VA"
+      ],
+      "map": "europa"
+    },
+    {
+      "id": "afrika",
+      "name": {
+        "nb": "Afrika",
+        "en": "Africa"
+      },
+      "level": 0,
+      "map": "afrika",
+      "codes": [
+        "DZ",
+        "AO",
+        "BJ",
+        "BW",
+        "BF",
+        "BI",
+        "CV",
+        "CM",
+        "CF",
+        "TD",
+        "KM",
+        "CG",
+        "CD",
+        "CI",
+        "DJ",
+        "EG",
+        "GQ",
+        "ER",
+        "SZ",
+        "ET",
+        "GA",
+        "GM",
+        "GH",
+        "GN",
+        "GW",
+        "KE",
+        "LS",
+        "LR",
+        "LY",
+        "MG",
+        "MW",
+        "ML",
+        "MR",
+        "MU",
+        "MA",
+        "MZ",
+        "NA",
+        "NE",
+        "NG",
+        "RW",
+        "ST",
+        "SN",
+        "SC",
+        "SL",
+        "SO",
+        "ZA",
+        "SS",
+        "SD",
+        "TZ",
+        "TG",
+        "TN",
+        "UG",
+        "ZM",
+        "ZW"
+      ]
+    },
+    {
+      "id": "asia",
+      "name": {
+        "nb": "Asia",
+        "en": "Asia"
+      },
+      "level": 0,
+      "map": "asia",
+      "codes": [
+        "AF",
+        "AM",
+        "AZ",
+        "BH",
+        "BD",
+        "BT",
+        "BN",
+        "KH",
+        "CN",
+        "GE",
+        "IN",
+        "ID",
+        "IR",
+        "IQ",
+        "IL",
+        "JP",
+        "JO",
+        "KZ",
+        "KW",
+        "KG",
+        "LA",
+        "LB",
+        "MY",
+        "MV",
+        "MN",
+        "MM",
+        "NP",
+        "KP",
+        "OM",
+        "PK",
+        "PH",
+        "QA",
+        "SA",
+        "SG",
+        "KR",
+        "LK",
+        "SY",
+        "TJ",
+        "TH",
+        "TL",
+        "TR",
+        "TM",
+        "AE",
+        "UZ",
+        "VN",
+        "YE",
+        "PS",
+        "RU"
+      ]
+    },
+    {
+      "id": "nord-amerika",
+      "name": {
+        "nb": "Nord-Amerika",
+        "en": "North America"
+      },
+      "level": 0,
+      "map": "nord-amerika",
+      "codes": [
+        "CA",
+        "US",
+        "MX",
+        "BZ",
+        "GT",
+        "SV",
+        "HN",
+        "NI",
+        "CR",
+        "PA",
+        "CU",
+        "JM",
+        "HT",
+        "DO",
+        "BS",
+        "BB",
+        "TT",
+        "GD",
+        "LC",
+        "VC",
+        "AG",
+        "DM",
+        "KN"
+      ]
+    },
+    {
+      "id": "mellom-amerika",
+      "name": {
+        "nb": "Mellom-Amerika",
+        "en": "Central America"
+      },
+      "level": 0,
+      "map": "nord-amerika",
+      "codes": [
+        "MX",
+        "BZ",
+        "GT",
+        "SV",
+        "HN",
+        "NI",
+        "CR",
+        "PA"
+      ]
+    },
+    {
+      "id": "karibia",
+      "name": {
+        "nb": "Karibia",
+        "en": "The Caribbean"
+      },
+      "level": 0,
+      "map": "nord-amerika",
+      "codes": [
+        "CU",
+        "JM",
+        "HT",
+        "DO",
+        "BS",
+        "BB",
+        "TT",
+        "GD",
+        "LC",
+        "VC",
+        "AG",
+        "DM",
+        "KN"
+      ]
+    },
+    {
+      "id": "sor-amerika",
+      "name": {
+        "nb": "Sør-Amerika",
+        "en": "South America"
+      },
+      "level": 0,
+      "map": "sor-amerika",
+      "codes": [
+        "AR",
+        "BO",
+        "BR",
+        "CL",
+        "CO",
+        "EC",
+        "GY",
+        "PY",
+        "PE",
+        "SR",
+        "UY",
+        "VE"
+      ]
+    },
+    {
+      "id": "oseania",
+      "name": {
+        "nb": "Oseania",
+        "en": "Oceania"
+      },
+      "level": 0,
+      "map": "oseania",
+      "codes": [
+        "AU",
+        "NZ",
+        "PG",
+        "FJ",
+        "SB",
+        "VU",
+        "WS",
+        "TO",
+        "KI",
+        "TV",
+        "NR",
+        "PW",
+        "FM",
+        "MH"
+      ]
+    }
+  ]
+}

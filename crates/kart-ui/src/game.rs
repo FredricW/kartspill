@@ -56,6 +56,8 @@ pub struct Game {
     uploaded_with: Option<&'static Palette>,
     in_board: Vec<bool>,
     feature_bounds: Vec<[f32; 4]>,
+    /// Hvor stor hver forekomst er på kartet, i kartenheter.
+    feature_size: Vec<f32>,
     board_bounds: [f32; 4],
     session: Session,
     states: Vec<FeatureState>,
@@ -100,6 +102,30 @@ impl Game {
                 ];
             }
         }
+        // En øygruppe kan strekke seg langt og likevel være prikker på
+        // kartet. Størrelsen er derfor det minste av utstrekningen og siden i
+        // et kvadrat med dobbelt så stort areal som flaten.
+        let mut areas = vec![0.0f32; feature_count];
+        for triangle in map.indices.as_chunks::<3>().0 {
+            let [a, b, c] = triangle.map(|index| map.positions[index as usize]);
+            let unit = map.vertex_units[triangle[0] as usize] as usize;
+            if let Some(area) = group_of_unit
+                .get(unit)
+                .and_then(|&feature| areas.get_mut(feature as usize))
+            {
+                *area +=
+                    ((b[0] - a[0]) * (c[1] - a[1]) - (c[0] - a[0]) * (b[1] - a[1])).abs() / 2.0;
+            }
+        }
+        let feature_size = feature_bounds
+            .iter()
+            .zip(&areas)
+            .map(|(bounds, area)| {
+                let extent = (bounds[2] - bounds[0]).max(bounds[3] - bounds[1]);
+                extent.min(2.0 * area.sqrt())
+            })
+            .collect();
+
         let mut in_board = vec![false; feature_count];
         let mut board_bounds = [f32::MAX, f32::MAX, f32::MIN, f32::MIN];
         for &feature in &board.features {
@@ -135,6 +161,7 @@ impl Game {
             uploaded_with: None,
             in_board,
             feature_bounds,
+            feature_size,
             board_bounds,
             states: vec![FeatureState::Open; feature_count],
             session,
@@ -178,8 +205,7 @@ impl Game {
     }
 
     fn feature_px(&self, camera: &Camera, feature: u32) -> f32 {
-        let bounds = self.feature_bounds[feature as usize];
-        (bounds[2] - bounds[0]).max(bounds[3] - bounds[1]) * camera.scale
+        self.feature_size[feature as usize] * camera.scale
     }
 
     /// Forekomsten et trykk treffer: først en ring, så flaten under fingeren.
