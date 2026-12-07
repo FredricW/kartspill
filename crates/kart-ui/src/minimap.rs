@@ -29,6 +29,9 @@ const GAP: f32 = 8.0;
 const INSET: f32 = 3.0;
 /// Mindre enn dette er minikartet ikke til hjelp, og da vises det ikke.
 const MIN_SIDE: f32 = 44.0;
+/// Brettet fyller så mye av minikartet langs den lengste siden. Resten er
+/// luft, så landet ikke ligger helt ute i rammen og naboene synes.
+const BOARD_SHARE: f32 = 0.8;
 /// Utsnittet tegnes aldri mindre enn dette, så det synes ved kraftig zoom.
 const MIN_VIEW: f32 = 7.0;
 
@@ -196,13 +199,13 @@ fn visible(shown: bool, zoom: f32) -> bool {
     }
 }
 
-/// Kartområdet minikartet viser: brettet med litt luft, utvidet til det ikke
+/// Kartområdet minikartet viser: brettet med luft rundt, utvidet til det ikke
 /// er smalere enn 1:2 i noen retning.
 fn region(board_bounds: [f32; 4]) -> [f32; 4] {
     let [min_x, min_y, max_x, max_y] = board_bounds;
     let center = [(min_x + max_x) / 2.0, (min_y + max_y) / 2.0];
-    let width = (max_x - min_x).max(f32::EPSILON) * 1.06;
-    let height = (max_y - min_y).max(f32::EPSILON) * 1.06;
+    let width = (max_x - min_x).max(f32::EPSILON) / BOARD_SHARE;
+    let height = (max_y - min_y).max(f32::EPSILON) / BOARD_SHARE;
     let (width, height) = (width.max(height / 2.0), height.max(width / 2.0));
     [
         center[0] - width / 2.0,
