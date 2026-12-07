@@ -79,7 +79,7 @@ pub struct Game {
     /// Om brettet spør om steder og ikke flater.
     points: bool,
     /// Flatene som hører til brettet og derfor får farge.
-    area_in_board: Vec<bool>,
+    area_in_board: Arc<Vec<bool>>,
     /// Hvor sterkt kartet tegnes rundt brettet.
     fade: Arc<Fade>,
     /// Paletten kartet sist ble lastet opp med.
@@ -261,7 +261,7 @@ impl Game {
             tints,
             route: None,
             points,
-            area_in_board,
+            area_in_board: Arc::new(area_in_board),
             fade: Arc::new(fade),
             uploaded_with: None,
             in_board,
@@ -748,6 +748,7 @@ impl Game {
                 terrain: self.terrain.clone(),
                 fade: self.fade.clone(),
                 group_of_unit: self.group_of_unit.clone(),
+                area_in_board: self.area_in_board.clone(),
                 palette,
                 shore: self.pack.boards[self.session.config.board].section == Section::Nature,
                 map_upload: self.map_upload,
@@ -1166,6 +1167,8 @@ struct MapCallback {
     fade: Arc<Fade>,
     /// Flaten hver enhet hører til. Grenser tegnes bare mellom ulike flater.
     group_of_unit: Arc<Vec<u32>>,
+    /// Flatene som hører til brettet. Grenser utenfor dem tones ned.
+    area_in_board: Arc<Vec<bool>>,
     /// Strekfargene ligger i geometrien, så paletten følger kartet.
     palette: &'static Palette,
     /// Enhetene er naturflater og får strandlinje mot landet rundt.
@@ -1198,8 +1201,13 @@ impl egui_wgpu::CallbackTrait for MapCallback {
         let new_map = uploaded.map != self.map_upload;
         if new_map {
             let group = |unit: u32| self.group_of_unit.get(unit as usize).copied();
+            let in_board = |unit| {
+                group(unit)
+                    .and_then(|area| self.area_in_board.get(area as usize))
+                    .is_some_and(|&in_board| in_board)
+            };
             renderer.set_map(device, &self.map, |sides| {
-                theme::line_style(self.palette, sides, group, self.shore)
+                theme::line_style(self.palette, sides, group, in_board, self.shore)
             });
             // Rendereren deles av rundene, så et kart uten terrenglag må
             // fjerne dem forrige kart hadde.

@@ -62,6 +62,9 @@ pub struct Palette {
     pub wrong_flash: [u8; 4],
     pub highlight: [u8; 4],
     pub border: [u8; 4],
+    /// Grenser der ingen av sidene hører til brettet. De er grå, så de ikke
+    /// konkurrerer med grensene på brettet.
+    pub border_outside: [u8; 4],
     /// Kystlinjen er tett, så den er svakere enn grensene.
     pub coast: [u8; 4],
     pub faint: [u8; 4],
@@ -109,6 +112,7 @@ pub static DARK: Palette = Palette {
     wrong_flash: map(0xff4d6a),
     highlight: map(0x7dcfff),
     border: map(0x8fb0f9),
+    border_outside: map(0x555a66),
     coast: map(0x5873b8),
     faint: map(0x2f354d),
     relief: veil(0xc8d3f5, 20),
@@ -138,6 +142,7 @@ pub static LIGHT: Palette = Palette {
     wrong_flash: map(0xd0283f),
     highlight: map(0x1f4fbf),
     border: map(0x1f4fbf),
+    border_outside: map(0xa9a8a2),
     coast: map(0x5f7fcf),
     faint: map(0xa9b0c2),
     relief: veil(0x1f2a44, 26),
@@ -229,18 +234,28 @@ pub fn fade(map: &LoadedMap, nature: bool, in_board: impl Fn(u32) -> bool) -> Fa
 }
 
 /// Hvordan en grense tegnes. `group` gir flaten en enhet hører til, og
-/// grenser tegnes bare mellom ulike flater. `shore` gjelder kart der
-/// enhetene er naturflater.
+/// grenser tegnes bare mellom ulike flater. `in_board` sier om en enhet
+/// hører til brettet, og grenser som ikke berører brettet tones ned.
+/// `shore` gjelder kart der enhetene er naturflater.
 pub fn line_style(
     palette: &Palette,
     sides: [Side; 2],
     group: impl Fn(u32) -> Option<u32>,
+    in_board: impl Fn(u32) -> bool,
     shore: bool,
 ) -> Option<LineStyle> {
+    let touches_board = sides
+        .iter()
+        .any(|side| matches!(side, Side::Unit(unit) if in_board(*unit)));
+    let border = if touches_board {
+        palette.border
+    } else {
+        palette.border_outside
+    };
     match sides {
         [Side::Unit(a), Side::Unit(b)] => (group(a) != group(b)).then_some(LineStyle {
             width: 1.0,
-            color: palette.border,
+            color: border,
         }),
         [Side::Unit(_), Side::Sea] | [Side::Sea, Side::Unit(_)] => Some(LineStyle {
             width: 0.8,
@@ -256,7 +271,7 @@ pub fn line_style(
         }
         [Side::Unit(_), Side::Context] | [Side::Context, Side::Unit(_)] => Some(LineStyle {
             width: 1.3,
-            color: palette.border,
+            color: border,
         }),
         _ => Some(LineStyle {
             width: 0.7,
