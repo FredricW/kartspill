@@ -1,0 +1,317 @@
+//! Terrenglag: høydelag, skog og tettbebyggelse som tegnes oppå flatene, så
+//! det går an å kjenne igjen fjell og daler.
+//!
+//! Lagene ligger i egne filer og ikke i kartpakkene. Fjellene flytter seg
+//! ikke når en kommunegrense gjør det, så alle utgaver av et kart deler dem,
+//! og de tre kartene over Norge har ett sett. Filen er et hode fulgt av en
+//! [`Terrain`] serialisert med postcard, som en kartpakke.
+
+use core::ops::Range;
+
+use serde::{Deserialize, Serialize};
+
+use crate::pack::{Names, Source, decode_points};
+
+pub const MAGIC: &[u8; 8] = b"KARTTERR";
+pub const FORMAT_VERSION: u16 = 1;
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Terrain {
+    /// Hva lagene dekker, som «Norge». Brukes der lagene forklares.
+    pub name: Names,
+    pub sources: Vec<Source>,
+    pub regions: Vec<Region>,
+}
+
+/// Lagene for ett utsnitt i én projeksjon.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Region {
+    /// Kartene lagene passer til, som `datasett/kart`. De har samme
+    /// projeksjon, og lagene er klippet mot landet i alle sammen.
+    pub maps: Vec<String>,
+    /// Kartenheter per heltallssteg i koordinatene.
+    pub unit: f32,
+    /// I den rekkefølgen de tegnes.
+    pub layers: Vec<Layer>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Layer {
+    pub kind: LayerKind,
+    /// x og y for alle punktene, delta-kodet.
+    pub vertices: Vec<i32>,
+    /// Trekanter som indekser inn i punktene, lagret som forskjellen fra
+    /// forrige indeks. Nabohjørner ligger nær hverandre, så tallene er små.
+    pub triangles: Vec<i32>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum LayerKind {
+    /// Alt land som ligger minst så mange meter over havet. Høydelagene
+    /// ligger oppå hverandre, så høyere land dekkes av flere.
+    Elevation(u16),
+    Forest,
+    Urban,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum TerrainError {
+    NotTerrain,
+    UnsupportedFormat(u16),
+    Corrupt,
+}
+
+impl core::fmt::Display for TerrainError {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        match self {
+            Self::NotTerrain => write!(f, "filen er ikke terrenglag"),
+            Self::UnsupportedFormat(version) => {
+                write!(
+                    f,
+                    "terrenglagene har formatversjon {version}, appen leser {FORMAT_VERSION}"
+                )
+            }
+            Self::Corrupt => write!(f, "terrenglagene er skadet"),
+        }
+    }
+}
+
+impl Terrain {
+    pub fn encode(&self) -> Vec<u8> {
+        let mut bytes = MAGIC.to_vec();
+        bytes.extend_from_slice(&FORMAT_VERSION.to_le_bytes());
+        bytes.extend(postcard::to_allocvec(self).expect("et Terrain kan alltid serialiseres"));
+        bytes
+    }
+
+    pub fn decode(bytes: &[u8]) -> Result<Self, TerrainError> {
+        let (magic, rest) = bytes
+            .split_at_checked(MAGIC.len())
+            .ok_or(TerrainError::NotTerrain)?;
+        if magic != MAGIC {
+            return Err(TerrainError::NotTerrain);
+        }
+        let (version, payload) = rest.split_at_checked(2).ok_or(TerrainError::Corrupt)?;
+        let version = u16::from_le_bytes([version[0], version[1]]);
+        if version != FORMAT_VERSION {
+            return Err(TerrainError::UnsupportedFormat(version));
+        }
+        postcard::from_bytes(payload).map_err(|_| TerrainError::Corrupt)
+    }
+
+    /// Høydene lagene deler landet ved, i meter over havet og i stigende
+    /// rekkefølge.
+    pub fn elevation_steps(&self) -> Vec<u16> {
+        let mut steps: Vec<u16> = self
+            .regions
+            .iter()
+            .flat_map(|region| &region.layers)
+            .filter_map(|layer| match layer.kind {
+                LayerKind::Elevation(min) => Some(min),
+                _ => None,
+            })
+            .collect();
+        steps.sort_unstable();
+        steps.dedup();
+        steps
+    }
+
+    /// Om minst ett utsnitt har et lag av dette slaget. Høydelag regnes som
+    /// ett slag, uansett høyde.
+    pub fn has(&self, kind: LayerKind) -> bool {
+        self.regions
+            .iter()
+            .flat_map(|region| &region.layers)
+            .any(|layer| core::mem::discriminant(&layer.kind) == core::mem::discriminant(&kind))
+    }
+
+    /// Lagene som passer til kartet `map` i datasettet `dataset`.
+    pub fn region_for(&self, dataset: &str, map: &str) -> Option<&Region> {
+        self.regions.iter().find(|region| {
+            region.maps.iter().any(|name| {
+                name.split_once('/')
+                    .is_some_and(|(dataset_name, map_name)| {
+                        dataset_name == dataset && map_name == map
+                    })
+            })
+        })
+    }
+}
+
+/// Gjør trekantindekser om til forskjellen fra forrige indeks.
+pub fn encode_triangles(indices: &[u32]) -> Vec<i32> {
+    let mut previous = 0i64;
+    indices
+        .iter()
+        .map(|&index| {
+            let delta = index as i64 - previous;
+            previous = index as i64;
+            delta as i32
+        })
+        .collect()
+}
+
+/// Lagene i et utsnitt, pakket ut til det rendereren trenger.
+pub struct LoadedTerrain {
+    pub positions: Vec<[f32; 2]>,
+    /// Laget hvert punkt hører til, som indeks i [`LoadedTerrain::layers`].
+    pub vertex_layers: Vec<u32>,
+    pub indices: Vec<u32>,
+    /// Hva hvert lag er, og hvilke indekser som tegner det.
+    pub layers: Vec<(LayerKind, Range<u32>)>,
+}
+
+impl LoadedTerrain {
+    /// Gir `None` hvis en trekant peker utenfor punktene i laget sitt.
+    pub fn from_region(region: &Region) -> Option<Self> {
+        let mut positions = Vec::new();
+        let mut vertex_layers = Vec::new();
+        let mut indices = Vec::new();
+        let mut layers = Vec::with_capacity(region.layers.len());
+        for (number, layer) in region.layers.iter().enumerate() {
+            let start = positions.len() as i64;
+            positions.extend(decode_points(&layer.vertices, region.unit));
+            let count = positions.len() as i64 - start;
+            vertex_layers.resize(positions.len(), number as u32);
+            if layer.triangles.len() % 3 != 0 {
+                return None;
+            }
+            let first = indices.len() as u32;
+            let mut index = 0i64;
+            for &delta in &layer.triangles {
+                index += delta as i64;
+                if index < 0 || index >= count {
+                    return None;
+                }
+                indices.push((start + index) as u32);
+            }
+            layers.push((layer.kind, first..indices.len() as u32));
+        }
+        Some(Self {
+            positions,
+            vertex_layers,
+            indices,
+            layers,
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::pack::encode_points;
+
+    fn tiny_terrain() -> Terrain {
+        let square =
+            |x: f32, side: f32| vec![[x, 0.0], [x + side, 0.0], [x + side, side], [x, side]];
+        let layer = |kind, points: Vec<[f32; 2]>| Layer {
+            kind,
+            vertices: encode_points(&points, 0.5),
+            triangles: encode_triangles(&[0, 1, 2, 0, 2, 3]),
+        };
+        Terrain {
+            name: Names {
+                nb: "Prøve".into(),
+                en: "Test".into(),
+                alt: vec![],
+            },
+            sources: vec![],
+            regions: vec![Region {
+                maps: vec!["test/test".into(), "annet/kart".into()],
+                unit: 0.5,
+                layers: vec![
+                    layer(LayerKind::Elevation(600), square(0.0, 10.0)),
+                    layer(LayerKind::Elevation(1200), square(2.0, 4.0)),
+                    layer(LayerKind::Forest, square(10.0, 6.0)),
+                ],
+            }],
+        }
+    }
+
+    #[test]
+    fn terrain_survives_a_round_trip() {
+        let terrain = tiny_terrain();
+        assert_eq!(Terrain::decode(&terrain.encode()), Ok(terrain));
+    }
+
+    #[test]
+    fn foreign_and_newer_files_are_rejected() {
+        assert_eq!(
+            Terrain::decode(b"ikke terreng"),
+            Err(TerrainError::NotTerrain)
+        );
+        // En kartpakke er heller ikke terrenglag.
+        let pack = crate::pack::tests::tiny_pack().encode();
+        assert_eq!(Terrain::decode(&pack), Err(TerrainError::NotTerrain));
+        let mut bytes = tiny_terrain().encode();
+        bytes[8] = 99;
+        assert_eq!(
+            Terrain::decode(&bytes),
+            Err(TerrainError::UnsupportedFormat(99))
+        );
+    }
+
+    #[test]
+    fn regions_are_found_by_dataset_and_map() {
+        let terrain = tiny_terrain();
+        assert!(terrain.region_for("test", "test").is_some());
+        assert!(terrain.region_for("annet", "kart").is_some());
+        assert!(terrain.region_for("test", "kart").is_none());
+        assert!(terrain.region_for("test/test", "").is_none());
+    }
+
+    #[test]
+    fn steps_and_kinds_are_read_from_the_layers() {
+        let mut terrain = tiny_terrain();
+        assert_eq!(terrain.elevation_steps(), [600, 1200]);
+        assert!(terrain.has(LayerKind::Elevation(0)));
+        assert!(terrain.has(LayerKind::Forest));
+        assert!(!terrain.has(LayerKind::Urban));
+        // Et utsnitt kan mangle et trinn et annet har.
+        let mut other = terrain.regions[0].clone();
+        other.layers.remove(0);
+        other.layers[0].kind = LayerKind::Elevation(300);
+        terrain.regions.push(other);
+        assert_eq!(terrain.elevation_steps(), [300, 600, 1200]);
+    }
+
+    #[test]
+    fn layers_unpack_to_one_set_of_buffers() {
+        let terrain = tiny_terrain();
+        let loaded = LoadedTerrain::from_region(&terrain.regions[0]).unwrap();
+        assert_eq!(loaded.positions.len(), 12);
+        assert_eq!(loaded.vertex_layers[..4], [0; 4]);
+        assert_eq!(loaded.vertex_layers[8..], [2; 4]);
+        // Indeksene til hvert lag peker inn i lagets egne punkter.
+        assert_eq!(loaded.indices[6..12], [4, 5, 6, 4, 6, 7]);
+        assert_eq!(loaded.layers[1], (LayerKind::Elevation(1200), 6..12));
+        assert_eq!(loaded.layers[2], (LayerKind::Forest, 12..18));
+        assert_eq!(loaded.positions[10], [16.0, 6.0]);
+    }
+
+    #[test]
+    fn triangles_outside_the_layer_are_rejected() {
+        let mut terrain = tiny_terrain();
+        // Det andre laget har fire punkter. Indeks 4 er det første i neste lag.
+        terrain.regions[0].layers[1].triangles = encode_triangles(&[0, 1, 4]);
+        assert!(LoadedTerrain::from_region(&terrain.regions[0]).is_none());
+        terrain.regions[0].layers[1].triangles = encode_triangles(&[0, 1]);
+        assert!(LoadedTerrain::from_region(&terrain.regions[0]).is_none());
+    }
+
+    #[test]
+    fn triangle_indices_survive_delta_coding() {
+        let indices = [0, 1, 2, 0, 2, 3, 70_000, 5, 69_999];
+        let region = Region {
+            maps: vec![],
+            unit: 1.0,
+            layers: vec![Layer {
+                kind: LayerKind::Urban,
+                vertices: encode_points(&vec![[0.0, 0.0]; 70_001], 1.0),
+                triangles: encode_triangles(&indices),
+            }],
+        };
+        let loaded = LoadedTerrain::from_region(&region).unwrap();
+        assert_eq!(loaded.indices, indices);
+    }
+}

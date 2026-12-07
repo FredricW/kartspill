@@ -1,0 +1,27 @@
+{
+  "name": {
+    "nb": "Norge",
+    "en": "Norway"
+  },
+  "sources": [
+    {
+      "name": "ETOPO 2022 (høyde)",
+      "license": "Fritt",
+      "attribution": "NOAA National Centers for Environmental Information",
+      "url": "https://doi.org/10.25921/fd45-gt74"
+    },
+    {
+      "name": "N1000 Kartdata (skog og tettbebyggelse)",
+      "license": "CC BY 4.0",
+      "attribution": "© Kartverket",
+      "url": "https://kartkatalog.geonorge.no/metadata/n1000-kartdata/aee42bb6-d0e9-4d70-86fe-6ea76c381055"
+    }
+  ],
+  "regions": [
+    {
+      "maps": ["norge/norge", "norge-natur/land", "norge-natur/fjord"],
+      "unit": 20.0,
+      "layers": ".cache/work/terreng-norge.geojson"
+    }
+  ]
+}

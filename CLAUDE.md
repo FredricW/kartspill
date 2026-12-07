@@ -8,12 +8,14 @@ Offline kartspill i Rust for iOS, macOS, Linux og web. Planen står i `docs/PLAN
 - `just check` kjører det samme som CI, pluss byggene for web og iOS.
 - Vercel bygger web-versjonen med `platforms/web/vercel-build.sh` ved hver push: `main` går til <https://kartspill.vercel.app>, andre grener får en forhåndsvisning. Tjenestearbeideren (`platforms/web/sw.js`) er slått av på localhost.
 - `just preview norge-2026 fylker` tegner et brett uten skjerm til `target/preview.png` og måler GPU-tid. Bruk denne til å se kartet, for en agentøkt har ingen skjerm og vindusmålinger blir ugyldige. Web-versjonen kan prøvespilles i en nettleser.
-- `just data-fetch` og `just data` henter kildene og bygger kartpakkene i `assets/packs` på nytt. Det krever GDAL og mapshaper og trengs bare når kartdata endres. Pakkene er sjekket inn.
+- `just preview norge-2026 fylker target/preview.png --theme dark --layers elevation,forest` tegner brettet med spillets farger og terrenglag. `--zoom 4 --at 0.2,0.8` går nærmere et sted på brettet.
+- `just data-fetch` og `just data` henter kildene og bygger kartpakkene i `assets/packs` og terrenglagene i `assets/terrain` på nytt. Det krever GDAL og mapshaper og trengs bare når kartdata endres. Pakkene og terrenglagene er sjekket inn.
 
 ## Slik henger det sammen
 
 - `tools/pipeline/build.sh` gjør kildene om til TopoJSON med mapshaper. `kart-tools pack` leser den og en definisjon i `data/datasets`, triangulerer, validerer og skriver kartpakken.
-- `kart-core` har formatet (`pack`), kartet i minnet (`map`), spillmotoren (`game`), navnesammenligning (`names`) og kameraet.
+- Terrenglagene (høyde, skog og tettbebyggelse) ligger i egne filer, så alle kart over samme område deler dem. `build.sh terreng` lager flatene, og `kart-tools terrain` leser dem og en definisjon i `data/terrain`. Et kart finner lagene sine på navnet `datasett/kart`. Valgene står i `data/terrain/POLICY-terreng.md`.
+- `kart-core` har formatene (`pack` og `terrain`), kartet i minnet (`map`), spillmotoren (`game`), navnesammenligning (`names`) og kameraet.
 - `kart-render` tegner et `LoadedMap`. `kart-ui` har skjermene, og `kart-app` er eframe-skallet.
 
 ## Regler

@@ -2,8 +2,12 @@
 
 mod offscreen;
 mod pack;
+mod terrain;
 
-use anyhow::{Context, Result, bail};
+use anyhow::{Context, Result, bail, ensure};
+
+/// Der terrengfilene ligger, sett fra roten av repoet.
+const TERRAIN_DIR: &str = "assets/terrain";
 
 fn main() -> Result<()> {
     let args: Vec<String> = std::env::args().collect();
@@ -13,17 +17,111 @@ fn main() -> Result<()> {
             let output = args.get(3).context("mangler sti til kartpakke")?;
             pack::build(definition, output)
         }
+        Some("terrain") => {
+            let definition = args.get(2).context("mangler sti til terrengdefinisjon")?;
+            let output = args.get(3).context("mangler sti til terrengfil")?;
+            terrain::build(definition, output)
+        }
         Some("preview") => {
-            let pack = args.get(2).context("mangler sti til kartpakke")?;
-            let board = args.get(3).context("mangler brett")?;
-            let output = args.get(4).context("mangler sti til png")?;
+            // Valgene står etter de faste argumentene, som `--navn verdi`.
+            let Arguments { fixed, flags } = split_flags(&args[2..])?;
+            let pack = fixed.first().context("mangler sti til kartpakke")?;
+            let board = fixed.get(1).context("mangler brett")?;
+            let output = fixed.get(2).context("mangler sti til png")?;
             let size = |i: usize, default: u32| {
-                args.get(i).and_then(|s| s.parse().ok()).unwrap_or(default)
+                fixed.get(i).and_then(|s| s.parse().ok()).unwrap_or(default)
             };
-            offscreen::preview(pack, board, output, size(5, 1400), size(6, 1400))
+            let mut options = offscreen::Options {
+                width: size(3, 1400),
+                height: size(4, 1400),
+                palette: None,
+                terrain: Vec::new(),
+                layers: kart_ui::Layers {
+                    elevation: true,
+                    forest: true,
+                    urban: true,
+                },
+                zoom: 1.0,
+                at: [0.5, 0.5],
+            };
+            let mut picked_layers = false;
+            for (name, value) in flags {
+                match name {
+                    "theme" => {
+                        options.palette = Some(match value {
+                            "light" => &kart_ui::theme::LIGHT,
+                            "dark" => &kart_ui::theme::DARK,
+                            other => bail!("ukjent utseende {other}, bruk light eller dark"),
+                        })
+                    }
+                    "terrain" => options.terrain.push(value.to_string()),
+                    "layers" => {
+                        for layer in value.split(',') {
+                            ensure!(
+                                ["elevation", "forest", "urban"].contains(&layer),
+                                "ukjent lag {layer}, bruk elevation, forest eller urban"
+                            );
+                        }
+                        let has = |layer: &str| value.split(',').any(|part| part == layer);
+                        options.layers = kart_ui::Layers {
+                            elevation: has("elevation"),
+                            forest: has("forest"),
+                            urban: has("urban"),
+                        };
+                        picked_layers = true;
+                    }
+                    "zoom" => options.zoom = value.parse().context("zoom skal være et tall")?,
+                    "at" => {
+                        let (x, y) = value.split_once(',').context("at skrives som x,y")?;
+                        options.at = [x.parse()?, y.parse()?];
+                    }
+                    other => bail!("ukjent valg --{other}"),
+                }
+            }
+            // Den som ber om lag uten å si hvor de ligger, får dem som er
+            // sjekket inn.
+            if picked_layers && options.terrain.is_empty() {
+                for entry in std::fs::read_dir(TERRAIN_DIR).context(TERRAIN_DIR)? {
+                    let path = entry?.path();
+                    if path.extension().is_some_and(|kind| kind == "kartterreng") {
+                        options.terrain.push(path.to_string_lossy().into_owned());
+                    }
+                }
+                options.terrain.sort();
+            }
+            offscreen::preview(pack, board, output, &options)
         }
         _ => bail!(
-            "bruk: kart-tools pack <data/datasets/x.json> <ut.kartpack>\n      kart-tools preview <kartpakke> <brett> <ut.png> [bredde høyde]"
+            "bruk: kart-tools pack <data/datasets/x.json> <ut.kartpack>\n      \
+             kart-tools terrain <data/terrain/x.json> <ut.kartterreng>\n      \
+             kart-tools preview <kartpakke> <brett> <ut.png> [bredde høyde]\n          \
+             [--theme light|dark] [--layers elevation,forest,urban] [--terrain <terrengfil>]\n          \
+             [--zoom <tall>] [--at <x,y>]"
         ),
     }
+}
+
+struct Arguments<'a> {
+    fixed: Vec<&'a str>,
+    /// Navn og verdi for hvert valg.
+    flags: Vec<(&'a str, &'a str)>,
+}
+
+/// Deler argumentene i de faste og valgene, der et valg er `--navn verdi`.
+fn split_flags(args: &[String]) -> Result<Arguments<'_>> {
+    let mut fixed = Vec::new();
+    let mut flags = Vec::new();
+    let mut rest = args.iter().map(String::as_str);
+    while let Some(arg) = rest.next() {
+        match arg.strip_prefix("--") {
+            Some(name) => {
+                let value = rest
+                    .next()
+                    .with_context(|| format!("--{name} mangler verdi"))?;
+                flags.push((name, value));
+            }
+            None => fixed.push(arg),
+        }
+    }
+    Ok(Arguments { fixed, flags })
 }

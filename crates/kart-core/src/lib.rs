@@ -8,4 +8,5 @@ pub mod map;
 pub mod names;
 pub mod pack;
 pub mod route;
+pub mod terrain;
 pub mod tint;

@@ -4,7 +4,12 @@
 //! rutenett bak kartet og fire dempede toner som skiller naboflater.
 
 use egui::{Color32, Stroke};
+use kart_core::pack::Side;
+use kart_core::terrain::{LayerKind, LoadedTerrain};
+use kart_render::LineStyle;
 use serde::{Deserialize, Serialize};
+
+use crate::Layers;
 
 /// Minste trykkfelt, i skjermpunkter.
 pub const TOUCH: f32 = 44.0;
@@ -52,6 +57,13 @@ pub struct Palette {
     /// Kystlinjen er tett, så den er svakere enn grensene.
     pub coast: [u8; 4],
     pub faint: [u8; 4],
+
+    /// Ett trinn i høydelagene. Lagene ligger oppå hverandre, så fargen
+    /// legges på én gang per trinn landet ligger over. Alfa styrer hvor mye
+    /// hvert trinn gjør.
+    pub relief: [u8; 4],
+    pub forest: [u8; 4],
+    pub urban: [u8; 4],
 }
 
 const fn rgb(hex: u32) -> Color32 {
@@ -60,6 +72,11 @@ const fn rgb(hex: u32) -> Color32 {
 
 const fn map(hex: u32) -> [u8; 4] {
     [(hex >> 16) as u8, (hex >> 8) as u8, hex as u8, 255]
+}
+
+/// En farge som legges oppå kartet. `alpha` er hvor mye den dekker, av 255.
+const fn veil(hex: u32, alpha: u8) -> [u8; 4] {
+    [(hex >> 16) as u8, (hex >> 8) as u8, hex as u8, alpha]
 }
 
 pub static DARK: Palette = Palette {
@@ -86,6 +103,9 @@ pub static DARK: Palette = Palette {
     border: map(0x8fb0f9),
     coast: map(0x5873b8),
     faint: map(0x2f354d),
+    relief: veil(0xc8d3f5, 20),
+    forest: veil(0x9ece6a, 36),
+    urban: veil(0xe0af68, 150),
 };
 
 pub static LIGHT: Palette = Palette {
@@ -112,6 +132,9 @@ pub static LIGHT: Palette = Palette {
     border: map(0x1f4fbf),
     coast: map(0x5f7fcf),
     faint: map(0xa9b0c2),
+    relief: veil(0x1f2a44, 26),
+    forest: veil(0x2f7d3a, 50),
+    urban: veil(0x8a4b2a, 140),
 };
 
 /// Paletten som gjelder nå.
@@ -186,6 +209,65 @@ pub fn set_appearance(ctx: &egui::Context, appearance: Appearance) {
     });
 }
 
+/// Hvordan en grense tegnes. `group` gir flaten en enhet hører til, og
+/// grenser tegnes bare mellom ulike flater. `shore` gjelder kart der
+/// enhetene er naturflater.
+pub fn line_style(
+    palette: &Palette,
+    sides: [Side; 2],
+    group: impl Fn(u32) -> Option<u32>,
+    shore: bool,
+) -> Option<LineStyle> {
+    match sides {
+        [Side::Unit(a), Side::Unit(b)] => (group(a) != group(b)).then_some(LineStyle {
+            width: 1.0,
+            color: palette.border,
+        }),
+        [Side::Unit(_), Side::Sea] | [Side::Sea, Side::Unit(_)] => Some(LineStyle {
+            width: 0.8,
+            color: palette.coast,
+        }),
+        // Naturflater ligger i landet som innsjøer i terrenget, og får en
+        // strandlinje i stedet for en grense.
+        [Side::Unit(_), Side::Context] | [Side::Context, Side::Unit(_)] if shore => {
+            Some(LineStyle {
+                width: 0.8,
+                color: palette.coast,
+            })
+        }
+        [Side::Unit(_), Side::Context] | [Side::Context, Side::Unit(_)] => Some(LineStyle {
+            width: 1.3,
+            color: palette.border,
+        }),
+        _ => Some(LineStyle {
+            width: 0.7,
+            color: palette.faint,
+        }),
+    }
+}
+
+/// Fargen til hvert terrenglag slik rendereren vil ha den, med alfa ganget
+/// inn. Lag som er slått av blir gjennomsiktige og tegnes ikke.
+pub fn terrain_colors(palette: &Palette, shown: Layers, terrain: &LoadedTerrain) -> Vec<[u8; 4]> {
+    terrain
+        .layers
+        .iter()
+        .map(|(kind, _)| {
+            let (color, shown) = match kind {
+                LayerKind::Elevation(_) => (palette.relief, shown.elevation),
+                LayerKind::Forest => (palette.forest, shown.forest),
+                LayerKind::Urban => (palette.urban, shown.urban),
+            };
+            if !shown {
+                return [0; 4];
+            }
+            let [r, g, b, a] = color.map(u16::from);
+            let scaled = |part: u16| ((part * a + 127) / 255) as u8;
+            [scaled(r), scaled(g), scaled(b), a as u8]
+        })
+        .collect()
+}
+
 /// Et kort: flate med tynn ramme og avrundede hjørner.
 pub fn card(palette: &Palette) -> egui::Frame {
     egui::Frame::NONE
@@ -200,4 +282,57 @@ pub fn label(text: &str, color: Color32) -> egui::RichText {
     egui::RichText::new(text.to_uppercase())
         .small()
         .color(color)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn terrain() -> LoadedTerrain {
+        LoadedTerrain {
+            positions: vec![],
+            vertex_layers: vec![],
+            indices: vec![],
+            layers: vec![
+                (LayerKind::Elevation(600), 0..0),
+                (LayerKind::Elevation(1200), 0..0),
+                (LayerKind::Forest, 0..0),
+                (LayerKind::Urban, 0..0),
+            ],
+        }
+    }
+
+    #[test]
+    fn layers_that_are_off_are_transparent() {
+        let shown = Layers {
+            elevation: true,
+            forest: false,
+            urban: true,
+        };
+        let colors = terrain_colors(&LIGHT, shown, &terrain());
+        assert_eq!(colors[2], [0; 4]);
+        // Hvert høydetrinn får samme farge. De ligger oppå hverandre.
+        assert_eq!(colors[0], colors[1]);
+        assert_eq!(colors[0][3], LIGHT.relief[3]);
+        assert_eq!(colors[3][3], LIGHT.urban[3]);
+    }
+
+    #[test]
+    fn alpha_is_multiplied_into_the_color() {
+        let all = Layers {
+            elevation: true,
+            forest: true,
+            urban: true,
+        };
+        for palette in [&LIGHT, &DARK] {
+            for color in terrain_colors(palette, all, &terrain()) {
+                // Ingen fargekanal kan være sterkere enn dekningen.
+                assert!(color[..3].iter().all(|&part| part <= color[3]));
+                assert!(color[3] > 0);
+            }
+        }
+        let [r, _, _, a] = DARK.urban;
+        let urban = terrain_colors(&DARK, all, &terrain())[3];
+        assert_eq!(urban[0] as u16, (r as u16 * a as u16 + 127) / 255);
+    }
 }

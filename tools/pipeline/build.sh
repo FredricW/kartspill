@@ -299,6 +299,158 @@ veier() {
   (cd "$root" && tools/pipeline/punkter.py steder)
 }
 
+# Terrenglag: høyde, skog og tettbebyggelse som tegnes oppå kartene. De
+# kjøres etter kartene, fordi lagene klippes mot landet i dem.
+
+# Høydebånd fra en høydemodell, som flater med feltene `lo` og `hi`.
+#   $1 utsnitt, $2 høydemodell, $3 projeksjon, $4 utsnittet som
+#   xmin,ymin,xmax,ymax, $5 rutestørrelse i meter, deretter nivåene
+hoydeband() {
+  local name="$1" dem="$2" proj="$3" bbox="$4" cell="$5"
+  shift 5
+  # Hav og manglende verdier blir null når tallene gjøres om til heltall
+  # uten fortegn. Da trekker ikke havbunnen ned snittet langs kysten.
+  gdal_translate -q -of VRT -ot UInt16 -a_nodata none "$dem" "$work/terreng-$name-kilde.vrt"
+  # Først snittet i grove ruter, så en myk overgang til halvparten så store.
+  # Det gir jevne kurver uten trappetrinn.
+  # shellcheck disable=SC2086
+  gdalwarp -q -overwrite -t_srs "$proj" -te ${bbox//,/ } -tr "$cell" "$cell" \
+    -r average -ot Float32 "$work/terreng-$name-kilde.vrt" "$work/terreng-$name-grov.tif"
+  gdalwarp -q -overwrite -tr "$((cell / 2))" "$((cell / 2))" -r cubicspline \
+    "$work/terreng-$name-grov.tif" "$work/terreng-$name-dem.tif"
+  # Et bånd går mellom to nivåer. Et nivå høyere enn alt land avslutter det
+  # øverste.
+  rm -f "$work/terreng-$name-band.geojson"
+  gdal_contour -q -p -amin lo -amax hi -fl "$@" 9000 \
+    "$work/terreng-$name-dem.tif" "$work/terreng-$name-band.geojson"
+}
+
+# Alt land fra et nivå og oppover, som én flate. Høydelagene ligger oppå
+# hverandre.
+#   $1 utsnitt, $2 nivå
+hoydelag() {
+  rm -f "$work/terreng-$1-$2-full.geojson"
+  "$ms" "$work/terreng-$1-band.geojson" -filter "lo >= $2" remove-empty -dissolve \
+    -o "$work/terreng-$1-$2-full.geojson"
+}
+
+# Gjør `terreng-<utsnitt>-<lag>-full.geojson` om til det ferdige laget. Laget
+# forenkles før det klippes mot landet, så kanten mot sjøen blir stående. Til
+# slutt legges punktene på rutenettet terrengfilen lagrer (`unit` i
+# data/terrain), og flatene ryddes der. Uten det kan en smal tunge krysse seg
+# selv når punktene rundes av.
+#   $1 utsnitt, $2 lag, $3 forenkling i meter, $4 minste flate og hull i
+#   kvadratmeter, $5 rutenett i meter, $6 uttrykk som gir laget egenskapene
+terrenglag() {
+  local base="$work/terreng-$1-$2"
+  rm -f "$base-enkel.geojson" "$base-klippet.geojson" "$base.geojson"
+  # Et lag kan være tomt i et utsnitt, som land over 4000 meter i Europa. Da
+  # skriver mapshaper en fil uten flater, eller ingen fil.
+  [ -s "$base-full.geojson" ] || return 0
+  "$ms" "$base-full.geojson" \
+    -simplify interval="$3" \
+    -clean gap-fill-area="$4" \
+    -filter-islands min-area="$4" remove-empty \
+    -o "$base-enkel.geojson"
+  [ -s "$base-enkel.geojson" ] || return 0
+  "$ms" "$base-enkel.geojson" \
+    -clip "$work/terreng-$1-land.geojson" remove-slivers \
+    -o precision="$5" "$base-klippet.geojson"
+  [ -s "$base-klippet.geojson" ] || return 0
+  "$ms" "$base-klippet.geojson" \
+    -clean \
+    -filter-slivers min-area="$(($5 * $5 * 100))" remove-empty \
+    -each "$6" \
+    -o precision="$5" "$base.geojson"
+}
+
+# Slår de ferdige lagene i et utsnitt sammen til filen `kart-tools terrain`
+# leser.
+#   $1 utsnitt, deretter lagene
+terrengfil() {
+  local name="$1" layer files=()
+  shift
+  for layer in "$@"; do
+    [ -s "$work/terreng-$name-$layer.geojson" ] && files+=("$work/terreng-$name-$layer.geojson")
+  done
+  "$ms" -i "${files[@]}" combine-files \
+    -merge-layers force \
+    -o force "$work/terreng-$name.geojson"
+}
+
+# Norge: høyde fra ETOPO 2022, skog og tettbebyggelse fra N1000.
+terreng_norge() {
+  local gdb level
+  gdb="$(ls -d "$src"/*N1000Kartdata*.gdb)"
+  rm -f "$work"/n1000-{skog,tettsted}.geojson
+  ogr2ogr -f GeoJSON "$work/n1000-skog.geojson" "$gdb" N1000_Arealdekke_omrade \
+    -where "objtype='Skog'" -select objtype 2>/dev/null
+  ogr2ogr -f GeoJSON "$work/n1000-tettsted.geojson" "$gdb" N1000_Arealdekke_omrade \
+    -where "objtype IN ('Tettbebyggelse','Industriområde')" -select objtype 2>/dev/null
+
+  # De tre kartene over Norge deler lagene, men har hver sin kystlinje.
+  # Lagene klippes mot det som er land på alle tre, så de aldri stikker ut i
+  # sjøen. Innsjøene og isbreene med navn er flater på naturkartet og holdes
+  # utenfor, så de står klart fram der og blir lyse felt i fjellet ellers.
+  "$ms" "$work/natur-land.topojson" -filter 'code=="NO" || theme=="oy"' \
+    -dissolve -o force "$work/terreng-land-natur.geojson"
+  "$ms" "$work/natur-fjord.topojson" -filter 'kind=="context" && code=="NO"' \
+    -dissolve -o force "$work/terreng-land-fjord.geojson"
+  "$ms" "$work/norge.topojson" -filter 'kind=="unit"' -dissolve \
+    -clip "$work/terreng-land-natur.geojson" \
+    -clip "$work/terreng-land-fjord.geojson" \
+    -o force "$work/terreng-norge-land.geojson"
+
+  gdalbuildvrt -q -overwrite "$work/etopo-norge.vrt" "$src"/etopo/ETOPO_2022_v1_15s_*.tif
+  hoydeband norge "$work/etopo-norge.vrt" "$utm33" -250000,6350000,1250000,8050000 400 \
+    300 600 1200 1800
+  for level in 300 600 1200 1800; do
+    hoydelag norge "$level"
+    terrenglag norge "$level" 350 1500000 20 "layer=\"elevation\", min=$level"
+  done
+  "$ms" "$work/n1000-skog.geojson" -dissolve -o force "$work/terreng-norge-skog-full.geojson"
+  terrenglag norge skog 600 4000000 20 'layer="forest"'
+  "$ms" "$work/n1000-tettsted.geojson" -dissolve -o force "$work/terreng-norge-tettsted-full.geojson"
+  terrenglag norge tettsted 80 0 20 'layer="urban"'
+  terrengfil norge 300 600 1200 1800 skog tettsted
+}
+
+# Verdensdelene: høyde fra ETOPO 2022 og tettbebyggelse fra Natural Earth.
+terreng_verden() {
+  local name cell grid level
+  for name in europa afrika asia nord-amerika sor-amerika oseania; do
+    # Rutestørrelsen i høydemodellen styrer hvor grovt lagene tegnes.
+    # Europakartet viser minst og er finest, Asiakartet viser mest.
+    case "$name" in
+      europa) cell=3000 grid=200 ;;
+      asia) cell=6000 grid=400 ;;
+      *) cell=5000 grid=400 ;;
+    esac
+    "$ms" "$work/$name.topojson" -filter 'kind=="unit"' -dissolve \
+      -o force "$work/terreng-$name-land.geojson"
+    hoydeband "$name" "$src/etopo/ETOPO_2022_v1_60s_N90W180_surface.tif" \
+      "$(projeksjon "$name")" "$(utsnitt "$name")" "$cell" 500 1000 2000 4000
+    for level in 500 1000 2000 4000; do
+      hoydelag "$name" "$level"
+      terrenglag "$name" "$level" "$((cell * 3 / 5))" "$((4 * cell * cell))" "$grid" \
+        "layer=\"elevation\", min=$level"
+    done
+    # Bare storbyene synes i denne målestokken. Mindre byer blir prikker som
+    # støyer mer enn de hjelper.
+    rm -f "$work/terreng-$name-tettsted-full.geojson"
+    "$ms" "$src/ne_urban/ne_10m_urban_areas.shp" \
+      -filter 'area_sqkm >= 100' \
+      -proj "$(projeksjon "$name")" \
+      -clip bbox="$(utsnitt "$name")" \
+      -dissolve \
+      -o "$work/terreng-$name-tettsted-full.geojson"
+    terrenglag "$name" tettsted "$((cell / 3))" "$((cell * cell))" "$grid" 'layer="urban"'
+    terrengfil "$name" 500 1000 2000 4000 tettsted
+  done
+}
+
+terreng() { terreng_norge; terreng_verden; }
+
 # Tallene spillet viser om en forekomst når svaret er gitt. Kjøres etter
 # kartene, fordi den leser filene de skriver.
 fakta() {
@@ -323,9 +475,11 @@ fakta() {
 
 case "${1:-alle}" in
   norge) norge ;;
-  europa | afrika | asia | oseania | verden | hovedsteder | byer | natur | veier | fakta) "$1" ;;
+  europa | afrika | asia | oseania | verden | hovedsteder | byer | natur | veier | fakta | terreng) "$1" ;;
   nord-amerika) nord_amerika ;;
   sor-amerika) sor_amerika ;;
-  alle) norge; byer; veier; natur; verden; fakta ;;
-  *) echo "bruk: build.sh [norge|natur|verden|<verdensdel>|fakta|alle]" >&2; exit 1 ;;
+  terreng-norge) terreng_norge ;;
+  terreng-verden) terreng_verden ;;
+  alle) norge; byer; veier; natur; verden; fakta; terreng ;;
+  *) echo "bruk: build.sh [norge|natur|verden|<verdensdel>|fakta|terreng|alle]" >&2; exit 1 ;;
 esac

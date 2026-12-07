@@ -47,7 +47,7 @@ Bestillingen åpner for flere lesninger. Planen bygger på disse, og de er billi
 - Android og Windows. Arkitekturen stenger dem ikke ute.
 - Kontoer, synkronisering, flerspiller og telemetri.
 - Nedlasting av nye kartpakker over nett. Formatet tillater det senere.
-- Gatekart, terreng og bildefliser.
+- Gatekart og bildefliser. Terreng finnes bare som noen få grove lag for høyde, skog og tettbebyggelse (kapittel 8).
 - Spilling med skjermleser.
 
 ## 3. Teknologivalg
@@ -232,6 +232,8 @@ Oppskrifter finnes bare i pipelinen. Appen leser alltid komplette kartpakker.
 | Kystlinje og hav | Kartverket, N250 og N1000 Kartdata | Åpne data | N1000 har lagene `N1000_Arealdekke_omrade`, `N1000_Arealdekke_grense` og `N1000_AdministrativeOmråder_omrade`. Bare FGDB, GML, PostGIS og SOSI. |
 | Numre, navn og endringer over tid | SSB Klass, klassifikasjon 131 og 104 | SSBs vilkår, bekreftes i Fase 1 | API-et gir alle utgaver med gyldighetsdato og en endringstabell mellom to datoer. |
 | Landegrenser | Natural Earth 5.1.2, 1:10 mill. | Fritt, ingen vilkår | Siste utgivelse er fra mai 2022. |
+| Høyde | ETOPO 2022 fra NOAA, 60 og 15 buesekunder | Fritt, ber om å bli sitert | Lagt til 2026-12-07. Én fil for hele verden og fire ruter over Norge. |
+| Skog og tettbebyggelse | Kartverket, N1000 Kartdata, og byflatene i Natural Earth | CC BY 4.0 og fritt | Lagt til 2026-12-07. Natural Earth har ikke skog. |
 | Landnavn på norsk og engelsk | Unicode CLDR | Unicode-lisensen | Ikke hentet i dag. |
 | Skrift | Inter | SIL OFL 1.1 | Ikke hentet i dag. |
 
@@ -371,6 +373,37 @@ Valgene bak formatet:
 
 Mål for størrelse: høyst 8 MB per kartpakke. Trekantene er den største delen. Blir pakkene for store, kan trianguleringen flyttes til appen, mot at et brett åpner litt tregere.
 
+### Terrenglag
+
+Høyde, skog og tettbebyggelse tegnes oppå flatene som hjelp til å kjenne seg igjen. De ligger i egne filer i `assets/terrain`, med samme oppbygning som en kartpakke: et hode, og innholdet serialisert med postcard.
+
+```rust
+pub struct Terrain {
+    pub name: Names,             // hva lagene dekker, som «Norge»
+    pub sources: Vec<Source>,
+    pub regions: Vec<Region>,    // ett per projeksjon og utsnitt
+}
+
+pub struct Region {
+    pub maps: Vec<String>,       // kartene lagene passer til, som `datasett/kart`
+    pub unit: f32,
+    pub layers: Vec<Layer>,      // i den rekkefølgen de tegnes
+}
+
+pub struct Layer {
+    pub kind: LayerKind,         // Elevation(meter), Forest eller Urban
+    pub vertices: Vec<i32>,      // x og y, delta-kodet
+    pub triangles: Vec<i32>,     // indekser, delta-kodet
+}
+```
+
+- **Lagene ligger utenfor kartpakkene.** Fjellene flytter seg ikke når en kommunegrense gjør det. Alle utgaver av et kart deler derfor lagene, og de tre kartene over Norge har ett sett.
+- **Et kart finner lagene sine på navnet.** En test i `kart-app` stopper bygget hvis et kart mangler lag eller et sett viser til et kart som ikke finnes.
+- **Høydelagene ligger oppå hverandre.** Et lag er alt land fra en høyde og oppover. Da møtes aldri to lag kant i kant, og det blir ingen sprekker mellom dem.
+- **Lagene er klippet mot landet når de bygges.** Rendereren trenger ingen maske.
+
+Valgene i dataene står i `data/terrain/POLICY-terreng.md`.
+
 ## 9. Spillmotoren
 
 ### Moduser
@@ -429,12 +462,13 @@ impl Session {
 
 ### Slik tegnes kartet
 
-Rekkefølgen er hav, omgivelser, flater, indre grenser, kyst og ytre grenser, ringer og nåler. Grensesnittet og etiketter tegnes av egui oppå.
+Rekkefølgen er hav, omgivelser, flater, terrenglag, indre grenser, kyst og ytre grenser, ringer og nåler. Grensesnittet og etiketter tegnes av egui oppå.
 
 | Del | Teknikk |
 | --- | --- |
 | Flater | Trekanter i én statisk buffer per detaljnivå. Hvert punkt bærer indeksen til enheten sin. Kantutjevning med MSAA 4×. |
 | Farge per enhet | Én liten tekstur med én piksel per enhet. Når et svar gis, skrives noen få piksler, og geometrien røres ikke. |
+| Terrenglag | Trekanter i én statisk buffer per kart, tegnet med samme skygger som flatene. Hvert punkt bærer nummeret til laget sitt, og fargen ligger i en tekstur med én piksel per lag. Et lag som er slått av, tegnes ikke. |
 | Grenser | Hvert linjestykke er en instans som utvides i skjermrommet. Bredden er lik på alle zoomnivåer, og kanten utjevnes i fragmentskyggeren. |
 | Ringer og nåler | Instanser med avstandsfelt, alltid like store på skjermen. |
 | Etiketter | Tekst fra egui, plassert ved etikettpunktet. |
@@ -472,7 +506,7 @@ egui kjenner igjen selve gestene. Kameramatematikken, tregheten og grensene ligg
 | Spill | Kartet fyller skjermen. Spørsmål øverst, svarvalg nederst, og hvor langt du er kommet i runden i kanten. |
 | Resultat | Treffprosent, tid og feilene dine vist på kartet. Knapp for å øve på feilene. |
 | Fremdrift | Kunnskapskart og tall per brett. |
-| Innstillinger | Språk, kartversjon, tema, lyd, haptikk, streng staving og nullstilling. |
+| Innstillinger | Kartlag, språk, kartversjon, tema, lyd, haptikk, streng staving og nullstilling. |
 | Om | Kilder, lisenser og navngiving. |
 
 ### Prinsipper
@@ -480,6 +514,7 @@ egui kjenner igjen selve gestene. Kameramatematikken, tregheten og grensene ligg
 - **Telefon i høydeformat først.** Skrivebord og nettbrett får samme innhold med kartet større og svarene ved siden av.
 - **Egen visuell stil.** egui ser ikke native ut av seg selv. Spillet får designvariabler for farge, avstand, radius og skrift, og egne komponenter for knapp, kort og ark.
 - **Trygt område** rundt skjermhakk og hjemmestrek respekteres overalt.
+- **Innstillinger står likt overalt.** Navnet står til venstre, og bryteren eller valgene står til høyre.
 - **Tilbakemelding uten farge alene.** Riktig og galt vises også med ikon og form, så det virker for fargeblinde.
 - **Lyst og mørkt tema** følger systemet.
 - **Redusert bevegelse** følger systeminnstillingen.
