@@ -100,6 +100,9 @@ pub struct Game {
     colors: Arc<Vec<[u8; 4]>>,
     colors_upload: u64,
     pending_focus: Option<u32>,
+    /// Forekomsten kameraet sist ble flyttet til, og som «Sentrer» går
+    /// tilbake til.
+    focus: Option<u32>,
     minimap: Minimap,
 }
 
@@ -260,6 +263,7 @@ impl Game {
             colors: Arc::default(),
             colors_upload: 0,
             pending_focus,
+            focus: None,
             minimap: Minimap::new(board_bounds),
         })
     }
@@ -296,6 +300,23 @@ impl Game {
         camera.viewport = viewport;
         camera.center[1] += (BOTTOM - TOP) / 2.0 / camera.scale;
         camera
+    }
+
+    /// Utsnittet som viser `feature` med omgivelsene rundt.
+    fn focus_camera(&self, feature: u32, board_camera: &Camera) -> Camera {
+        let bounds = self.feature_bounds[feature as usize];
+        let viewport = board_camera.viewport;
+        if self.points {
+            // Et sted har ingen størrelse å zoome etter.
+            return Camera {
+                center: [bounds[0], bounds[1]],
+                scale: board_camera.scale * 2.0,
+                viewport,
+            };
+        }
+        let mut target = Camera::fit([bounds[0], bounds[1]], [bounds[2], bounds[3]], viewport);
+        target.scale = (target.scale * 0.3).clamp(board_camera.scale, board_camera.scale * 8.0);
+        target
     }
 
     fn feature_px(&self, camera: &Camera, feature: u32) -> f32 {
@@ -395,6 +416,8 @@ impl Game {
     fn next(&mut self, lang: Lang, now: f64) -> bool {
         self.advance_at = None;
         self.toast = None;
+        // Fokuset fra forrige svar hører ikke til det nye spørsmålet.
+        self.focus = None;
         self.previous = self
             .trivia
             .take()
@@ -581,22 +604,8 @@ impl Game {
 
         // Et nytt spørsmål i «Hva heter dette?» flytter kameraet til området.
         if let Some(feature) = self.pending_focus.take() {
-            let bounds = self.feature_bounds[feature as usize];
-            let target = if self.points {
-                // Et sted har ingen størrelse å zoome etter.
-                Camera {
-                    center: [bounds[0], bounds[1]],
-                    scale: board_camera.scale * 2.0,
-                    viewport,
-                }
-            } else {
-                let mut target =
-                    Camera::fit([bounds[0], bounds[1]], [bounds[2], bounds[3]], viewport);
-                target.scale =
-                    (target.scale * 0.3).clamp(board_camera.scale, board_camera.scale * 8.0);
-                target
-            };
-            self.camera_target = Some(target);
+            self.focus = Some(feature);
+            self.camera_target = Some(self.focus_camera(feature, &board_camera));
         }
         if let Some(target) = self.camera_target {
             let t = 1.0 - (-dt * 7.0).exp();
@@ -613,6 +622,18 @@ impl Game {
             }
         }
         self.camera = Some(camera);
+        // Spilleren har gått bort fra forekomsten når den ligger et stykke
+        // fra midten eller utsnittet er mye større eller mindre.
+        let home = self
+            .focus
+            .map(|feature| self.focus_camera(feature, &board_camera));
+        let strayed = self.camera_target.is_none()
+            && home.is_some_and(|home| {
+                let at = camera.map_to_screen(home.center);
+                let offset = (at[0] - middle[0]).hypot(at[1] - middle[1]);
+                let zoomed = camera.scale / home.scale;
+                offset > viewport[0].min(viewport[1]) * 0.15 || !(0.5..=2.0).contains(&zoomed)
+            });
 
         // Tastatur.
         let typing_now = self.typing && self.session.config.mode == Mode::Name;
@@ -706,6 +727,10 @@ impl Game {
         }
         let (done, answers) = self.answers(ui, safe, lang, now, palette);
         finished |= done;
+        if strayed && self.recenter(ui, answers, lang, palette) {
+            self.camera_target = home;
+            ctx.request_repaint();
+        }
 
         // Minikartet får fargene uten spørsmål og svar, så det ikke røper noe.
         let scene = minimap::Scene {
@@ -904,6 +929,43 @@ impl Game {
                 });
             });
         (quit, area.response.rect)
+    }
+
+    /// Knappen over svarene som fører kameraet tilbake til forekomsten: et
+    /// sikte på en flate uten kant.
+    fn recenter(&self, ui: &egui::Ui, answers: Rect, lang: Lang, palette: &Palette) -> bool {
+        egui::Area::new(egui::Id::unique("recenter"))
+            .pivot(Align2::RIGHT_BOTTOM)
+            .fixed_pos(pos2(answers.max.x, answers.min.y - 8.0))
+            .show(ui.ctx(), |ui| {
+                let (rect, response) =
+                    ui.allocate_exact_size(vec2(theme::TOUCH, theme::TOUCH), Sense::click());
+                let response = response.on_hover_text(lang.pick("Sentrer", "Center"));
+                let ink = if response.hovered() {
+                    palette.accent
+                } else {
+                    palette.ink
+                };
+                // Flaten holder siktet synlig over alle farger i kartet.
+                let painter = ui.painter();
+                painter.rect_filled(rect, theme::BUTTON_RADIUS, palette.card);
+                let (center, stroke) = (rect.center(), Stroke::new(1.5, ink));
+                painter.circle_stroke(center, 7.0, stroke);
+                painter.circle_filled(center, 2.0, ink);
+                for direction in [
+                    vec2(1.0, 0.0),
+                    vec2(-1.0, 0.0),
+                    vec2(0.0, 1.0),
+                    vec2(0.0, -1.0),
+                ] {
+                    painter.line_segment(
+                        [center + direction * 7.0, center + direction * 11.0],
+                        stroke,
+                    );
+                }
+                response.clicked()
+            })
+            .inner
     }
 
     /// Svarene nederst. Gir `true` når runden er ferdig, og hvor kortet står.
