@@ -64,5 +64,41 @@
     "license": "NLOD 2.0, © Statistisk sentralbyrå",
     "sha256": "c2034db3c191c8df6ab1c27d06033aeab350ef2567e26b3974989a8d70cb920f",
     "retrieved": "2026-12-07"
+  },
+  "etopo/ETOPO_2022_v1_60s_N90W180_surface.tif": {
+    "url": "https://www.ngdc.noaa.gov/mgg/global/relief/ETOPO2022/data/60s/60s_surface_elev_gtif/ETOPO_2022_v1_60s_N90W180_surface.tif",
+    "license": "Fritt, NOAA National Centers for Environmental Information, doi:10.25921/fd45-gt74",
+    "sha256": "9d27d4b8ea8e76977e2988bca667d7c8fa68b927355feffcddd6b4875a7fd08e",
+    "retrieved": "2026-12-07"
+  },
+  "etopo/ETOPO_2022_v1_15s_N60E000_surface.tif": {
+    "url": "https://www.ngdc.noaa.gov/mgg/global/relief/ETOPO2022/data/15s/15s_surface_elev_gtif/ETOPO_2022_v1_15s_N60E000_surface.tif",
+    "license": "Fritt, NOAA National Centers for Environmental Information, doi:10.25921/fd45-gt74",
+    "sha256": "d69dbf93dcf2f11fb008a57223da41092921ea2f81ef6eeb1807d50609586557",
+    "retrieved": "2026-12-07"
+  },
+  "etopo/ETOPO_2022_v1_15s_N75E000_surface.tif": {
+    "url": "https://www.ngdc.noaa.gov/mgg/global/relief/ETOPO2022/data/15s/15s_surface_elev_gtif/ETOPO_2022_v1_15s_N75E000_surface.tif",
+    "license": "Fritt, NOAA National Centers for Environmental Information, doi:10.25921/fd45-gt74",
+    "sha256": "c1bfb120e78d83f06d68cb6464fac4e23af02a7113d6e9f94dfe2a32db133e22",
+    "retrieved": "2026-12-07"
+  },
+  "etopo/ETOPO_2022_v1_15s_N75E015_surface.tif": {
+    "url": "https://www.ngdc.noaa.gov/mgg/global/relief/ETOPO2022/data/15s/15s_surface_elev_gtif/ETOPO_2022_v1_15s_N75E015_surface.tif",
+    "license": "Fritt, NOAA National Centers for Environmental Information, doi:10.25921/fd45-gt74",
+    "sha256": "7edeb128b4f56a317d80e6918aa07e0fff3b9b29b0a1b6c8389061a854ae979d",
+    "retrieved": "2026-12-07"
+  },
+  "etopo/ETOPO_2022_v1_15s_N75E030_surface.tif": {
+    "url": "https://www.ngdc.noaa.gov/mgg/global/relief/ETOPO2022/data/15s/15s_surface_elev_gtif/ETOPO_2022_v1_15s_N75E030_surface.tif",
+    "license": "Fritt, NOAA National Centers for Environmental Information, doi:10.25921/fd45-gt74",
+    "sha256": "ba1f7d1d3cceb44be543c547cb53c014d49704117ad988350bb81b482f59d460",
+    "retrieved": "2026-12-07"
+  },
+  "ne_urban.zip": {
+    "url": "https://naciscdn.org/naturalearth/10m/cultural/ne_10m_urban_areas.zip",
+    "license": "Fritt, Natural Earth 5.1.2",
+    "sha256": "2c593114e954ce1adb297ddee5465f05d9e81fa0a26deb13f8500d58a00d7051",
+    "retrieved": "2026-12-07"
   }
 }

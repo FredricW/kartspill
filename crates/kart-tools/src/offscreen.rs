@@ -4,20 +4,33 @@
 use anyhow::{Context, Result};
 use kart_core::camera::Camera;
 use kart_core::map::LoadedMap;
-use kart_core::pack::{Pack, Side};
+use kart_core::pack::{Pack, Section, Side};
+use kart_core::terrain::{LoadedTerrain, Terrain};
 use kart_render::{LineStyle, MapRenderer};
+use kart_ui::theme::{self, Palette};
 use std::time::Instant;
 
 const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
 const SAMPLES: u32 = 4;
 
-pub fn preview(
-    pack_path: &str,
-    board_id: &str,
-    out_path: &str,
-    width: u32,
-    height: u32,
-) -> Result<()> {
+/// Det som kan velges i tillegg til kartpakke, brett og bildefil.
+pub struct Options {
+    pub width: u32,
+    pub height: u32,
+    /// Tegn med spillets farger i dette utseendet. Uten tegnes brettet med
+    /// faste farger som skiller flatene godt.
+    pub palette: Option<&'static Palette>,
+    /// Terrengfiler. Lagene til kartet tegnes hvis en av dem har dem.
+    pub terrain: Vec<String>,
+    pub layers: kart_ui::Layers,
+    /// Hvor mye nærmere enn hele brettet.
+    pub zoom: f32,
+    /// Midten av bildet som andel av brettet, fra øverst til venstre.
+    pub at: [f32; 2],
+}
+
+pub fn preview(pack_path: &str, board_id: &str, out_path: &str, options: &Options) -> Result<()> {
+    let (width, height) = (options.width, options.height);
     let pack =
         Pack::decode(&std::fs::read(pack_path)?).map_err(|error| anyhow::anyhow!("{error}"))?;
     let board = pack
@@ -67,28 +80,57 @@ pub fn preview(
     let msaa_view = msaa.create_view(&Default::default());
     let resolved_view = resolved.create_view(&Default::default());
 
+    // Terrenglagene tegnes med spillets farger, så de gir et utseende.
+    let mut terrain = None;
+    for path in &options.terrain {
+        let file = Terrain::decode(&std::fs::read(path).with_context(|| path.clone())?)
+            .map_err(|error| anyhow::anyhow!("{path}: {error}"))?;
+        let map_id = &pack.maps[board.map as usize].id;
+        if let Some(region) = file.region_for(&pack.meta.dataset, map_id) {
+            terrain = Some(
+                LoadedTerrain::from_region(region)
+                    .with_context(|| format!("{path} kan ikke pakkes ut"))?,
+            );
+        }
+    }
+    let palette = options
+        .palette
+        .or(terrain.is_some().then_some(&theme::LIGHT));
+
     let started = Instant::now();
     let mut renderer = MapRenderer::new(&device, FORMAT, SAMPLES);
-    renderer.set_map(&device, &map, |sides| match sides {
-        [Side::Unit(a), Side::Unit(b)] => {
-            (group[a as usize] != group[b as usize]).then_some(LineStyle {
+    renderer.set_map(&device, &map, |sides| match (palette, sides) {
+        (Some(palette), sides) => theme::line_style(
+            palette,
+            sides,
+            |unit| group[unit as usize],
+            board.section == Section::Nature,
+        ),
+        (None, [Side::Unit(a), Side::Unit(b)]) => (group[a as usize] != group[b as usize])
+            .then_some(LineStyle {
                 width: 1.0,
                 color: [70, 78, 92, 255],
-            })
-        }
-        [Side::Unit(_), Side::Sea] | [Side::Sea, Side::Unit(_)] => Some(LineStyle {
+            }),
+        (None, [Side::Unit(_), Side::Sea] | [Side::Sea, Side::Unit(_)]) => Some(LineStyle {
             width: 0.9,
             color: [58, 78, 104, 255],
         }),
-        [Side::Unit(_), Side::Context] | [Side::Context, Side::Unit(_)] => Some(LineStyle {
-            width: 1.3,
-            color: [70, 78, 92, 255],
-        }),
-        _ => Some(LineStyle {
+        (None, [Side::Unit(_), Side::Context] | [Side::Context, Side::Unit(_)]) => {
+            Some(LineStyle {
+                width: 1.3,
+                color: [70, 78, 92, 255],
+            })
+        }
+        (None, _) => Some(LineStyle {
             width: 0.6,
             color: [150, 156, 160, 255],
         }),
     });
+    renderer.set_terrain(&device, terrain.as_ref());
+    if let (Some(terrain), Some(palette)) = (&terrain, palette) {
+        let colors = theme::terrain_colors(palette, options.layers, terrain);
+        renderer.set_terrain_colors(&queue, &colors);
+    }
     let in_board: Vec<bool> = {
         let is_points = area_level != board.level;
         let mut flags = vec![is_points; pack.levels[area_level as usize].features.len()];
@@ -107,15 +149,48 @@ pub fn preview(
         [216, 195, 165, 255],
         [197, 179, 211, 255],
     ];
-    let mut colors: Vec<[u8; 4]> = group
-        .iter()
-        .map(|feature| match feature {
-            Some(feature) if in_board[*feature as usize] => tints[*feature as usize % tints.len()],
-            _ => [205, 208, 200, 255],
-        })
-        .collect();
-    colors.push([226, 226, 220, 255]);
+    let mut colors: Vec<[u8; 4]> = match palette {
+        // Som en runde der ingenting er besvart: naboer har ulik tone, og
+        // vann utenfor brettet er gjennomsiktig.
+        Some(palette) => {
+            let areas = &pack.levels[area_level as usize].features;
+            let neighbors = map.arcs.iter().filter_map(|arc| match arc.sides {
+                [Side::Unit(a), Side::Unit(b)] => Some((group[a as usize]?, group[b as usize]?)),
+                _ => None,
+            });
+            let tones = kart_core::tint::color_graph(areas.len(), neighbors, 4);
+            group
+                .iter()
+                .map(|feature| match feature {
+                    Some(feature) if in_board[*feature as usize] => {
+                        palette.tints[tones[*feature as usize] as usize % palette.tints.len()]
+                    }
+                    Some(feature) if areas[*feature as usize].water => [0; 4],
+                    _ => palette.outside_board,
+                })
+                .chain([palette.context])
+                .collect()
+        }
+        None => group
+            .iter()
+            .map(|feature| match feature {
+                Some(feature) if in_board[*feature as usize] => {
+                    tints[*feature as usize % tints.len()]
+                }
+                _ => [205, 208, 200, 255],
+            })
+            .chain([[226, 226, 220, 255]])
+            .collect(),
+    };
+    colors.truncate(map.unit_count as usize + 1);
     renderer.set_colors(&queue, &colors);
+    let clear = match palette {
+        Some(palette) => {
+            let [r, g, b, _] = palette.bg.to_array();
+            [r, g, b].map(|part| part as f64 / 255.0)
+        }
+        None => [0.79, 0.87, 0.93],
+    };
     wait(&device);
     let upload_ms = started.elapsed().as_secs_f64() * 1000.0;
 
@@ -148,9 +223,9 @@ pub fn preview(
                     resolve_target: Some(&resolved_view),
                     ops: wgpu::Operations {
                         load: wgpu::LoadOp::Clear(wgpu::Color {
-                            r: 0.79,
-                            g: 0.87,
-                            b: 0.93,
+                            r: clear[0],
+                            g: clear[1],
+                            b: clear[2],
                             a: 1.0,
                         }),
                         store: wgpu::StoreOp::Discard,
@@ -184,7 +259,13 @@ pub fn preview(
     }
     times.sort_by(f64::total_cmp);
 
-    draw(&fit);
+    let mut shown = fit;
+    shown.scale = fit.scale * options.zoom;
+    shown.center = [
+        bounds[0] + (bounds[2] - bounds[0]) * options.at[0],
+        bounds[1] + (bounds[3] - bounds[1]) * options.at[1],
+    ];
+    draw(&shown);
     save(&device, &queue, &resolved, width, height, out_path)?;
     println!(
         "{out_path}: {} ({}x{}), opplasting {upload_ms:.0} ms, frametid median {:.2} ms, p99 {:.2} ms",

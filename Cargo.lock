@@ -1326,8 +1326,10 @@ dependencies = [
  "earcutr",
  "kart-core",
  "kart-render",
+ "kart-ui",
  "png",
  "pollster 0.4.0",
+ "postcard",
  "serde_json",
  "wgpu",
 ]

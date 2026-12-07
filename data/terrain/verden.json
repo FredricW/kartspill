@@ -1,0 +1,52 @@
+{
+  "name": {
+    "nb": "Verden",
+    "en": "The world"
+  },
+  "sources": [
+    {
+      "name": "ETOPO 2022 (høyde)",
+      "license": "Fritt",
+      "attribution": "NOAA National Centers for Environmental Information",
+      "url": "https://doi.org/10.25921/fd45-gt74"
+    },
+    {
+      "name": "Natural Earth 5.1.2 (tettbebyggelse)",
+      "license": "Fritt",
+      "attribution": "Made with Natural Earth",
+      "url": "https://www.naturalearthdata.com/"
+    }
+  ],
+  "regions": [
+    {
+      "maps": ["verden/europa"],
+      "unit": 200.0,
+      "layers": ".cache/work/terreng-europa.geojson"
+    },
+    {
+      "maps": ["verden/afrika"],
+      "unit": 400.0,
+      "layers": ".cache/work/terreng-afrika.geojson"
+    },
+    {
+      "maps": ["verden/asia"],
+      "unit": 400.0,
+      "layers": ".cache/work/terreng-asia.geojson"
+    },
+    {
+      "maps": ["verden/nord-amerika"],
+      "unit": 400.0,
+      "layers": ".cache/work/terreng-nord-amerika.geojson"
+    },
+    {
+      "maps": ["verden/sor-amerika"],
+      "unit": 400.0,
+      "layers": ".cache/work/terreng-sor-amerika.geojson"
+    },
+    {
+      "maps": ["verden/oseania"],
+      "unit": 400.0,
+      "layers": ".cache/work/terreng-oseania.geojson"
+    }
+  ]
+}

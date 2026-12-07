@@ -866,7 +866,7 @@ fn group_facts<'a>(members: impl Iterator<Item = &'a Facts>) -> Facts {
     }
 }
 
-fn point(value: &Value) -> Option<[f64; 2]> {
+pub(crate) fn point(value: &Value) -> Option<[f64; 2]> {
     Some([value.get(0)?.as_f64()?, value.get(1)?.as_f64()?])
 }
 
@@ -892,13 +892,13 @@ fn cldr_names(locale: &str) -> Result<BTreeMap<String, String>> {
         .collect())
 }
 
-fn triangle_area(t: [[f32; 2]; 3]) -> f64 {
+pub(crate) fn triangle_area(t: [[f32; 2]; 3]) -> f64 {
     let [a, b, c] = t.map(|p| [p[0] as f64, p[1] as f64]);
     ((b[0] - a[0]) * (c[1] - a[1]) - (c[0] - a[0]) * (b[1] - a[1])).abs() / 2.0
 }
 
 /// Arealet av et polygon med hull. `holes` er startindeksen til hvert hull.
-fn polygon_area(points: &[[f32; 2]], holes: &[usize]) -> f64 {
+pub(crate) fn polygon_area(points: &[[f32; 2]], holes: &[usize]) -> f64 {
     let mut starts = vec![0];
     starts.extend_from_slice(holes);
     starts.push(points.len());

@@ -2,6 +2,7 @@
 
 use eframe::egui;
 use kart_core::pack::Pack;
+use kart_core::terrain::Terrain;
 use kart_ui::MapRenderer;
 
 /// Kantutjevning. På skrivebord og iOS ligger den i eguis renderpass. På web
@@ -13,6 +14,12 @@ static PACKS: &[&[u8]] = &[
     include_bytes!("../../../assets/packs/verden-2026.kartpack"),
     include_bytes!("../../../assets/packs/norge-2026.kartpack"),
     include_bytes!("../../../assets/packs/norge-natur-2026.kartpack"),
+];
+
+/// Terrenglagene bygges også inn. Kartene finner sine egne lag i dem.
+static TERRAIN: &[&[u8]] = &[
+    include_bytes!("../../../assets/terrain/verden.kartterreng"),
+    include_bytes!("../../../assets/terrain/norge.kartterreng"),
 ];
 
 const SETTINGS_KEY: &str = "settings";
@@ -48,11 +55,21 @@ impl KartApp {
                 }
             })
             .collect();
+        let terrain = TERRAIN
+            .iter()
+            .filter_map(|bytes| match Terrain::decode(bytes) {
+                Ok(terrain) => Some(terrain),
+                Err(error) => {
+                    log::error!("hopper over terrenglag: {error}");
+                    None
+                }
+            })
+            .collect();
         let saved = cc
             .storage
             .and_then(|storage| storage.get_string(SETTINGS_KEY));
         Self {
-            app: kart_ui::App::new(packs, saved.as_deref()),
+            app: kart_ui::App::new(packs, terrain, saved.as_deref()),
             #[cfg(target_arch = "wasm32")]
             text_fields: Vec::new(),
             #[cfg(target_arch = "wasm32")]
@@ -133,5 +150,61 @@ pub fn device_descriptor(
         required_limits: wgpu::Limits::downlevel_webgl2_defaults()
             .using_resolution(adapter.limits()),
         ..Default::default()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use kart_core::terrain::LoadedTerrain;
+
+    /// Et kart finner lagene sine på navnet. Et navn som er skrevet feil gir
+    /// et kart uten terreng, og ingen feilmelding.
+    #[test]
+    fn every_map_has_terrain_that_fits_it() {
+        let packs: Vec<Pack> = PACKS
+            .iter()
+            .map(|bytes| Pack::decode(bytes).unwrap())
+            .collect();
+        let terrain: Vec<Terrain> = TERRAIN
+            .iter()
+            .map(|bytes| Terrain::decode(bytes).unwrap())
+            .collect();
+        for pack in &packs {
+            for map in &pack.maps {
+                let regions: Vec<_> = terrain
+                    .iter()
+                    .filter_map(|terrain| terrain.region_for(&pack.meta.dataset, &map.id))
+                    .collect();
+                let name = format!("{}/{}", pack.meta.dataset, map.id);
+                assert_eq!(regions.len(), 1, "{name} skal ha ett sett terrenglag");
+                let loaded = LoadedTerrain::from_region(regions[0]).unwrap();
+                assert!(!loaded.indices.is_empty(), "{name} har tomme terrenglag");
+                // Lagene er klippet mot landet på kartet, så de ligger innenfor det.
+                let slack = regions[0].unit;
+                let [min_x, min_y, max_x, max_y] = map.bounds;
+                for point in &loaded.positions {
+                    assert!(
+                        point[0] >= min_x - slack
+                            && point[0] <= max_x + slack
+                            && point[1] >= min_y - slack
+                            && point[1] <= max_y + slack,
+                        "{name} har terreng utenfor kartet ved {point:?}"
+                    );
+                }
+            }
+        }
+        for name in terrain
+            .iter()
+            .flat_map(|terrain| &terrain.regions)
+            .flat_map(|region| &region.maps)
+        {
+            let known = packs.iter().any(|pack| {
+                pack.maps
+                    .iter()
+                    .any(|map| *name == format!("{}/{}", pack.meta.dataset, map.id))
+            });
+            assert!(known, "terrenglagene viser til {name}, som ikke finnes");
+        }
     }
 }

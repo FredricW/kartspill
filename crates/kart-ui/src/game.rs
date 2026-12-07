@@ -9,8 +9,10 @@ use kart_core::game::{Action, Effect, Mode, Phase, Session, SessionConfig};
 use kart_core::map::LoadedMap;
 use kart_core::pack::{Pack, Section, Side};
 use kart_core::route::Route;
-use kart_render::{LineStyle, MapRenderer};
+use kart_core::terrain::LoadedTerrain;
+use kart_render::MapRenderer;
 
+use crate::Layers;
 use crate::minimap::{self, Minimap};
 use crate::text::Lang;
 use crate::theme::{self, Palette};
@@ -60,6 +62,10 @@ pub struct Game {
     pack_index: usize,
     pack: Arc<Pack>,
     map: Arc<LoadedMap>,
+    /// Terrenglagene til kartet, hvis det har noen.
+    terrain: Option<Arc<LoadedTerrain>>,
+    /// Lagene som var slått på sist fargene deres ble regnet ut.
+    layers: Layers,
     /// Flaten hver minste enhet hører til: forekomsten på brettets nivå,
     /// eller på bakgrunnsnivået når brettet spør om steder.
     group_of_unit: Arc<Vec<u32>>,
@@ -99,6 +105,8 @@ pub struct Game {
     map_upload: u64,
     colors: Arc<Vec<[u8; 4]>>,
     colors_upload: u64,
+    terrain_colors: Arc<Vec<[u8; 4]>>,
+    terrain_upload: u64,
     pending_focus: Option<u32>,
     /// Forekomsten kameraet sist ble flyttet til, og som «Sentrer» går
     /// tilbake til.
@@ -110,6 +118,7 @@ impl Game {
     pub fn new(
         pack_index: usize,
         pack: Arc<Pack>,
+        terrain: Option<Arc<LoadedTerrain>>,
         config: SessionConfig,
         typing: bool,
     ) -> Option<Self> {
@@ -234,6 +243,8 @@ impl Game {
         Some(Self {
             pack_index,
             map,
+            terrain,
+            layers: Layers::default(),
             group_of_unit: Arc::new(group_of_unit),
             tints,
             route: None,
@@ -262,6 +273,8 @@ impl Game {
             map_upload: 0,
             colors: Arc::default(),
             colors_upload: 0,
+            terrain_colors: Arc::default(),
+            terrain_upload: 0,
             pending_focus,
             focus: None,
             minimap: Minimap::new(board_bounds),
@@ -513,7 +526,8 @@ impl Game {
         }
     }
 
-    pub fn ui(&mut self, ui: &mut egui::Ui, lang: Lang) -> Outcome {
+    /// `layers` er terrenglagene som er slått på i innstillingene.
+    pub fn ui(&mut self, ui: &mut egui::Ui, lang: Lang, layers: Layers) -> Outcome {
         let ctx = ui.ctx().clone();
         let palette = theme::palette(&ctx);
         // Strekfargene ligger i geometrien, så et nytt utseende krever ny opplasting.
@@ -694,11 +708,19 @@ impl Game {
             }
         }
 
-        // Kartet.
-        if std::mem::take(&mut self.needs_upload) {
+        // Kartet. Fargen til terrenglagene følger paletten og innstillingene.
+        let new_map = std::mem::take(&mut self.needs_upload);
+        if new_map {
             self.uploaded_with = Some(palette);
             self.map_upload = next_upload();
             self.colors_dirty = true;
+        }
+        if let Some(terrain) = &self.terrain
+            && (new_map || self.layers != layers)
+        {
+            self.layers = layers;
+            self.terrain_colors = Arc::new(theme::terrain_colors(palette, layers, terrain));
+            self.terrain_upload = next_upload();
         }
         if std::mem::take(&mut self.colors_dirty) {
             self.colors = Arc::new(self.colors(palette, now, false));
@@ -710,12 +732,15 @@ impl Game {
             MapCallback {
                 camera,
                 map: self.map.clone(),
+                terrain: self.terrain.clone(),
                 group_of_unit: self.group_of_unit.clone(),
                 palette,
                 shore: self.pack.boards[self.session.config.board].section == Section::Nature,
                 map_upload: self.map_upload,
                 colors: self.colors.clone(),
                 colors_upload: self.colors_upload,
+                terrain_colors: self.terrain_colors.clone(),
+                terrain_upload: self.terrain_upload,
             },
         ));
 
@@ -1115,11 +1140,13 @@ fn grid(ui: &egui::Ui, rect: Rect, palette: &Palette) {
 struct Uploaded {
     map: u64,
     colors: u64,
+    terrain: u64,
 }
 
 struct MapCallback {
     camera: Camera,
     map: Arc<LoadedMap>,
+    terrain: Option<Arc<LoadedTerrain>>,
     /// Flaten hver enhet hører til. Grenser tegnes bare mellom ulike flater.
     group_of_unit: Arc<Vec<u32>>,
     /// Strekfargene ligger i geometrien, så paletten følger kartet.
@@ -1129,6 +1156,8 @@ struct MapCallback {
     map_upload: u64,
     colors: Arc<Vec<[u8; 4]>>,
     colors_upload: u64,
+    terrain_colors: Arc<Vec<[u8; 4]>>,
+    terrain_upload: u64,
 }
 
 impl egui_wgpu::CallbackTrait for MapCallback {
@@ -1144,45 +1173,26 @@ impl egui_wgpu::CallbackTrait for MapCallback {
         resources.insert(Uploaded {
             map: self.map_upload,
             colors: self.colors_upload,
+            terrain: self.terrain_upload,
         });
         let Some(renderer) = resources.get_mut::<MapRenderer>() else {
             return Vec::new();
         };
         let new_map = uploaded.map != self.map_upload;
         if new_map {
-            let palette = self.palette;
             let group = |unit: u32| self.group_of_unit.get(unit as usize).copied();
-            renderer.set_map(device, &self.map, |sides| match sides {
-                [Side::Unit(a), Side::Unit(b)] => (group(a) != group(b)).then_some(LineStyle {
-                    width: 1.0,
-                    color: palette.border,
-                }),
-                [Side::Unit(_), Side::Sea] | [Side::Sea, Side::Unit(_)] => Some(LineStyle {
-                    width: 0.8,
-                    color: palette.coast,
-                }),
-                // Naturflater ligger i landet som innsjøer i terrenget, og
-                // får en strandlinje i stedet for en grense.
-                [Side::Unit(_), Side::Context] | [Side::Context, Side::Unit(_)] if self.shore => {
-                    Some(LineStyle {
-                        width: 0.8,
-                        color: palette.coast,
-                    })
-                }
-                [Side::Unit(_), Side::Context] | [Side::Context, Side::Unit(_)] => {
-                    Some(LineStyle {
-                        width: 1.3,
-                        color: palette.border,
-                    })
-                }
-                _ => Some(LineStyle {
-                    width: 0.7,
-                    color: palette.faint,
-                }),
+            renderer.set_map(device, &self.map, |sides| {
+                theme::line_style(self.palette, sides, group, self.shore)
             });
+            // Rendereren deles av rundene, så et kart uten terrenglag må
+            // fjerne dem forrige kart hadde.
+            renderer.set_terrain(device, self.terrain.as_deref());
         }
         if new_map || uploaded.colors != self.colors_upload {
             renderer.set_colors(queue, &self.colors);
+        }
+        if new_map || uploaded.terrain != self.terrain_upload {
+            renderer.set_terrain_colors(queue, &self.terrain_colors);
         }
         renderer.set_camera(queue, &self.camera, screen.pixels_per_point);
         let size = self

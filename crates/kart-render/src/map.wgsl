@@ -15,6 +15,8 @@ struct Globals {
 
 @group(0) @binding(0) var<uniform> globals: Globals;
 // Én piksel per flate. Spilltilstanden skrives hit, geometrien røres ikke.
+// Terrenglagene tegnes med de samme skyggerne og en egen tekstur med én
+// piksel per lag. Fargene der har alfa ganget inn.
 @group(0) @binding(1) var feature_colors: texture_2d<f32>;
 
 fn to_clip(position: vec2<f32>) -> vec2<f32> {

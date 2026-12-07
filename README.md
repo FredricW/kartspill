@@ -32,4 +32,4 @@ Du trenger Rust (versjonen i `rust-toolchain.toml`) og `just`. Web krever i till
 
 ## Datakilder
 
-Kartdata kommer fra Kartverket (CC BY 4.0), SSB og Natural Earth. Kilder, lisenser og navngivingskrav står i [planen](docs/PLAN.md#6-datakilder-og-lisenser).
+Kartdata kommer fra Kartverket (CC BY 4.0), SSB, Natural Earth og NOAA (høydemodellen ETOPO 2022). Kilder, lisenser og navngivingskrav står i [planen](docs/PLAN.md#6-datakilder-og-lisenser).

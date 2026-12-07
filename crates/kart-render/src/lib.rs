@@ -2,10 +2,14 @@
 //!
 //! Geometrien lastes opp én gang per kart. Zoom og panorering endrer bare en
 //! liten uniform, og farge per enhet ligger i en tekstur med én piksel per enhet.
+//! Terrenglagene tegnes på samme måte, med én piksel per lag.
+
+use std::ops::Range;
 
 use kart_core::camera::Camera;
 use kart_core::map::{CONTEXT, LoadedMap};
 use kart_core::pack::Side;
+use kart_core::terrain::LoadedTerrain;
 use wgpu::util::DeviceExt as _;
 
 /// Hvordan en grense tegnes.
@@ -47,6 +51,7 @@ pub struct MapRenderer {
     bind_group_layout: wgpu::BindGroupLayout,
     globals: wgpu::Buffer,
     scene: Option<Scene>,
+    terrain: Option<TerrainScene>,
     resolved: Option<Resolved>,
 }
 
@@ -78,6 +83,19 @@ struct Scene {
     colors: wgpu::Texture,
     /// Antall piksler i fargeteksturen: én per enhet, og én til for omgivelser.
     color_count: u32,
+}
+
+/// Terrenglagene som er lastet opp for kartet. Punktene bærer nummeret til
+/// laget der flatene bærer enheten, så de tegnes med samme skygger.
+struct TerrainScene {
+    bind_group: wgpu::BindGroup,
+    vertices: wgpu::Buffer,
+    indices: wgpu::Buffer,
+    /// Indeksene til hvert lag.
+    ranges: Vec<Range<u32>>,
+    colors: wgpu::Texture,
+    /// Lag som har en farge å tegne med.
+    visible: Vec<bool>,
 }
 
 impl MapRenderer {
@@ -272,6 +290,7 @@ impl MapRenderer {
             bind_group_layout,
             globals,
             scene: None,
+            terrain: None,
             resolved,
         }
     }
@@ -311,51 +330,17 @@ impl MapRenderer {
             }
         }
 
-        let colors = device.create_texture(&wgpu::TextureDescriptor {
-            label: Some("unit colors"),
-            size: wgpu::Extent3d {
-                width: color_count,
-                height: 1,
-                depth_or_array_layers: 1,
-            },
-            mip_level_count: 1,
-            sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
-            format: wgpu::TextureFormat::Rgba8Unorm,
-            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
-            view_formats: &[],
-        });
-        let bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("map bind group"),
-            layout: &self.bind_group_layout,
-            entries: &[
-                wgpu::BindGroupEntry {
-                    binding: 0,
-                    resource: self.globals.as_entire_binding(),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 1,
-                    resource: wgpu::BindingResource::TextureView(
-                        &colors.create_view(&wgpu::TextureViewDescriptor::default()),
-                    ),
-                },
-            ],
-        });
-        let buffer = |label: &str, contents: &[u8], usage: wgpu::BufferUsages| {
-            device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-                label: Some(label),
-                contents,
-                usage,
-            })
-        };
+        let (colors, bind_group) = self.color_lookup(device, "unit colors", color_count);
         self.scene = Some(Scene {
             bind_group,
             vertices: buffer(
+                device,
                 "map vertices",
                 bytemuck::cast_slice(&vertices),
                 wgpu::BufferUsages::VERTEX,
             ),
             indices: buffer(
+                device,
                 "map indices",
                 bytemuck::cast_slice(&map.indices),
                 wgpu::BufferUsages::INDEX,
@@ -364,6 +349,7 @@ impl MapRenderer {
             lines: (!lines.is_empty()).then(|| {
                 (
                     buffer(
+                        device,
                         "map lines",
                         bytemuck::cast_slice(&lines),
                         wgpu::BufferUsages::VERTEX,
@@ -382,25 +368,103 @@ impl MapRenderer {
         if colors.len() as u32 != scene.color_count {
             return;
         }
-        queue.write_texture(
-            wgpu::TexelCopyTextureInfo {
-                texture: &scene.colors,
-                mip_level: 0,
-                origin: wgpu::Origin3d::ZERO,
-                aspect: wgpu::TextureAspect::All,
-            },
-            bytemuck::cast_slice(colors),
-            wgpu::TexelCopyBufferLayout {
-                offset: 0,
-                bytes_per_row: None,
-                rows_per_image: None,
-            },
-            wgpu::Extent3d {
-                width: scene.color_count,
+        write_colors(queue, &scene.colors, colors);
+    }
+
+    /// Laster opp terrenglagene som tegnes oppå flatene og under grensene,
+    /// eller fjerner dem. Lagene synes først når de har fått farge.
+    pub fn set_terrain(&mut self, device: &wgpu::Device, terrain: Option<&LoadedTerrain>) {
+        self.terrain = terrain
+            .filter(|terrain| !terrain.layers.is_empty() && !terrain.indices.is_empty())
+            .map(|terrain| {
+                let vertices: Vec<FillVertex> = terrain
+                    .positions
+                    .iter()
+                    .zip(&terrain.vertex_layers)
+                    .map(|(&position, &layer)| FillVertex {
+                        position,
+                        unit: layer,
+                    })
+                    .collect();
+                let count = terrain.layers.len();
+                let (colors, bind_group) =
+                    self.color_lookup(device, "terrain colors", count as u32);
+                TerrainScene {
+                    bind_group,
+                    vertices: buffer(
+                        device,
+                        "terrain vertices",
+                        bytemuck::cast_slice(&vertices),
+                        wgpu::BufferUsages::VERTEX,
+                    ),
+                    indices: buffer(
+                        device,
+                        "terrain indices",
+                        bytemuck::cast_slice(&terrain.indices),
+                        wgpu::BufferUsages::INDEX,
+                    ),
+                    ranges: terrain
+                        .layers
+                        .iter()
+                        .map(|(_, range)| range.clone())
+                        .collect(),
+                    colors,
+                    visible: vec![false; count],
+                }
+            });
+    }
+
+    /// Skriver farge for hvert terrenglag, med alfa ganget inn i fargen. Et
+    /// lag med helt gjennomsiktig farge tegnes ikke.
+    pub fn set_terrain_colors(&mut self, queue: &wgpu::Queue, colors: &[[u8; 4]]) {
+        let Some(terrain) = &mut self.terrain else {
+            return;
+        };
+        if colors.len() != terrain.visible.len() {
+            return;
+        }
+        write_colors(queue, &terrain.colors, colors);
+        terrain.visible = colors.iter().map(|color| color[3] > 0).collect();
+    }
+
+    /// En tekstur med én piksel per farge, og bindingen skyggerne slår opp i.
+    fn color_lookup(
+        &self,
+        device: &wgpu::Device,
+        label: &str,
+        count: u32,
+    ) -> (wgpu::Texture, wgpu::BindGroup) {
+        let colors = device.create_texture(&wgpu::TextureDescriptor {
+            label: Some(label),
+            size: wgpu::Extent3d {
+                width: count,
                 height: 1,
                 depth_or_array_layers: 1,
             },
-        );
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::Rgba8Unorm,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+            view_formats: &[],
+        });
+        let bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some(label),
+            layout: &self.bind_group_layout,
+            entries: &[
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: self.globals.as_entire_binding(),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: wgpu::BindingResource::TextureView(
+                        &colors.create_view(&wgpu::TextureViewDescriptor::default()),
+                    ),
+                },
+            ],
+        });
+        (colors, bind_group)
     }
 
     /// Oppdaterer transformasjonen. `pixels_per_point` gjør om kameraets
@@ -535,10 +599,59 @@ impl MapRenderer {
         pass.set_vertex_buffer(0, scene.vertices.slice(..));
         pass.set_index_buffer(scene.indices.slice(..), wgpu::IndexFormat::Uint32);
         pass.draw_indexed(0..scene.index_count, 0, 0..1);
+        if let Some(terrain) = &self.terrain
+            && terrain.visible.contains(&true)
+        {
+            pass.set_bind_group(0, &terrain.bind_group, &[]);
+            pass.set_vertex_buffer(0, terrain.vertices.slice(..));
+            pass.set_index_buffer(terrain.indices.slice(..), wgpu::IndexFormat::Uint32);
+            for (range, visible) in terrain.ranges.iter().zip(&terrain.visible) {
+                if *visible {
+                    pass.draw_indexed(range.clone(), 0, 0..1);
+                }
+            }
+            pass.set_bind_group(0, &scene.bind_group, &[]);
+        }
         if let Some((lines, count)) = &scene.lines {
             pass.set_pipeline(&self.line_pipeline);
             pass.set_vertex_buffer(0, lines.slice(..));
             pass.draw(0..6, 0..*count);
         }
     }
+}
+
+fn buffer(
+    device: &wgpu::Device,
+    label: &str,
+    contents: &[u8],
+    usage: wgpu::BufferUsages,
+) -> wgpu::Buffer {
+    device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+        label: Some(label),
+        contents,
+        usage,
+    })
+}
+
+/// Skriver én farge per piksel i en tekstur fra [`MapRenderer::color_lookup`].
+fn write_colors(queue: &wgpu::Queue, texture: &wgpu::Texture, colors: &[[u8; 4]]) {
+    queue.write_texture(
+        wgpu::TexelCopyTextureInfo {
+            texture,
+            mip_level: 0,
+            origin: wgpu::Origin3d::ZERO,
+            aspect: wgpu::TextureAspect::All,
+        },
+        bytemuck::cast_slice(colors),
+        wgpu::TexelCopyBufferLayout {
+            offset: 0,
+            bytes_per_row: None,
+            rows_per_image: None,
+        },
+        wgpu::Extent3d {
+            width: colors.len() as u32,
+            height: 1,
+            depth_or_array_layers: 1,
+        },
+    );
 }
