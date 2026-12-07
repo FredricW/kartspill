@@ -11,6 +11,9 @@ struct Globals {
     // Fysiske piksler per skjermpunkt. Linjebredder oppgis i skjermpunkter.
     pixels_per_point: f32,
     _pad: f32,
+    // Hjørnet til teksturen med styrken i kartenheter, og én delt på størrelsen.
+    fade_origin: vec2<f32>,
+    fade_per_unit: vec2<f32>,
 };
 
 @group(0) @binding(0) var<uniform> globals: Globals;
@@ -19,6 +22,30 @@ struct Globals {
 // piksel per lag. Fargene der har alfa ganget inn.
 @group(0) @binding(1) var feature_colors: texture_2d<f32>;
 
+// Hvor mye av kartet som er borte på hvert sted: ingenting på brettet og mer
+// jo lenger unna. Fargene har alfa ganget inn, så resten ganges med alt.
+@group(1) @binding(0) var fade_amount: texture_2d<f32>;
+@group(1) @binding(1) var fade_sampler: sampler;
+
+fn to_fade(position: vec2<f32>) -> vec2<f32> {
+    return (position - globals.fade_origin) * globals.fade_per_unit;
+}
+
+// `pixel` er pikselen som tegnes. Der kartet er delvis borte får fargen litt
+// støy, mindre enn ett trinn i en fargekanal. Uten den avrundes de jevne
+// overgangene til synlige striper.
+fn faded(color: vec4<f32>, at: vec2<f32>, pixel: vec2<f32>) -> vec4<f32> {
+    let gone = textureSampleLevel(fade_amount, fade_sampler, at, 0.0).r;
+    if gone <= 0.0 {
+        return color;
+    }
+    if gone >= 1.0 || color.a <= 0.0 {
+        return vec4<f32>(0.0);
+    }
+    let noise = fract(52.9829189 * fract(dot(pixel, vec2<f32>(0.06711056, 0.00583715))));
+    return max(color * (1.0 - gone) + (noise - 0.5) / 255.0, vec4<f32>(0.0));
+}
+
 fn to_clip(position: vec2<f32>) -> vec2<f32> {
     return (position - globals.center) * globals.clip_per_unit;
 }
@@ -26,6 +53,7 @@ fn to_clip(position: vec2<f32>) -> vec2<f32> {
 struct FillOutput {
     @builtin(position) position: vec4<f32>,
     @location(0) @interpolate(flat) color: vec4<f32>,
+    @location(1) fade: vec2<f32>,
 };
 
 @vertex
@@ -33,17 +61,19 @@ fn vs_fill(@location(0) position: vec2<f32>, @location(1) feature: u32) -> FillO
     var out: FillOutput;
     out.position = vec4<f32>(to_clip(position), 0.0, 1.0);
     out.color = textureLoad(feature_colors, vec2<i32>(i32(feature), 0), 0);
+    out.fade = to_fade(position);
     return out;
 }
 
 @fragment
 fn fs_fill(in: FillOutput) -> @location(0) vec4<f32> {
-    return in.color;
+    return faded(in.color, in.fade, in.position.xy);
 }
 
 struct LineOutput {
     @builtin(position) position: vec4<f32>,
     @location(0) @interpolate(flat) color: vec4<f32>,
+    @location(1) fade: vec2<f32>,
 };
 
 // Hvert linjestykke er én instans. De seks hjørnene i firkanten regnes ut i
@@ -74,12 +104,14 @@ fn vs_line(
     let position_px = base + direction * along + normal * side * half_width;
 
     var out: LineOutput;
-    out.position = vec4<f32>(position_px / half_viewport, 0.0, 1.0);
+    let clip = position_px / half_viewport;
+    out.position = vec4<f32>(clip, 0.0, 1.0);
     out.color = color;
+    out.fade = to_fade(clip / globals.clip_per_unit + globals.center);
     return out;
 }
 
 @fragment
 fn fs_line(in: LineOutput) -> @location(0) vec4<f32> {
-    return in.color;
+    return faded(in.color, in.fade, in.position.xy);
 }

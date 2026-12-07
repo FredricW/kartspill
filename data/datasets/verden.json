@@ -8,31 +8,37 @@
     {
       "id": "europa",
       "topojson": ".cache/work/europa.topojson",
+      "projection": { "laea": [53, 14] },
       "unit": 10.0
     },
     {
       "id": "afrika",
       "topojson": ".cache/work/afrika.topojson",
+      "projection": { "laea": [1, 17] },
       "unit": 20.0
     },
     {
       "id": "asia",
       "topojson": ".cache/work/asia.topojson",
+      "projection": { "laea": [30, 88] },
       "unit": 20.0
     },
     {
       "id": "nord-amerika",
       "topojson": ".cache/work/nord-amerika.topojson",
+      "projection": { "laea": [42, -96] },
       "unit": 20.0
     },
     {
       "id": "sor-amerika",
       "topojson": ".cache/work/sor-amerika.topojson",
+      "projection": { "laea": [-21, -60] },
       "unit": 20.0
     },
     {
       "id": "oseania",
       "topojson": ".cache/work/oseania.topojson",
+      "projection": { "laea": [-17, 152] },
       "unit": 20.0
     }
   ],

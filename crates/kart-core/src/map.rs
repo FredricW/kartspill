@@ -2,6 +2,7 @@
 
 use crate::geo::point_in_triangle;
 use crate::pack::{Pack, Side, decode_points};
+use crate::projection::Projection;
 
 /// Verdien som står for omgivelser i [`LoadedMap::vertex_units`].
 pub const CONTEXT: u32 = u32::MAX;
@@ -9,6 +10,7 @@ pub const CONTEXT: u32 = u32::MAX;
 const GRID: usize = 96;
 
 pub struct LoadedMap {
+    pub projection: Projection,
     pub positions: Vec<[f32; 2]>,
     /// Minste enhet per punkt, eller [`CONTEXT`].
     pub vertex_units: Vec<u32>,
@@ -88,6 +90,7 @@ impl LoadedMap {
         }
 
         Some(Self {
+            projection: geometry.projection,
             positions,
             vertex_units,
             indices,

@@ -6,6 +6,7 @@ use kart_core::pack::{
     Arc, Board, Facts, Feature, Level, Lod, MapGeometry, Names, Pack, PackMeta, RoadCategory,
     RoadKind, RoadLink, Roads, Section, Shape, Side, Source, encode_points,
 };
+use kart_core::projection::Projection;
 use serde_json::Value;
 use std::collections::BTreeMap;
 
@@ -24,6 +25,7 @@ pub fn build(definition_path: &str, out_path: &str) -> Result<()> {
         None => vec![serde_json::json!({
             "id": dataset,
             "topojson": definition["topojson"],
+            "projection": definition["projection"],
             "unit": definition["unit"],
         })],
     };
@@ -32,6 +34,8 @@ pub fn build(definition_path: &str, out_path: &str) -> Result<()> {
         let id = map["id"].as_str().context("kart uten id")?.to_string();
         let path = map["topojson"].as_str().context("kart uten topojson")?;
         let unit = map["unit"].as_f64().context("kart uten unit")? as f32;
+        let projection = projection(&map["projection"])
+            .with_context(|| format!("kartet {id} mangler projection, eller den er ukjent"))?;
         let topology: Value = serde_json::from_str(
             &std::fs::read_to_string(path).with_context(|| path.to_string())?,
         )?;
@@ -43,7 +47,12 @@ pub fn build(definition_path: &str, out_path: &str) -> Result<()> {
             topology["objects"]["map"]["geometries"].is_array(),
             "{path} mangler laget map"
         );
-        sources.push(MapSource { id, unit, topology });
+        sources.push(MapSource {
+            id,
+            projection,
+            unit,
+            topology,
+        });
     }
 
     // Enhetene er alle som finnes på minst ett kart, sortert på kode, så
@@ -619,8 +628,22 @@ pub fn build(definition_path: &str, out_path: &str) -> Result<()> {
     Ok(())
 }
 
+/// Projeksjonen i en datasettdefinisjon: `{"utm": 33}` eller
+/// `{"laea": [breddegrad, lengdegrad]}`. Den må være den
+/// `tools/pipeline/build.sh` projiserer kartet med.
+fn projection(value: &Value) -> Option<Projection> {
+    if let Some(zone) = value["utm"].as_u64() {
+        return (1..=60)
+            .contains(&zone)
+            .then_some(Projection::Utm { zone: zone as u8 });
+    }
+    let [lat, lon] = point(&value["laea"])?;
+    Some(Projection::Laea { lat, lon })
+}
+
 struct MapSource {
     id: String,
+    projection: Projection,
     unit: f32,
     topology: Value,
 }
@@ -810,6 +833,7 @@ fn build_map(
     Ok(BuiltMap {
         geometry: MapGeometry {
             id: source.id.clone(),
+            projection: source.projection,
             unit,
             bounds,
             lods: vec![Lod {

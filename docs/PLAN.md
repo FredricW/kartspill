@@ -367,7 +367,7 @@ Valgene bak formatet:
 - **Koordinatene er heltall i et rutenett per kart**, lagret som forskjeller fra forrige punkt. postcard lagrer små tall i én byte, så filene blir små uten egen komprimering.
 - **Delte grenser lagres én gang.** Det sparer plass og gjør at grenselinjer tegnes én gang.
 - **Trekantene lages når pakken bygges.** Da kan de valideres, og appen slipper arbeidet ved oppstart.
-- **Projeksjonen følger med**, så appen senere kan plassere en lengde- og breddegrad på kartet, for eksempel et landemerke.
+- **Projeksjonen følger med**, så appen kan gå mellom et sted på kartet og lengde- og breddegraden. Gradnettet bak kartet bruker den, og et landemerke kan plasseres med den senere. Den står i datasettdefinisjonen som `projection` og må være den `tools/pipeline/build.sh` projiserer kartet med: UTM for Norge og Lamberts flatetro asimutalprojeksjon for verdensdelene.
 - **Hodet har et kjennemerke og en formatversjon**, så en gammel app kan avvise en fil den ikke forstår med en ordentlig feilmelding.
 - **En liten katalog legges ved siden av pakkene.** Den lister brett, utgaver og omriss til miniatyrer, så startskjermen kan tegnes uten å lese hele pakker.
 
@@ -470,6 +470,8 @@ Rekkefølgen er hav, omgivelser, flater, terrenglag, indre grenser, kyst og ytre
 | Farge per enhet | Én liten tekstur med én piksel per enhet. Når et svar gis, skrives noen få piksler, og geometrien røres ikke. |
 | Terrenglag | Trekanter i én statisk buffer per kart, tegnet med samme skygger som flatene. Hvert punkt bærer nummeret til laget sitt, og fargen ligger i en tekstur med én piksel per lag. Et lag som er slått av, tegnes ikke. |
 | Grenser | Hvert linjestykke er en instans som utvides i skjermrommet. Bredden er lik på alle zoomnivåer, og kanten utjevnes i fragmentskyggeren. |
+| Demping rundt brettet | En liten tekstur over hele kartet sier hvor sterkt det tegnes: fullt på brettet og svakere jo lenger unna, og mot kanten av kartet. Den regnes ut fra avstanden til brettet når kartet lastes, og fragmentskyggeren ganger flater, terrenglag og grenser med den. På naturkart regnes avstanden fra alle naturflatene, for landet de ligger i er omgivelser. |
+| Gradnettet bak kartet | Lengde- og breddegrader som streker fra egui, regnet ut fra projeksjonen i kartpakken, så de følger kameraet. Avstanden er en toerpotens i grader, så rutene deles i to når kartet zoomes inn, og de nye strekene kommer gradvis. |
 | Ringer og nåler | Instanser med avstandsfelt, alltid like store på skjermen. |
 | Etiketter | Tekst fra egui, plassert ved etikettpunktet. |
 

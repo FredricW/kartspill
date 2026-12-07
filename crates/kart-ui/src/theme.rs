@@ -4,6 +4,8 @@
 //! rutenett bak kartet og fire dempede toner som skiller naboflater.
 
 use egui::{Color32, Stroke};
+use kart_core::fade::Fade;
+use kart_core::map::LoadedMap;
 use kart_core::pack::Side;
 use kart_core::terrain::{LayerKind, LoadedTerrain};
 use kart_render::LineStyle;
@@ -16,8 +18,14 @@ pub const TOUCH: f32 = 44.0;
 pub const CARD_RADIUS: u8 = 10;
 pub const BUTTON_RADIUS: u8 = 7;
 pub const LABEL_RADIUS: u8 = 5;
-/// Avstanden mellom strekene i rutenettet bak kartet, i skjermpunkter.
+/// Den minste avstanden mellom de tydelige strekene i gradnettet bak kartet,
+/// i skjermpunkter. Gradnettet følger kartet, så avstanden vokser til det
+/// dobbelte før rutene deles i to.
 pub const GRID: f32 = 24.0;
+/// Hvor langt fra naturflatene kartet har full styrke, som andel av
+/// utstrekningen deres. Landet de ligger i er omgivelser i kartpakken, og
+/// skal synes selv om det er et stykke til nærmeste fjord eller innsjø.
+const NATURE_CLEAR: f32 = 0.12;
 
 /// Om appen følger systemet eller holder seg til ett utseende.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -207,6 +215,17 @@ pub fn set_appearance(ctx: &egui::Context, appearance: Appearance) {
         Appearance::Light => egui::ThemePreference::Light,
         Appearance::Dark => egui::ThemePreference::Dark,
     });
+}
+
+/// Hvor sterkt kartet tegnes rundt et brett: fullt på flatene `in_board`
+/// velger blant de minste enhetene, og svakere jo lenger unna. På et kart
+/// med naturflater regnes alle flatene med, for de viser hvor landet er.
+pub fn fade(map: &LoadedMap, nature: bool, in_board: impl Fn(u32) -> bool) -> Fade {
+    if nature {
+        Fade::around(map, |_| true, NATURE_CLEAR)
+    } else {
+        Fade::around(map, in_board, 0.0)
+    }
 }
 
 /// Hvordan en grense tegnes. `group` gir flaten en enhet hører til, og
