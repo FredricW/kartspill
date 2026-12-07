@@ -1,0 +1,241 @@
+//! Linjen med fakta som vises når svaret er gitt: folketall, areal, høyde,
+//! plassen på brettet og hvor forekomsten ligger.
+
+use kart_core::map::LoadedMap;
+use kart_core::pack::{Board, Facts, Pack};
+
+use crate::text::Lang;
+
+/// Faktaene om `feature` på brettet, som én linje. `None` når spillet ikke
+/// vet noe om den.
+pub fn line(
+    pack: &Pack,
+    map: &LoadedMap,
+    board: &Board,
+    feature: u32,
+    lang: Lang,
+) -> Option<String> {
+    let level = pack.levels.get(board.level as usize)?;
+    let this = level.features.get(feature as usize)?;
+    let facts = &this.facts;
+    let mut parts: Vec<String> = Vec::new();
+
+    if let Some(capital) = &facts.capital {
+        parts.push(format!(
+            "{} {}",
+            lang.pick("Hovedstad", "Capital"),
+            lang.name(capital)
+        ));
+    }
+    if let Some(height) = facts.height {
+        parts.push(format!(
+            "{} {}",
+            count(height.into(), lang),
+            lang.pick("moh.", "m")
+        ));
+    }
+    if let Some(population) = facts.population {
+        parts.push(format!(
+            "{} {}",
+            people(population.into(), lang),
+            lang.pick("innb.", "people")
+        ));
+    }
+    if let Some(km2) = facts.area {
+        parts.push(format!("{} km²", area(km2, lang)));
+    }
+    if let Some((place, of)) = rank(level.features.as_slice(), board, facts) {
+        parts.push(format!(
+            "{} {place} {} {of}",
+            lang.pick("nr.", "no."),
+            lang.pick("av", "of")
+        ));
+    }
+    if let Some((last, first)) = facts.within.split_last() {
+        // «Østfold, Vestfold og Akershus».
+        parts.push(if first.is_empty() {
+            last.clone()
+        } else {
+            format!("{} {} {last}", first.join(", "), lang.pick("og", "and"))
+        });
+    }
+
+    let name_of = |level: u32, feature: u32| {
+        let feature = pack
+            .levels
+            .get(level as usize)?
+            .features
+            .get(feature as usize)?;
+        Some((lang.name(&feature.names), feature.parent))
+    };
+    if level.backdrop.is_some() {
+        // Et sted: enheten det ligger i, og gruppen over.
+        let at = *pack
+            .maps
+            .get(board.map as usize)?
+            .anchors
+            .get(board.level as usize)?
+            .get(feature as usize)?;
+        // Utenfor alle flater: små øystater har et punkt, men ingen flate.
+        // Da er det enheten med samme kode.
+        let unit = map.unit_at(at).or_else(|| {
+            let units = &pack.levels.first()?.features;
+            Some(units.iter().position(|unit| unit.code == this.code)? as u32)
+        });
+        if let Some((unit, parent)) = unit.and_then(|unit| name_of(0, unit)) {
+            if unit != lang.name(&this.names) {
+                parts.push(unit.to_string());
+            }
+            if let Some((parent, _)) = parent.and_then(|parent| name_of(1, parent)) {
+                parts.push(parent.to_string());
+            }
+        }
+    } else if board.level == 0 {
+        // En enhet: gruppen den hører til, hvis brettet har flere grupper.
+        let shared = board.features.iter().all(|&other| {
+            level.features.get(other as usize).map(|other| other.parent) == Some(this.parent)
+        });
+        let parent = this.parent.and_then(|parent| name_of(1, parent));
+        if let Some((parent, _)) =
+            parent.filter(|(name, _)| !shared && *name != lang.name(&this.names))
+        {
+            parts.push(parent.to_string());
+        }
+    } else if let Some(below) = pack.levels.get(board.level as usize - 1) {
+        // En gruppe: hvor mange den har under seg.
+        let members = below
+            .features
+            .iter()
+            .filter(|member| member.parent == Some(feature))
+            .count();
+        if members > 1 {
+            parts.push(format!(
+                "{members} {}",
+                lang.name(&below.name).to_lowercase()
+            ));
+        }
+    }
+
+    (!parts.is_empty()).then(|| parts.join(" · "))
+}
+
+/// Plassen blant forekomstene på brettet, og hvor mange de er.
+/// Fjell rangeres etter høyde. Flater uten folketall rangeres etter areal.
+fn rank(
+    features: &[kart_core::pack::Feature],
+    board: &Board,
+    facts: &Facts,
+) -> Option<(usize, usize)> {
+    let measure = |facts: &Facts| match (facts.height, facts.population) {
+        (Some(height), _) => Some(f32::from(height)),
+        (None, None) => facts.area,
+        (None, Some(_)) => None,
+    };
+    let mine = measure(facts)?;
+    let mut ahead = 0;
+    for &other in &board.features {
+        // Mangler én målet, sier plassen ingenting.
+        if measure(&features.get(other as usize)?.facts)? > mine {
+            ahead += 1;
+        }
+    }
+    (board.features.len() > 1).then_some((ahead + 1, board.features.len()))
+}
+
+/// Et heltall med skille mellom tusener.
+fn count(value: u64, lang: Lang) -> String {
+    let digits = value.to_string();
+    let mut out = String::new();
+    for (index, digit) in digits.chars().enumerate() {
+        if index > 0 && (digits.len() - index).is_multiple_of(3) {
+            // Hardt mellomrom, så tallet ikke deles over to linjer.
+            out.push_str(lang.pick("\u{a0}", ","));
+        }
+        out.push(digit);
+    }
+    out
+}
+
+fn decimal(value: f64, decimals: usize, lang: Lang) -> String {
+    format!("{value:.decimals$}").replace('.', lang.pick(",", "."))
+}
+
+/// Et folketall. Fra en million og opp kortes det til millioner eller
+/// milliarder.
+fn people(value: u64, lang: Lang) -> String {
+    let millions = value as f64 / 1e6;
+    if millions >= 1000.0 {
+        format!(
+            "{} {}",
+            decimal(millions / 1000.0, 2, lang),
+            lang.pick("mrd.", "billion")
+        )
+    } else if millions >= 1.0 {
+        format!(
+            "{} {}",
+            decimal(millions, usize::from(millions < 100.0), lang),
+            lang.pick("mill.", "million")
+        )
+    } else {
+        count(value, lang)
+    }
+}
+
+/// Et areal i kvadratkilometer. Små arealer får én desimal.
+fn area(km2: f32, lang: Lang) -> String {
+    if km2 < 10.0 {
+        decimal(km2.into(), 1, lang)
+    } else {
+        count(km2.round() as u64, lang)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn numbers_follow_the_language() {
+        assert_eq!(count(291_940, Lang::Nb), "291\u{a0}940");
+        assert_eq!(count(291_940, Lang::En), "291,940");
+        assert_eq!(count(825, Lang::Nb), "825");
+        assert_eq!(people(5_360_000, Lang::Nb), "5,4 mill.");
+        assert_eq!(people(328_000_000, Lang::En), "328 million");
+        assert_eq!(people(1_400_000_000, Lang::Nb), "1,40 mrd.");
+        assert_eq!(area(3.44, Lang::Nb), "3,4");
+        assert_eq!(area(385_207.0, Lang::En), "385,207");
+    }
+
+    #[test]
+    fn rank_counts_the_larger_ones_on_the_board() {
+        let feature = |area: f32| kart_core::pack::Feature {
+            entity: String::new(),
+            code: String::new(),
+            names: Default::default(),
+            parent: None,
+            water: false,
+            facts: Facts {
+                area: Some(area),
+                ..Facts::default()
+            },
+        };
+        let features = [feature(5.0), feature(9.0), feature(2.0), feature(7.0)];
+        let board = Board {
+            id: String::new(),
+            name: Default::default(),
+            map: 0,
+            level: 0,
+            section: Default::default(),
+            features: vec![0, 1, 3],
+        };
+        assert_eq!(rank(&features, &board, &features[0].facts), Some((3, 3)));
+        assert_eq!(rank(&features, &board, &features[1].facts), Some((1, 3)));
+        // Folketall betyr at flaten ikke er natur, og da rangeres den ikke.
+        let town = Facts {
+            population: Some(10),
+            area: Some(5.0),
+            ..Facts::default()
+        };
+        assert_eq!(rank(&features, &board, &town), None);
+    }
+}

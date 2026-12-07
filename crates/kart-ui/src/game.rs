@@ -84,6 +84,11 @@ pub struct Game {
     flash: Option<(u32, f64)>,
     /// Meldingen nederst, og om den er god nytt.
     toast: Option<(String, bool)>,
+    /// Navnet på forekomsten i meldingen, og fakta om den.
+    trivia: Option<(String, String)>,
+    /// Faktaene om forrige forekomst. De blir stående mens neste spørsmål
+    /// stilles, så de kan leses uten at runden stopper opp.
+    previous: Option<String>,
     advance_at: Option<f64>,
     text: String,
     typing: bool,
@@ -241,6 +246,8 @@ impl Game {
             camera_target: None,
             flash: None,
             toast: None,
+            trivia: None,
+            previous: None,
             advance_at: None,
             text: String::new(),
             typing,
@@ -260,6 +267,12 @@ impl Game {
 
     fn name(&self, lang: Lang, feature: u32) -> &str {
         lang.name(&self.pack.levels[self.session.level as usize].features[feature as usize].names)
+    }
+
+    fn trivia(&self, lang: Lang, feature: u32) -> Option<(String, String)> {
+        let board = &self.pack.boards[self.session.config.board];
+        let line = crate::trivia::line(&self.pack, &self.map, board, feature, lang)?;
+        Some((self.name(lang, feature).to_string(), line))
     }
 
     fn anchor(&self, feature: u32) -> [f32; 2] {
@@ -333,6 +346,8 @@ impl Game {
                         )
                     };
                     self.toast = Some((text, true));
+                    self.trivia = self.trivia(lang, feature);
+                    self.previous = None;
                     self.advance_at = Some(now + ADVANCE_SECONDS);
                 }
                 Effect::Wrong { picked } => {
@@ -353,6 +368,7 @@ impl Game {
                         (Mode::Name, _) => lang.pick("Feil", "Wrong").to_string(),
                     };
                     self.toast = Some((text, false));
+                    self.trivia = None;
                 }
                 Effect::Reveal { feature } => {
                     self.states[feature as usize] = FeatureState::Missed;
@@ -362,6 +378,8 @@ impl Game {
                         self.name(lang, feature)
                     );
                     self.toast = Some((text, false));
+                    self.trivia = self.trivia(lang, feature);
+                    self.previous = None;
                 }
                 Effect::Focus { feature } => self.pending_focus = Some(feature),
                 Effect::SaveProgress => {}
@@ -374,6 +392,10 @@ impl Game {
     fn next(&mut self, lang: Lang, now: f64) -> bool {
         self.advance_at = None;
         self.toast = None;
+        self.previous = self
+            .trivia
+            .take()
+            .map(|(name, line)| format!("{} {name} · {line}", lang.pick("Forrige:", "Previous:")));
         self.text.clear();
         self.act(Action::Next, lang, now)
     }
@@ -870,6 +892,13 @@ impl Game {
                     if let Some((text, good)) = &self.toast {
                         let color = if *good { palette.good } else { palette.bad };
                         ui.label(egui::RichText::new(text).color(color));
+                    }
+                    let facts = match (&self.trivia, &self.previous) {
+                        (Some((_, line)), _) => Some(line),
+                        (None, previous) => previous.as_ref(),
+                    };
+                    if let Some(facts) = facts {
+                        ui.label(egui::RichText::new(facts).small().color(palette.ink_soft));
                     }
                     match self.session.phase {
                         Phase::Asking => match self.session.config.mode {

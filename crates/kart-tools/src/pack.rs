@@ -3,8 +3,8 @@
 
 use anyhow::{Context, Result, bail, ensure};
 use kart_core::pack::{
-    Arc, Board, Feature, Level, Lod, MapGeometry, Names, Pack, PackMeta, RoadCategory, RoadKind,
-    RoadLink, Roads, Section, Shape, Side, Source, encode_points,
+    Arc, Board, Facts, Feature, Level, Lod, MapGeometry, Names, Pack, PackMeta, RoadCategory,
+    RoadKind, RoadLink, Roads, Section, Shape, Side, Source, encode_points,
 };
 use serde_json::Value;
 use std::collections::BTreeMap;
@@ -130,6 +130,13 @@ pub fn build(definition_path: &str, out_path: &str) -> Result<()> {
     };
     let level_names = |key: &str| names_from(&definition[key]["name"]);
     let unit_level_id = level_id("unit_level");
+    // Faktafilen har tall per nivå og kode. Se tools/pipeline/fakta.py.
+    let facts: Value = match definition["facts"].as_str() {
+        Some(path) => {
+            serde_json::from_str(&std::fs::read_to_string(path).with_context(|| path.to_string())?)?
+        }
+        None => Value::Null,
+    };
     let mut unit_features = Vec::new();
     for (code, properties) in &units {
         let code = code.as_str();
@@ -181,14 +188,10 @@ pub fn build(definition_path: &str, out_path: &str) -> Result<()> {
                 )
                 .copied(),
             water: properties["water"] == true,
+            facts: facts_of(&facts, &unit_level_id, code)?,
         });
     }
-    let mut levels = vec![Level {
-        id: unit_level_id,
-        name: level_names("unit_level"),
-        features: unit_features,
-        backdrop: None,
-    }];
+    let mut levels = Vec::new();
     if parent_level.is_some() {
         let id = level_id("parent_level");
         let features = parents
@@ -203,8 +206,14 @@ pub fn build(definition_path: &str, out_path: &str) -> Result<()> {
                 },
                 parent: None,
                 water: false,
+                facts: group_facts(
+                    unit_features
+                        .iter()
+                        .filter(|unit| unit.parent == Some(parent_index[code]))
+                        .map(|unit| &unit.facts),
+                ),
             })
-            .collect();
+            .collect::<Vec<_>>();
         levels.push(Level {
             id,
             name: level_names("parent_level"),
@@ -212,6 +221,15 @@ pub fn build(definition_path: &str, out_path: &str) -> Result<()> {
             backdrop: None,
         });
     }
+    levels.insert(
+        0,
+        Level {
+            id: unit_level_id,
+            name: level_names("unit_level"),
+            features: unit_features,
+            backdrop: None,
+        },
+    );
 
     let unit_parents: Vec<Option<u32>> = levels[0].features.iter().map(|f| f.parent).collect();
     let group_count = parent_level.map(|_| parents.len());
@@ -381,14 +399,17 @@ pub fn build(definition_path: &str, out_path: &str) -> Result<()> {
             name: names_from(&point_level["name"]),
             features: features
                 .into_iter()
-                .map(|(code, names)| Feature {
-                    entity: registry.id(id, &code),
-                    code,
-                    names,
-                    parent: None,
-                    water: false,
+                .map(|(code, names)| {
+                    Ok(Feature {
+                        entity: registry.id(id, &code),
+                        facts: facts_of(&facts, id, &code)?,
+                        code,
+                        names,
+                        parent: None,
+                        water: false,
+                    })
                 })
-                .collect(),
+                .collect::<Result<_>>()?,
             backdrop: Some(backdrop),
         });
     }
@@ -804,6 +825,45 @@ fn build_map(
         present,
         vertices: vertices.len(),
     })
+}
+
+/// Faktaene for én forekomst, fra faktafilen. Uten oppføring er de tomme.
+fn facts_of(facts: &Value, level: &str, code: &str) -> Result<Facts> {
+    let entry = &facts[level][code];
+    if entry.is_null() {
+        return Ok(Facts::default());
+    }
+    for key in entry.as_object().into_iter().flatten().map(|(key, _)| key) {
+        ensure!(
+            ["population", "area", "height", "capital", "within"].contains(&key.as_str()),
+            "ukjent faktum {key} for {level} {code}"
+        );
+    }
+    Ok(Facts {
+        population: entry["population"].as_u64().map(|value| value as u32),
+        area: entry["area"].as_f64().map(|value| value as f32),
+        height: entry["height"].as_u64().map(|value| value as u16),
+        capital: entry["capital"]
+            .is_object()
+            .then(|| names_from(&entry["capital"])),
+        within: entry["within"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|value| value.as_str().map(String::from))
+            .collect(),
+    })
+}
+
+/// Faktaene for en gruppe: summen av folketall og areal i enhetene, hvis
+/// alle har dem.
+fn group_facts<'a>(members: impl Iterator<Item = &'a Facts>) -> Facts {
+    let members: Vec<&Facts> = members.collect();
+    Facts {
+        population: members.iter().map(|facts| facts.population).sum(),
+        area: members.iter().map(|facts| facts.area).sum(),
+        ..Facts::default()
+    }
 }
 
 fn point(value: &Value) -> Option<[f64; 2]> {

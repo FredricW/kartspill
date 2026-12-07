@@ -1,0 +1,172 @@
+#!/usr/bin/env python3
+"""Lager faktafilene som `kart-tools pack` leser: tallene spillet viser om
+en forekomst når svaret er gitt.
+
+    fakta.py norge    folketall og areal per kommune (SSB), høyden til fjell
+    fakta.py natur    arealet til innsjøer, øyer og isbreer, og fylket de ligger i
+    fakta.py verden   folketall, areal og hovedstad per land
+
+En faktafil er `{nivå: {kode: {population, area, height, within, capital}}}`.
+Svar fra nettet lagres i .cache/sources, så neste bygg ikke trenger nett.
+Kjøres fra roten av repoet, etter at build.sh har skrevet råfilene.
+"""
+
+import csv
+import json
+import sys
+import urllib.request
+from pathlib import Path
+
+SOURCES = Path(".cache/sources")
+WORK = Path(".cache/work")
+AGENT = {"User-Agent": "kartspill-pipeline/1.0", "Content-Type": "application/json"}
+# Året SSB-tallene gjelder for: folketall og areal per 1. januar.
+SSB_YEAR = "2026"
+# En flate hører til et fylke når minst så mye av den ligger der.
+MIN_SHARE = 0.15
+
+
+def cached(path, build):
+    """Leser `path`, eller bygger innholdet og lagrer det."""
+    if path.exists():
+        return json.loads(path.read_text())
+    value = build()
+    path.write_text(json.dumps(value, ensure_ascii=False, indent=1, sort_keys=True) + "\n")
+    return value
+
+
+def write(name, facts):
+    path = WORK / f"{name}-fakta.json"
+    path.write_text(json.dumps(facts, ensure_ascii=False, indent=1, sort_keys=True) + "\n")
+    print(f"{path}: " + ", ".join(f"{len(codes)} {level}" for level, codes in facts.items()))
+
+
+def ssb(table, query):
+    """Henter en SSB-tabell og gir `{kommunenummer: sum av verdiene}`."""
+    body = {
+        "query": [
+            {"code": code, "selection": {"filter": kind, "values": values}}
+            for code, kind, values in query
+        ],
+        "response": {"format": "json-stat2"},
+    }
+    request = urllib.request.Request(
+        f"https://data.ssb.no/api/v0/no/table/{table}",
+        data=json.dumps(body).encode(),
+        headers=AGENT,
+    )
+    with urllib.request.urlopen(request, timeout=60) as response:
+        data = json.load(response)
+    # Regionen er første dimensjon. Resten summeres.
+    regions = data["dimension"]["Region"]["category"]["index"]
+    per_region = len(data["value"]) // len(regions)
+    totals = {}
+    for code, index in regions.items():
+        values = data["value"][index * per_region : (index + 1) * per_region]
+        if len(code) == 4 and all(value is not None for value in values):
+            totals[code] = sum(values)
+    return totals
+
+
+def round_to(value, digits):
+    """Runder til `digits` gjeldende sifre."""
+    if value == 0:
+        return 0
+    text = f"{value:.{digits - 1}e}"
+    return float(text)
+
+
+def norge():
+    everywhere = ("Region", "all", ["*"])
+    year = ("Tid", "item", [SSB_YEAR])
+    population = cached(
+        SOURCES / f"ssb_folketall_{SSB_YEAR}.json",
+        lambda: ssb("07459", [everywhere, year]),
+    )
+    # Land og ferskvann til sammen, i kvadratkilometer.
+    area = cached(
+        SOURCES / f"ssb_areal_{SSB_YEAR}.json",
+        lambda: ssb("09280", [everywhere, ("Arealtype", "all", ["*"]), year]),
+    )
+    units = json.loads((WORK / "norge_land.geojson").read_text())["features"]
+    kommuner = {}
+    for unit in units:
+        code = unit["properties"]["code"]
+        if code not in population or code not in area:
+            sys.exit(f"SSB mangler tall for kommune {code} i {SSB_YEAR}")
+        kommuner[code] = {"population": population[code], "area": round(area[code], 1)}
+
+    peaks = json.loads((WORK / "natur-fjell.geojson").read_text())["features"]
+    # Noen fjell har ingen høyde i N1000. De står uten fakta.
+    fjell = {
+        peak["properties"]["code"]: {"height": int(peak["properties"]["rank"])}
+        for peak in peaks
+        if peak["properties"]["rank"] > 0
+    }
+    write("norge", {"kommune": kommuner, "fjell": fjell})
+
+
+def natur():
+    # Arealet står i de ferdige kartene, etter at flatene er trukket fra hverandre.
+    area = {}
+    for name in ("land", "fjord"):
+        topology = json.loads((WORK / f"natur-{name}.topojson").read_text())
+        for geometry in topology["objects"]["map"]["geometries"]:
+            properties = geometry["properties"]
+            if properties["kind"] == "unit":
+                area[properties["code"]] = properties["rank"]
+
+    facts = {}
+    for kind in ("innsjo", "isbre", "oy", "fjord"):
+        # Arealet av hver flate i hvert fylke, fra build.sh.
+        shares = {}
+        with open(WORK / f"natur-{kind}-fylker.csv", newline="") as file:
+            for row in csv.DictReader(file):
+                county = row["fylkesnavn"].split(" - ")[0]
+                by_county = shares.setdefault(row["code"], {})
+                by_county[county] = by_county.get(county, 0.0) + float(row["km2"])
+        for code, by_county in shares.items():
+            if code not in area:
+                continue  # flaten ble for liten til å komme med på kartet
+            total = sum(by_county.values())
+            ranked = sorted(by_county.items(), key=lambda item: -item[1])
+            fact = {"within": [county for county, km2 in ranked[:3] if km2 >= total * MIN_SHARE]}
+            # Fjordflatene er satt sammen av fjordkatalogens deler og sier
+            # lite om hvor stor fjorden er, så de får ikke areal.
+            if kind != "fjord":
+                km2 = area[code]
+                fact["area"] = round(km2, 1) if km2 < 100 else round(km2)
+            facts[code] = fact
+    write("norge-natur", {"natur": facts})
+
+
+def verden():
+    people, area = {}, {}
+    with open(WORK / "ne-land-fakta.csv", newline="") as file:
+        for row in csv.DictReader(file):
+            code = row["code"]
+            people[code] = people.get(code, 0) + float(row["pop"] or 0)
+            area[code] = area.get(code, 0) + float(row["km2"] or 0)
+    capitals = json.loads((WORK / "hovedsteder.geojson").read_text())["features"]
+    capital_of = {capital["properties"]["code"]: capital["properties"] for capital in capitals}
+
+    land = {}
+    for code in sorted(people):
+        fact = {}
+        if people[code] > 0:
+            fact["population"] = int(round_to(people[code], 3))
+        # Arealet regnes fra kartet, og det er for grovt for de minste statene.
+        if area[code] >= 100:
+            fact["area"] = int(round_to(area[code], 3))
+        if code in capital_of:
+            capital = capital_of[code]
+            fact["capital"] = {"nb": capital["name_nb"], "en": capital["name_en"]}
+        land[code] = fact
+    write("verden", {"land": land})
+
+
+if __name__ == "__main__":
+    commands = {"norge": norge, "natur": natur, "verden": verden}
+    if len(sys.argv) != 2 or sys.argv[1] not in commands:
+        sys.exit(__doc__)
+    commands[sys.argv[1]]()
