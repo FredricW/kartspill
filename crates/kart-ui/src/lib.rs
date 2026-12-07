@@ -5,6 +5,7 @@ mod minimap;
 mod route;
 pub mod text;
 pub mod theme;
+mod touch;
 mod trivia;
 
 use std::collections::BTreeMap;
