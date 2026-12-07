@@ -512,28 +512,61 @@ pub fn build(definition_path: &str, out_path: &str) -> Result<()> {
             }
             None => board["codes"].as_array(),
         };
-        if board["per_parent"] == true {
-            for (parent_index, parent) in levels[1].features.iter().enumerate() {
-                let members: Vec<u32> = levels[0]
-                    .features
-                    .iter()
-                    .enumerate()
-                    .filter(|(_, feature)| feature.parent == Some(parent_index as u32))
-                    .map(|(index, _)| index as u32)
-                    .collect();
+        // Et brett per fylke: `per_parent` deler enhetene etter nivået over,
+        // og `per_within` etter områdene faktaene sier forekomsten ligger i.
+        // En fjord på en fylkesgrense er da med i begge fylkene.
+        let per_parent = board["per_parent"] == true;
+        let per_within = board["per_within"] == true;
+        if per_parent || per_within {
+            let group = board["group"]
+                .is_object()
+                .then(|| names_from(&board["group"]))
+                .with_context(|| format!("brettet {id} deles opp, men har ingen group"))?;
+            // Navnet på hver del på bokmål og engelsk, og forekomstene i den.
+            let mut parts: Vec<(String, [String; 2], Vec<u32>)> = Vec::new();
+            if per_parent {
+                ensure!(
+                    level == 0,
+                    "brettet {id} har per_parent, men spør ikke om enheter"
+                );
+                for (parent_index, parent) in levels[1].features.iter().enumerate() {
+                    let members = all
+                        .iter()
+                        .copied()
+                        .filter(|&feature| {
+                            levels[0].features[feature as usize].parent == Some(parent_index as u32)
+                        })
+                        .collect();
+                    let names = [parent.names.nb.clone(), parent.names.en.clone()];
+                    parts.push((parent.code.clone(), names, members));
+                }
+            } else {
+                let mut areas: BTreeMap<&str, Vec<u32>> = BTreeMap::new();
+                for &feature in &all {
+                    for area in &levels[level].features[feature as usize].facts.within {
+                        areas.entry(area).or_default().push(feature);
+                    }
+                }
+                for (area, members) in areas {
+                    let names = [area.to_string(), area.to_string()];
+                    parts.push((slug(area), names, members));
+                }
+            }
+            for (code, [nb, en], members) in parts {
                 if members.len() < 4 {
                     continue; // for få til en runde
                 }
                 boards.push(Board {
-                    id: format!("{id}-{}", parent.code),
+                    id: format!("{id}-{code}"),
                     name: Names {
-                        nb: name.nb.replace("{}", &parent.names.nb),
-                        en: name.en.replace("{}", &parent.names.en),
+                        nb: name.nb.replace("{}", &nb),
+                        en: name.en.replace("{}", &en),
                         alt: vec![],
                     },
                     map: map as u32,
-                    level: 0,
+                    level: level as u32,
                     section,
+                    group: Some(group.clone()),
                     features: members,
                 });
             }
@@ -553,6 +586,7 @@ pub fn build(definition_path: &str, out_path: &str) -> Result<()> {
                 map: map as u32,
                 level: level as u32,
                 section,
+                group: None,
                 features,
             });
         } else {
@@ -562,6 +596,7 @@ pub fn build(definition_path: &str, out_path: &str) -> Result<()> {
                 map: map as u32,
                 level: level as u32,
                 section,
+                group: None,
                 features: all,
             });
         }
@@ -892,6 +927,20 @@ fn group_facts<'a>(members: impl Iterator<Item = &'a Facts>) -> Facts {
 
 pub(crate) fn point(value: &Value) -> Option<[f64; 2]> {
     Some([value.get(0)?.as_f64()?, value.get(1)?.as_f64()?])
+}
+
+/// Navnet med små bokstaver og bindestreker, til bruk i en brett-id.
+fn slug(name: &str) -> String {
+    name.to_lowercase()
+        .chars()
+        .map(|c| match c {
+            'æ' => 'e',
+            'ø' => 'o',
+            'å' => 'a',
+            c if c.is_alphanumeric() => c,
+            _ => '-',
+        })
+        .collect()
 }
 
 fn names_from(value: &Value) -> Names {

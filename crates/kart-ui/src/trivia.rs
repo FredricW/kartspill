@@ -226,6 +226,7 @@ mod tests {
             map: 0,
             level: 0,
             section: Default::default(),
+            group: None,
             features: vec![0, 1, 3],
         };
         assert_eq!(rank(&features, &board, &features[0].facts), Some((3, 3)));

@@ -156,6 +156,7 @@ impl Planner {
             map: self.map as u32,
             level,
             section: Section::Route,
+            group: None,
             features,
         };
 

@@ -307,7 +307,7 @@ impl App {
                     .iter()
                     .enumerate()
                     .filter(|(_, board)| board.section == section)
-                    .partition(|(_, board)| !board.id.contains("-i-"));
+                    .partition(|(_, board)| board.group.is_none());
                 for (board_index, board) in main {
                     let row = BoardRow {
                         pack,
@@ -317,12 +317,15 @@ impl App {
                     };
                     row.show(ui, lang, palette, &self.settings, &mut start);
                 }
-                if !sub.is_empty() {
-                    let title = lang.pick("Kommuner per fylke", "Municipalities by county");
-                    egui::CollapsingHeader::new(theme::label(title, palette.ink))
-                        .id_salt(("sub", pack_index))
+                // Brett i samme gruppe står etter hverandre i pakken.
+                for group in sub.chunk_by(|(_, a), (_, b)| a.group == b.group) {
+                    let Some(title) = &group[0].1.group else {
+                        continue;
+                    };
+                    egui::CollapsingHeader::new(theme::label(lang.name(title), palette.ink))
+                        .id_salt(("sub", pack_index, &title.nb))
                         .show(ui, |ui| {
-                            for (board_index, board) in sub {
+                            for &(board_index, board) in group {
                                 let row = BoardRow {
                                     pack,
                                     pack_index,

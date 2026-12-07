@@ -10,7 +10,7 @@ use serde::{Deserialize, Serialize};
 use crate::projection::Projection;
 
 pub const MAGIC: &[u8; 8] = b"KARTPACK";
-pub const FORMAT_VERSION: u16 = 6;
+pub const FORMAT_VERSION: u16 = 7;
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Pack {
@@ -182,6 +182,9 @@ pub struct Board {
     pub level: u32,
     /// Hvor på startskjermen brettet hører hjemme.
     pub section: Section,
+    /// Satt når brettet er ett av flere like, som kommunene i hvert fylke.
+    /// Startskjermen samler dem under dette navnet.
+    pub group: Option<Names>,
     /// Forekomstene det spørres om, som indekser i nivået.
     pub features: Vec<u32>,
 }
@@ -348,6 +351,7 @@ pub(crate) mod tests {
                 map: 0,
                 level: 0,
                 section: Section::Areas,
+                group: None,
                 features: vec![0, 1],
             }],
         }

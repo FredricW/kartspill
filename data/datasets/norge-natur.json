@@ -75,6 +75,20 @@
       "theme": "fjord"
     },
     {
+      "id": "fjorder-i",
+      "name": {
+        "nb": "Fjorder i {}",
+        "en": "Fjords in {}"
+      },
+      "map": "fjord",
+      "theme": "fjord",
+      "per_within": true,
+      "group": {
+        "nb": "Fjorder per fylke",
+        "en": "Fjords by county"
+      }
+    },
+    {
       "id": "innsjoer-storste",
       "name": {
         "nb": "Norges største innsjøer",
