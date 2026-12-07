@@ -108,6 +108,20 @@
       "theme": "innsjo"
     },
     {
+      "id": "innsjoer-i",
+      "name": {
+        "nb": "Innsjøer i {}",
+        "en": "Lakes in {}"
+      },
+      "map": "land",
+      "theme": "innsjo",
+      "per_within": true,
+      "group": {
+        "nb": "Innsjøer per fylke",
+        "en": "Lakes by county"
+      }
+    },
+    {
       "id": "oyer-storste",
       "name": {
         "nb": "Norges største øyer",
@@ -125,6 +139,20 @@
       },
       "map": "land",
       "theme": "oy"
+    },
+    {
+      "id": "oyer-i",
+      "name": {
+        "nb": "Øyer i {}",
+        "en": "Islands in {}"
+      },
+      "map": "land",
+      "theme": "oy",
+      "per_within": true,
+      "group": {
+        "nb": "Øyer per fylke",
+        "en": "Islands by county"
+      }
     },
     {
       "id": "isbreer",
