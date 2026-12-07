@@ -298,6 +298,7 @@ mod tests {
         };
         let geometry = MapGeometry {
             id: "test".into(),
+            projection: crate::projection::Projection::Utm { zone: 33 },
             unit: 1.0,
             bounds: [0.0, 0.0, 10_000.0, 10_000.0],
             lods: vec![],

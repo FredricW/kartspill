@@ -53,6 +53,8 @@ norge() {
 laea() { echo "+proj=laea +lat_0=$1 +lon_0=$2 +ellps=WGS84 +units=m +no_defs"; }
 
 # Hver verdensdel har en flatetro projeksjon med sentrum midt i verdensdelen.
+# Appen trenger projeksjonen for å tegne lengde- og breddegrader, så den står
+# også som `projection` i data/datasets. Endres den her, må den endres der.
 projeksjon() {
   case "$1" in
     europa) laea 53 14 ;;

@@ -7,8 +7,10 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::projection::Projection;
+
 pub const MAGIC: &[u8; 8] = b"KARTPACK";
-pub const FORMAT_VERSION: u16 = 5;
+pub const FORMAT_VERSION: u16 = 6;
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Pack {
@@ -90,6 +92,8 @@ pub struct Facts {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct MapGeometry {
     pub id: String,
+    /// Projeksjonen kartet er laget i. Kartenheter er meter i den.
+    pub projection: Projection,
     /// Kartenheter per heltallssteg i koordinatene.
     pub unit: f32,
     /// `[min_x, min_y, max_x, max_y]` i kartenheter. y vokser nedover.
@@ -322,6 +326,7 @@ pub(crate) mod tests {
             }],
             maps: vec![MapGeometry {
                 id: "test".into(),
+                projection: Projection::Utm { zone: 33 },
                 unit: 0.5,
                 bounds: [0.0, 0.0, 20.0, 10.0],
                 lods: vec![Lod {

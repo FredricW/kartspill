@@ -5,6 +5,7 @@
   "revision": 1,
   "facts": ".cache/work/norge-fakta.json",
   "topojson": ".cache/work/norge.topojson",
+  "projection": { "utm": 33 },
   "unit": 1.0,
   "expect_units": 357,
   "expect_parents": 15,

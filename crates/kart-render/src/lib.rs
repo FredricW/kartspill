@@ -7,6 +7,7 @@
 use std::ops::Range;
 
 use kart_core::camera::Camera;
+use kart_core::fade::Fade;
 use kart_core::map::{CONTEXT, LoadedMap};
 use kart_core::pack::Side;
 use kart_core::terrain::LoadedTerrain;
@@ -43,12 +44,17 @@ struct Globals {
     viewport_px: [f32; 2],
     pixels_per_point: f32,
     _pad: f32,
+    fade_origin: [f32; 2],
+    fade_per_unit: [f32; 2],
 }
 
 pub struct MapRenderer {
     fill_pipeline: wgpu::RenderPipeline,
     line_pipeline: wgpu::RenderPipeline,
     bind_group_layout: wgpu::BindGroupLayout,
+    fade_layout: wgpu::BindGroupLayout,
+    fade_sampler: wgpu::Sampler,
+    fade: FadeScene,
     globals: wgpu::Buffer,
     scene: Option<Scene>,
     terrain: Option<TerrainScene>,
@@ -71,6 +77,14 @@ struct ResolvedTarget {
     multisampled: wgpu::TextureView,
     resolved: wgpu::TextureView,
     bind_group: wgpu::BindGroup,
+}
+
+/// Styrken kartet tegnes med på hvert sted.
+struct FadeScene {
+    bind_group: wgpu::BindGroup,
+    /// Hjørnet til teksturen i kartenheter, og én delt på størrelsen.
+    origin: [f32; 2],
+    per_unit: [f32; 2],
 }
 
 /// Det som er lastet opp for ett kart.
@@ -158,9 +172,36 @@ impl MapRenderer {
                 },
             ],
         });
+        let fade_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("map fade bind group layout"),
+            entries: &[
+                wgpu::BindGroupLayoutEntry {
+                    binding: 0,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                        multisampled: false,
+                    },
+                    count: None,
+                },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 1,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                    count: None,
+                },
+            ],
+        });
+        let fade_sampler = device.create_sampler(&wgpu::SamplerDescriptor {
+            label: Some("map fade sampler"),
+            mag_filter: wgpu::FilterMode::Linear,
+            min_filter: wgpu::FilterMode::Linear,
+            ..Default::default()
+        });
         let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("map pipeline layout"),
-            bind_group_layouts: &[Some(&bind_group_layout)],
+            bind_group_layouts: &[Some(&bind_group_layout), Some(&fade_layout)],
             immediate_size: 0,
         });
         let pipeline = |label: &str,
@@ -288,6 +329,9 @@ impl MapRenderer {
             fill_pipeline,
             line_pipeline,
             bind_group_layout,
+            fade: FadeScene::new(device, &fade_layout, &fade_sampler, None),
+            fade_layout,
+            fade_sampler,
             globals,
             scene: None,
             terrain: None,
@@ -369,6 +413,17 @@ impl MapRenderer {
             return;
         }
         write_colors(queue, &scene.colors, colors);
+    }
+
+    /// Setter hvor sterkt kartet tegnes på hvert sted, eller full styrke
+    /// overalt. Styrken gjelder flater, terrenglag og grenser.
+    pub fn set_fade(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, fade: Option<&Fade>) {
+        self.fade = FadeScene::new(
+            device,
+            &self.fade_layout,
+            &self.fade_sampler,
+            fade.map(|fade| (queue, fade)),
+        );
     }
 
     /// Laster opp terrenglagene som tegnes oppå flatene og under grensene,
@@ -482,6 +537,8 @@ impl MapRenderer {
             ],
             pixels_per_point,
             _pad: 0.0,
+            fade_origin: self.fade.origin,
+            fade_per_unit: self.fade.per_unit,
         };
         queue.write_buffer(&self.globals, 0, bytemuck::bytes_of(&globals));
     }
@@ -595,6 +652,7 @@ impl MapRenderer {
     fn draw(&self, pass: &mut wgpu::RenderPass<'_>) {
         let Some(scene) = &self.scene else { return };
         pass.set_bind_group(0, &scene.bind_group, &[]);
+        pass.set_bind_group(1, &self.fade.bind_group, &[]);
         pass.set_pipeline(&self.fill_pipeline);
         pass.set_vertex_buffer(0, scene.vertices.slice(..));
         pass.set_index_buffer(scene.indices.slice(..), wgpu::IndexFormat::Uint32);
@@ -616,6 +674,76 @@ impl MapRenderer {
             pass.set_pipeline(&self.line_pipeline);
             pass.set_vertex_buffer(0, lines.slice(..));
             pass.draw(0..6, 0..*count);
+        }
+    }
+}
+
+impl FadeScene {
+    /// Teksturen har det som er borte, altså det motsatte av styrken. En ny
+    /// tekstur er nullet, så uten `fade` har kartet full styrke overalt.
+    fn new(
+        device: &wgpu::Device,
+        layout: &wgpu::BindGroupLayout,
+        sampler: &wgpu::Sampler,
+        fade: Option<(&wgpu::Queue, &Fade)>,
+    ) -> Self {
+        let fade = fade.filter(|(_, fade)| {
+            fade.size[0] * fade.size[1] > 0
+                && fade.values.len() as u32 == fade.size[0] * fade.size[1]
+        });
+        let (size, bounds) = match fade {
+            Some((_, fade)) => (fade.size, fade.bounds),
+            None => ([1, 1], [0.0, 0.0, 1.0, 1.0]),
+        };
+        let descriptor = wgpu::TextureDescriptor {
+            label: Some("map fade"),
+            size: wgpu::Extent3d {
+                width: size[0],
+                height: size[1],
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::R8Unorm,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+            view_formats: &[],
+        };
+        let texture = match fade {
+            Some((queue, fade)) => {
+                let gone: Vec<u8> = fade.values.iter().map(|strength| 255 - strength).collect();
+                device.create_texture_with_data(
+                    queue,
+                    &descriptor,
+                    wgpu::util::TextureDataOrder::LayerMajor,
+                    &gone,
+                )
+            }
+            None => device.create_texture(&descriptor),
+        };
+        let bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("map fade"),
+            layout,
+            entries: &[
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: wgpu::BindingResource::TextureView(
+                        &texture.create_view(&wgpu::TextureViewDescriptor::default()),
+                    ),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: wgpu::BindingResource::Sampler(sampler),
+                },
+            ],
+        });
+        Self {
+            bind_group,
+            origin: [bounds[0], bounds[1]],
+            per_unit: [
+                1.0 / (bounds[2] - bounds[0]).max(f32::MIN_POSITIVE),
+                1.0 / (bounds[3] - bounds[1]).max(f32::MIN_POSITIVE),
+            ],
         }
     }
 }

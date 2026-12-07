@@ -9,11 +9,13 @@
     {
       "id": "land",
       "topojson": ".cache/work/natur-land.topojson",
+      "projection": { "utm": 33 },
       "unit": 1.0
     },
     {
       "id": "fjord",
       "topojson": ".cache/work/natur-fjord.topojson",
+      "projection": { "utm": 33 },
       "unit": 1.0
     }
   ],

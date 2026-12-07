@@ -2,11 +2,14 @@
 #![forbid(unsafe_code)]
 
 pub mod camera;
+pub mod fade;
 pub mod game;
 pub mod geo;
+pub mod graticule;
 pub mod map;
 pub mod names;
 pub mod pack;
+pub mod projection;
 pub mod route;
 pub mod terrain;
 pub mod tint;

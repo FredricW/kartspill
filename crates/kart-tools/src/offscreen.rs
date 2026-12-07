@@ -142,6 +142,11 @@ pub fn preview(pack_path: &str, board_id: &str, out_path: &str, options: &Option
         }
         flags
     };
+    // Omgivelsene svinner hen slik de gjør i spillet.
+    let fade = theme::fade(&map, board.section == Section::Nature, |unit| {
+        group[unit as usize].is_some_and(|feature| in_board[feature as usize])
+    });
+    renderer.set_fade(&device, &queue, Some(&fade));
     let tints = [
         [168, 213, 162, 255],
         [201, 214, 163, 255],

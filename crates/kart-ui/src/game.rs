@@ -5,9 +5,12 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use egui::{Align2, FontId, Key, Rect, Sense, Stroke, pos2, vec2};
 use kart_core::camera::Camera;
+use kart_core::fade::Fade;
 use kart_core::game::{Action, Effect, Mode, Phase, Session, SessionConfig};
+use kart_core::graticule;
 use kart_core::map::LoadedMap;
 use kart_core::pack::{Pack, Section, Side};
+use kart_core::projection::Projection;
 use kart_core::route::Route;
 use kart_core::terrain::LoadedTerrain;
 use kart_render::MapRenderer;
@@ -77,6 +80,8 @@ pub struct Game {
     points: bool,
     /// Flatene som hører til brettet og derfor får farge.
     area_in_board: Vec<bool>,
+    /// Hvor sterkt kartet tegnes rundt brettet.
+    fade: Arc<Fade>,
     /// Paletten kartet sist ble lastet opp med.
     uploaded_with: Option<&'static Palette>,
     in_board: Vec<bool>,
@@ -235,6 +240,13 @@ impl Game {
         });
         let tints = kart_core::tint::color_graph(area_count, neighbors, 4);
 
+        let fade = theme::fade(&map, board.section == Section::Nature, |unit| {
+            group_of_unit
+                .get(unit as usize)
+                .and_then(|&area| area_in_board.get(area as usize))
+                .is_some_and(|&in_board| in_board)
+        });
+
         let session = Session::new(&pack, config)?;
         let pending_focus = match session.config.mode {
             Mode::Name => session.question().map(|question| question.feature),
@@ -250,6 +262,7 @@ impl Game {
             route: None,
             points,
             area_in_board,
+            fade: Arc::new(fade),
             uploaded_with: None,
             in_board,
             feature_bounds,
@@ -726,13 +739,14 @@ impl Game {
             self.colors = Arc::new(self.colors(palette, now, false));
             self.colors_upload = next_upload();
         }
-        grid(ui, rect, palette);
+        grid(ui, rect, &camera, &self.map.projection, palette);
         ui.painter().add(egui_wgpu::Callback::new_paint_callback(
             rect,
             MapCallback {
                 camera,
                 map: self.map.clone(),
                 terrain: self.terrain.clone(),
+                fade: self.fade.clone(),
                 group_of_unit: self.group_of_unit.clone(),
                 palette,
                 shore: self.pack.boards[self.session.config.board].section == Section::Nature,
@@ -1118,20 +1132,22 @@ impl Game {
     }
 }
 
-/// Bakgrunnen bak kartet: et svakt rutenett som står stille.
-fn grid(ui: &egui::Ui, rect: Rect, palette: &Palette) {
+/// Bakgrunnen bak kartet: et svakt gradnett av lengde- og breddegrader, som
+/// følger kartet når det flyttes og zoomes.
+fn grid(ui: &egui::Ui, rect: Rect, camera: &Camera, projection: &Projection, palette: &Palette) {
     let painter = ui.painter_at(rect);
     painter.rect_filled(rect, 0.0, palette.bg);
-    let stroke = Stroke::new(1.0, palette.grid);
-    let mut x = rect.min.x + theme::GRID;
-    while x < rect.max.x {
-        painter.vline(x.round(), rect.y_range(), stroke);
-        x += theme::GRID;
-    }
-    let mut y = rect.min.y + theme::GRID;
-    while y < rect.max.y {
-        painter.hline(rect.x_range(), y.round(), stroke);
-        y += theme::GRID;
+    let mut lines = graticule::lines(camera, projection, theme::GRID);
+    // De svake strekene tegnes først, så de tydelige ligger hele oppå.
+    lines.sort_by(|a, b| a.strength.total_cmp(&b.strength));
+    for line in lines {
+        let color = palette.bg.lerp_to_gamma(palette.grid, line.strength);
+        let points = line
+            .points
+            .iter()
+            .map(|point| pos2(rect.min.x + point[0], rect.min.y + point[1]))
+            .collect();
+        painter.add(egui::Shape::line(points, Stroke::new(1.0, color)));
     }
 }
 
@@ -1147,6 +1163,7 @@ struct MapCallback {
     camera: Camera,
     map: Arc<LoadedMap>,
     terrain: Option<Arc<LoadedTerrain>>,
+    fade: Arc<Fade>,
     /// Flaten hver enhet hører til. Grenser tegnes bare mellom ulike flater.
     group_of_unit: Arc<Vec<u32>>,
     /// Strekfargene ligger i geometrien, så paletten følger kartet.
@@ -1187,6 +1204,7 @@ impl egui_wgpu::CallbackTrait for MapCallback {
             // Rendereren deles av rundene, så et kart uten terrenglag må
             // fjerne dem forrige kart hadde.
             renderer.set_terrain(device, self.terrain.as_deref());
+            renderer.set_fade(device, queue, Some(&self.fade));
         }
         if new_map || uploaded.colors != self.colors_upload {
             renderer.set_colors(queue, &self.colors);
