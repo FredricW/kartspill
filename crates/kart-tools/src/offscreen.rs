@@ -97,6 +97,17 @@ pub fn preview(pack_path: &str, board_id: &str, out_path: &str, options: &Option
         .palette
         .or(terrain.is_some().then_some(&theme::LIGHT));
 
+    let in_board: Vec<bool> = {
+        let is_points = area_level != board.level;
+        let mut flags = vec![is_points; pack.levels[area_level as usize].features.len()];
+        if !is_points {
+            board
+                .features
+                .iter()
+                .for_each(|&feature| flags[feature as usize] = true);
+        }
+        flags
+    };
     let started = Instant::now();
     let mut renderer = MapRenderer::new(&device, FORMAT, SAMPLES);
     renderer.set_map(&device, &map, |sides| match (palette, sides) {
@@ -104,6 +115,7 @@ pub fn preview(pack_path: &str, board_id: &str, out_path: &str, options: &Option
             palette,
             sides,
             |unit| group[unit as usize],
+            |unit| group[unit as usize].is_some_and(|feature| in_board[feature as usize]),
             board.section == Section::Nature,
         ),
         (None, [Side::Unit(a), Side::Unit(b)]) => (group[a as usize] != group[b as usize])
@@ -131,17 +143,6 @@ pub fn preview(pack_path: &str, board_id: &str, out_path: &str, options: &Option
         let colors = theme::terrain_colors(palette, options.layers, terrain);
         renderer.set_terrain_colors(&queue, &colors);
     }
-    let in_board: Vec<bool> = {
-        let is_points = area_level != board.level;
-        let mut flags = vec![is_points; pack.levels[area_level as usize].features.len()];
-        if !is_points {
-            board
-                .features
-                .iter()
-                .for_each(|&feature| flags[feature as usize] = true);
-        }
-        flags
-    };
     // Omgivelsene svinner hen slik de gjør i spillet.
     let fade = theme::fade(&map, board.section == Section::Nature, |unit| {
         group[unit as usize].is_some_and(|feature| in_board[feature as usize])
