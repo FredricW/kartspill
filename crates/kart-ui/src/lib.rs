@@ -4,6 +4,7 @@ mod game;
 mod route;
 pub mod text;
 pub mod theme;
+mod trivia;
 
 use std::collections::BTreeMap;
 use std::sync::Arc;

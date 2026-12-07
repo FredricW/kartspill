@@ -41,8 +41,8 @@ data-fetch:
     cd .cache/sources && curl -sSf -o cldr_en.json https://raw.githubusercontent.com/unicode-org/cldr-json/main/cldr-json/cldr-localenames-full/main/en/territories.json
 
 # Bygger kartpakkene i assets/packs. Krever GDAL, Python 3, og `bun install` i
-# tools/pipeline. Navn på hovedsteder og stedet til norske byer hentes fra
-# nettet første gang og lagres i .cache/sources.
+# tools/pipeline. Navn på hovedsteder, stedet til norske byer og tall fra SSB
+# hentes fra nettet første gang og lagres i .cache/sources.
 data: 
     tools/pipeline/build.sh
     cargo run --release -p kart-tools -- pack data/datasets/verden.json assets/packs/verden-2026.kartpack

@@ -3,6 +3,7 @@
   "valid_from": "2026-01-01",
   "label": "2026",
   "revision": 1,
+  "facts": ".cache/work/norge-fakta.json",
   "topojson": ".cache/work/norge.topojson",
   "unit": 1.0,
   "expect_units": 357,
@@ -26,6 +27,12 @@
       "license": "CC BY 4.0",
       "attribution": "© Kartverket",
       "url": "https://www.kartverket.no/api-og-data/stedsnavndata"
+    },
+    {
+      "name": "Statistisk sentralbyrå (folketall og areal, tabell 07459 og 09280)",
+      "license": "NLOD 2.0",
+      "attribution": "© Statistisk sentralbyrå",
+      "url": "https://www.ssb.no/statbank"
     }
   ],
   "unit_level": {

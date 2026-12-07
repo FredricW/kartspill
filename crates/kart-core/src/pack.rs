@@ -8,7 +8,7 @@
 use serde::{Deserialize, Serialize};
 
 pub const MAGIC: &[u8; 8] = b"KARTPACK";
-pub const FORMAT_VERSION: u16 = 4;
+pub const FORMAT_VERSION: u16 = 5;
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Pack {
@@ -70,6 +70,21 @@ pub struct Feature {
     /// Flaten er vann, som en fjord eller en innsjø. Utenfor brettet tegnes
     /// den som hav og ikke som land.
     pub water: bool,
+    pub facts: Facts,
+}
+
+/// Det spillet forteller om en forekomst når svaret er gitt. Alt er valgfritt.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Facts {
+    pub population: Option<u32>,
+    /// Kvadratkilometer.
+    pub area: Option<f32>,
+    /// Meter over havet.
+    pub height: Option<u16>,
+    pub capital: Option<Names>,
+    /// Områdene forekomsten ligger i, for eksempel fylker. Det den har mest
+    /// av seg i, står først.
+    pub within: Vec<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -292,6 +307,7 @@ pub(crate) mod tests {
                         names: names("Alfa"),
                         parent: None,
                         water: false,
+                        facts: Facts::default(),
                     },
                     Feature {
                         entity: "t2".into(),
@@ -299,6 +315,7 @@ pub(crate) mod tests {
                         names: names("Beta"),
                         parent: None,
                         water: false,
+                        facts: Facts::default(),
                     },
                 ],
                 backdrop: None,

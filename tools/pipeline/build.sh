@@ -299,11 +299,33 @@ veier() {
   (cd "$root" && tools/pipeline/punkter.py steder)
 }
 
+# Tallene spillet viser om en forekomst når svaret er gitt. Kjøres etter
+# kartene, fordi den leser filene de skriver.
+fakta() {
+  local kind
+  # Folketall og areal per land. Arealet regnes på kula, før projeksjon.
+  "$ms" "$ne" \
+    -each 'code = ISO_A2_EH == "AX" ? "FI" : (ADM0_A3 == "USG" ? "CU" : (ISO_A2_EH == "-99" ? ADM0_A3 : ISO_A2_EH)), pop = POP_EST, km2 = this.area / 1e6' \
+    -filter-fields code,pop,km2 \
+    -o "$work/ne-land-fakta.csv"
+  # Hvor mye av hver naturflate som ligger i hvert fylke. Fylkesflatene går
+  # ut i sjøen, så fjorder og øyer får også et fylke.
+  "$ms" "$work/n1000_admin.geojson" -dissolve fylkesnavn -o "$work/fylker-sjo.geojson"
+  for kind in innsjo isbre oy fjord; do
+    "$ms" -i "$work/natur-$kind-flater.geojson" "$work/fylker-sjo.geojson" combine-files \
+      -union fields=code,fylkesnavn \
+      -each 'km2=this.area/1e6' \
+      -filter '!!code && !!fylkesnavn' \
+      -o "$work/natur-$kind-fylker.csv"
+  done
+  (cd "$root" && tools/pipeline/fakta.py norge && tools/pipeline/fakta.py natur && tools/pipeline/fakta.py verden)
+}
+
 case "${1:-alle}" in
   norge) norge ;;
-  europa | afrika | asia | oseania | verden | hovedsteder | byer | natur | veier) "$1" ;;
+  europa | afrika | asia | oseania | verden | hovedsteder | byer | natur | veier | fakta) "$1" ;;
   nord-amerika) nord_amerika ;;
   sor-amerika) sor_amerika ;;
-  alle) norge; byer; veier; natur; verden ;;
-  *) echo "bruk: build.sh [norge|natur|verden|<verdensdel>|alle]" >&2; exit 1 ;;
+  alle) norge; byer; veier; natur; verden; fakta ;;
+  *) echo "bruk: build.sh [norge|natur|verden|<verdensdel>|fakta|alle]" >&2; exit 1 ;;
 esac

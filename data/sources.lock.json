@@ -52,5 +52,17 @@
     "license": "NLOD 2.0, © Miljødirektoratet",
     "sha256": "e56c2a625d61faac5efd8a32f201cce0787d1b436089821f39770a565642845e",
     "retrieved": "2026-12-06"
+  },
+  "ssb_folketall_2026.json": {
+    "url": "https://data.ssb.no/api/v0/no/table/07459 (folketall per kommune 1. januar 2026, hentet av tools/pipeline/fakta.py)",
+    "license": "NLOD 2.0, © Statistisk sentralbyrå",
+    "sha256": "6779e63a9954aafb489be06d85ccb94ffa110bcfb96cf97881d9e07f226001f2",
+    "retrieved": "2026-12-07"
+  },
+  "ssb_areal_2026.json": {
+    "url": "https://data.ssb.no/api/v0/no/table/09280 (areal av land og ferskvann per kommune 2026, hentet av tools/pipeline/fakta.py)",
+    "license": "NLOD 2.0, © Statistisk sentralbyrå",
+    "sha256": "c2034db3c191c8df6ab1c27d06033aeab350ef2567e26b3974989a8d70cb920f",
+    "retrieved": "2026-12-07"
   }
 }
