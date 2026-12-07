@@ -143,7 +143,11 @@
         "en": "Municipalities in {}"
       },
       "level": 0,
-      "per_parent": true
+      "per_parent": true,
+      "group": {
+        "nb": "Kommuner per fylke",
+        "en": "Municipalities by county"
+      }
     }
   ],
   "point_levels": [
