@@ -11,6 +11,7 @@ use kart_core::pack::{Pack, Section, Side};
 use kart_core::route::Route;
 use kart_render::{LineStyle, MapRenderer};
 
+use crate::minimap::{self, Minimap};
 use crate::text::Lang;
 use crate::theme::{self, Palette};
 
@@ -99,6 +100,7 @@ pub struct Game {
     colors: Arc<Vec<[u8; 4]>>,
     colors_upload: u64,
     pending_focus: Option<u32>,
+    minimap: Minimap,
 }
 
 impl Game {
@@ -258,6 +260,7 @@ impl Game {
             colors: Arc::default(),
             colors_upload: 0,
             pending_focus,
+            minimap: Minimap::new(board_bounds),
         })
     }
 
@@ -400,7 +403,9 @@ impl Game {
         self.act(Action::Next, lang, now)
     }
 
-    fn colors(&self, palette: &Palette, now: f64) -> Vec<[u8; 4]> {
+    /// Fargen til hver minste enhet, og til slutt omgivelsene. Med `plain`
+    /// får flatene bare tonen sin, uten spørsmål og svar.
+    fn colors(&self, palette: &Palette, now: f64, plain: bool) -> Vec<[u8; 4]> {
         let asked = self.asked();
         let flashing = self.flashing(now);
         let areas = &self.pack.levels[self.pack.area_level(self.session.level) as usize].features;
@@ -422,6 +427,13 @@ impl Game {
                 }
                 let tint =
                     palette.tints[self.tints[feature as usize] as usize % palette.tints.len()];
+                if plain {
+                    // I minikartet er flatene små, så tonen trekkes mot
+                    // kystfargen for å skille seg fra bakgrunnen.
+                    return [0, 1, 2, 3].map(|channel| {
+                        ((tint[channel] as u16 * 3 + palette.coast[channel] as u16 * 2) / 5) as u8
+                    });
+                }
                 if self.points {
                     // Svarene vises på stedene, ikke på flatene bak.
                     return tint;
@@ -668,7 +680,7 @@ impl Game {
             self.colors_dirty = true;
         }
         if std::mem::take(&mut self.colors_dirty) {
-            self.colors = Arc::new(self.colors(palette, now));
+            self.colors = Arc::new(self.colors(palette, now, false));
             self.colors_upload = next_upload();
         }
         grid(ui, rect, palette);
@@ -688,10 +700,33 @@ impl Game {
 
         self.overlays(ui, rect, &camera, lang, palette, now);
         let safe = ctx.content_rect().intersect(rect);
-        if self.prompt(ui, safe, lang, palette) {
+        let (quit, prompt) = self.prompt(ui, safe, lang, palette);
+        if quit {
             return Outcome::Quit;
         }
-        finished |= self.answers(ui, safe, lang, now, palette);
+        let (done, answers) = self.answers(ui, safe, lang, now, palette);
+        finished |= done;
+
+        // Minikartet får fargene uten spørsmål og svar, så det ikke røper noe.
+        let scene = minimap::Scene {
+            safe,
+            prompt,
+            answers,
+            map: &self.map,
+            route: self.route.as_ref().map(|route| route.points.as_slice()),
+            camera: &camera,
+            zoom: camera.scale / board_camera.scale,
+            palette,
+        };
+        let mut minimap = std::mem::replace(&mut self.minimap, Minimap::new(self.board_bounds));
+        let go_to = minimap.show(ui, &scene, || self.colors(palette, now, true));
+        self.minimap = minimap;
+        if let Some(center) = go_to {
+            // Et trykk eller drag i minikartet flytter utsnittet dit.
+            self.camera = Some(Camera { center, ..camera });
+            self.camera_target = None;
+            ctx.request_repaint();
+        }
 
         if finished {
             Outcome::Finished(self.summary(lang, now))
@@ -812,11 +847,12 @@ impl Game {
         }
     }
 
-    /// Kortet øverst med spørsmålet. Gir `true` hvis spilleren vil tilbake.
-    fn prompt(&self, ui: &egui::Ui, safe: Rect, lang: Lang, palette: &Palette) -> bool {
+    /// Kortet øverst med spørsmålet. Gir `true` hvis spilleren vil tilbake, og
+    /// hvor kortet står.
+    fn prompt(&self, ui: &egui::Ui, safe: Rect, lang: Lang, palette: &Palette) -> (bool, Rect) {
         let mut quit = false;
         let width = (safe.width() - 24.0).min(520.0);
-        egui::Area::new(egui::Id::unique("prompt"))
+        let area = egui::Area::new(egui::Id::unique("prompt"))
             .fixed_pos(pos2(safe.center().x - width / 2.0, safe.min.y + 10.0))
             .show(ui.ctx(), |ui| {
                 theme::card(palette).show(ui, |ui| {
@@ -867,10 +903,10 @@ impl Game {
                     });
                 });
             });
-        quit
+        (quit, area.response.rect)
     }
 
-    /// Svarene nederst. Gir `true` når runden er ferdig.
+    /// Svarene nederst. Gir `true` når runden er ferdig, og hvor kortet står.
     fn answers(
         &mut self,
         ui: &egui::Ui,
@@ -878,12 +914,12 @@ impl Game {
         lang: Lang,
         now: f64,
         palette: &Palette,
-    ) -> bool {
+    ) -> (bool, Rect) {
         let mut finished = false;
         let width = (safe.width() - 24.0).min(520.0);
         let mut action = None;
         let mut go_next = false;
-        egui::Area::new(egui::Id::unique("answers"))
+        let area = egui::Area::new(egui::Id::unique("answers"))
             .pivot(Align2::CENTER_BOTTOM)
             .fixed_pos(pos2(safe.center().x, safe.max.y - 12.0))
             .show(ui.ctx(), |ui| {
@@ -991,7 +1027,7 @@ impl Game {
         if go_next {
             finished |= self.next(lang, now);
         }
-        finished
+        (finished, area.response.rect)
     }
 }
 
