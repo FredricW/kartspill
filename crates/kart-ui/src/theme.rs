@@ -37,6 +37,7 @@ pub enum Appearance {
 }
 
 /// Alle fargene i ett utseende.
+#[derive(Clone, Copy)]
 pub struct Palette {
     /// Bakgrunnen, også bak kartet.
     pub bg: Color32,

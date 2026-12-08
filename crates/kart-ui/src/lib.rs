@@ -1,6 +1,8 @@
 //! Skjermer og komponenter. Kjenner egui, men ikke eframe eller plattformen.
 
 mod game;
+mod home;
+mod icon;
 mod minimap;
 mod route;
 pub mod text;
@@ -30,8 +32,10 @@ pub struct Settings {
     pub count: usize,
     /// Skriv svaret i stedet for å velge blant fire.
     pub typing: bool,
-    /// Hvilke brett startskjermen viser.
-    pub section: Section,
+    /// Modusen som er valgt på temasidene.
+    pub mode: Mode,
+    /// Brettene som sist ble spilt, nyeste først.
+    pub recent: Vec<Recent>,
     /// Terrenglagene som tegnes oppå kartet.
     pub layers: Layers,
     /// Kodene til stedene den siste ruten gikk mellom.
@@ -39,6 +43,18 @@ pub struct Settings {
     /// Beste resultat per brett og modus: riktige på første forsøk og antall spørsmål.
     pub best: BTreeMap<String, (usize, usize)>,
 }
+
+/// Et brett som nylig er spilt. Brettet huskes på datasettet og id-en, så
+/// det finnes igjen når kartpakkene byttes ut.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Recent {
+    pub dataset: String,
+    pub board: String,
+    pub mode: Mode,
+}
+
+/// Så mange brett forsiden husker.
+const RECENT: usize = 3;
 
 /// Hvilke terrenglag som er slått på. Et lag vises på kartene som har det.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -84,6 +100,8 @@ pub(crate) fn note_text_field(ctx: &egui::Context, rect: egui::Rect) {
 
 enum Screen {
     Home,
+    /// Brettene i ett tema.
+    Theme(home::Theme),
     Settings,
     Game(Box<game::Game>),
     Result(game::Summary),
@@ -96,7 +114,11 @@ pub struct App {
     screen: Screen,
     rounds_started: u64,
     themed: bool,
-    /// Ruteplanleggeren lages første gang veifanen vises.
+    /// Temaet arket på forsiden er åpent for.
+    sheet: Option<home::Theme>,
+    /// Temasiden spilleren kom fra, og går tilbake til når runden avbrytes.
+    came_from: Option<home::Theme>,
+    /// Ruteplanleggeren lages første gang veisiden vises.
     planner: Option<route::Planner>,
     planner_tried: bool,
 }
@@ -117,6 +139,8 @@ impl App {
             screen: Screen::Home,
             rounds_started: 0,
             themed: false,
+            sheet: None,
+            came_from: None,
             planner: None,
             planner_tried: false,
         }
@@ -144,6 +168,7 @@ impl App {
             strict_spelling: false,
         };
         let terrain = self.terrain_for(&self.packs[pack], board);
+        self.remember(pack, board, mode);
         if let Some(mut game) = game::Game::new(
             pack,
             self.packs[pack].clone(),
@@ -164,6 +189,25 @@ impl App {
         }
     }
 
+    /// Legger brettet først blant de sist spilte. Veibrettene lages på nytt
+    /// for hver rute og huskes ikke.
+    fn remember(&mut self, pack: usize, board: usize, mode: Mode) {
+        let pack = &self.packs[pack];
+        let board = &pack.boards[board];
+        if board.section == Section::Route {
+            return;
+        }
+        let recent = Recent {
+            dataset: pack.meta.dataset.clone(),
+            board: board.id.clone(),
+            mode,
+        };
+        let list = &mut self.settings.recent;
+        list.retain(|other| (&other.dataset, &other.board) != (&recent.dataset, &recent.board));
+        list.insert(0, recent);
+        list.truncate(RECENT);
+    }
+
     /// Terrenglagene til kartet et brett spilles på, pakket ut. Når alle
     /// lagene er slått av, lastes ingenting.
     fn terrain_for(&self, pack: &Pack, board: usize) -> Option<Arc<LoadedTerrain>> {
@@ -178,7 +222,7 @@ impl App {
         LoadedTerrain::from_region(region).map(Arc::new)
     }
 
-    /// Feltene for fra og til på veifanen. Brettene for ruten legges i pakken
+    /// Feltene for fra og til på veisiden. Brettene for ruten legges i pakken
     /// med veinettet, så de vises og spilles som alle andre brett.
     fn route_panel(&mut self, ui: &mut egui::Ui, lang: Lang, palette: &Palette) {
         let mut changed = false;
@@ -222,10 +266,25 @@ impl App {
 
         match &mut self.screen {
             Screen::Home => match self.home(ui) {
-                Some(Choice::Play(pack, board, mode)) => start = Some((pack, board, mode)),
+                Some(Choice::Play(pack, board, mode)) => {
+                    self.came_from = None;
+                    start = Some((pack, board, mode));
+                }
                 Some(Choice::Settings) => next = Some(Screen::Settings),
-                None => {}
+                Some(Choice::Open(theme)) => next = Some(Screen::Theme(theme)),
+                Some(Choice::Back) | None => {}
             },
+            Screen::Theme(theme) => {
+                let theme = *theme;
+                match self.theme_page(ui, theme) {
+                    Some(Choice::Play(pack, board, mode)) => {
+                        self.came_from = Some(theme);
+                        start = Some((pack, board, mode));
+                    }
+                    Some(Choice::Back) => next = Some(Screen::Home),
+                    Some(Choice::Settings | Choice::Open(_)) | None => {}
+                }
+            }
             Screen::Settings => {
                 if self.settings_page(ui) {
                     next = Some(Screen::Home);
@@ -233,7 +292,12 @@ impl App {
             }
             Screen::Game(game) => match game.ui(ui, lang, self.settings.layers) {
                 game::Outcome::Playing => {}
-                game::Outcome::Quit => next = Some(Screen::Home),
+                game::Outcome::Quit => {
+                    next = Some(match self.came_from {
+                        Some(theme) => Screen::Theme(theme),
+                        None => Screen::Home,
+                    });
+                }
                 game::Outcome::Finished(summary) => {
                     let key = best_key(&self.packs[summary.pack], &summary.config);
                     let best = self.settings.best.entry(key).or_insert((0, summary.total));
@@ -262,110 +326,6 @@ impl App {
         }
     }
 
-    /// Startskjermen. Gir det spilleren valgte.
-    fn home(&mut self, ui: &mut egui::Ui) -> Option<Choice> {
-        let lang = self.settings.lang;
-        let palette = theme::palette(ui.ctx());
-        let mut start = None;
-        let mut open_settings = false;
-        page(ui, palette, |ui| {
-            ui.horizontal(|ui| {
-                ui.heading(lang.pick("KARTSPILL", "MAP GAME"));
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    let label = lang.pick("Innstillinger", "Settings");
-                    open_settings = chip(ui, palette, false, label);
-                });
-            });
-            let counts = [(10, "10"), (20, "20"), (0, lang.pick("Alle", "All"))];
-            let name = lang.pick("Spørsmål", "Questions");
-            if let Some(count) = choice(ui, palette, name, self.settings.count, &counts) {
-                self.settings.count = count;
-            }
-            let name = lang.pick(
-                "Skriv svaret selv når du navngir",
-                "Type the answer when naming",
-            );
-            switch(ui, palette, name, &mut self.settings.typing, &[]);
-            let sections = [
-                (Section::Areas, lang.pick("Områder", "Areas")),
-                (Section::Places, lang.pick("Steder", "Places")),
-                (Section::Nature, lang.pick("Natur", "Nature")),
-                (Section::Route, lang.pick("Vei", "Road")),
-            ];
-            let name = lang.pick("Brett", "Boards");
-            if let Some(section) = choice(ui, palette, name, self.settings.section, &sections) {
-                self.settings.section = section;
-            }
-
-            if self.settings.section == Section::Route {
-                self.route_panel(ui, lang, palette);
-            }
-            for (pack_index, pack) in self.packs.iter().enumerate() {
-                let section = self.settings.section;
-                let (main, sub): (Vec<_>, Vec<_>) = pack
-                    .boards
-                    .iter()
-                    .enumerate()
-                    .filter(|(_, board)| board.section == section)
-                    .partition(|(_, board)| board.group.is_none());
-                for (board_index, board) in main {
-                    let row = BoardRow {
-                        pack,
-                        pack_index,
-                        board_index,
-                        board,
-                    };
-                    row.show(ui, lang, palette, &self.settings, &mut start);
-                }
-                // Brett i samme gruppe står etter hverandre i pakken.
-                for group in sub.chunk_by(|(_, a), (_, b)| a.group == b.group) {
-                    let Some(title) = &group[0].1.group else {
-                        continue;
-                    };
-                    egui::CollapsingHeader::new(theme::label(lang.name(title), palette.ink))
-                        .id_salt(("sub", pack_index, &title.nb))
-                        .show(ui, |ui| {
-                            for &(board_index, board) in group {
-                                let row = BoardRow {
-                                    pack,
-                                    pack_index,
-                                    board_index,
-                                    board,
-                                };
-                                row.show(ui, lang, palette, &self.settings, &mut start);
-                            }
-                        });
-                }
-            }
-
-            ui.add_space(10.0);
-            ui.label(theme::label(
-                lang.pick("Kartdata", "Map data"),
-                palette.ink_soft,
-            ));
-            let packs = self.packs.iter().flat_map(|pack| &pack.meta.sources);
-            let terrain = self.terrain.iter().flat_map(|terrain| &terrain.sources);
-            // Flere pakker bruker samme kilde. Den nevnes én gang.
-            let mut lines: Vec<String> = Vec::new();
-            for source in packs.chain(terrain) {
-                let line = format!(
-                    "{} · {} · {}",
-                    source.name, source.attribution, source.license
-                );
-                if !lines.contains(&line) {
-                    lines.push(line);
-                }
-            }
-            for line in lines {
-                ui.label(egui::RichText::new(line).small().color(palette.ink_soft));
-            }
-        });
-        if open_settings {
-            return Some(Choice::Settings);
-        }
-        start.map(|(pack, board, mode)| Choice::Play(pack, board, mode))
-    }
-
     /// «Bare Norge» når bare noen av settene med terrenglag har et lag av
     /// dette slaget, og `None` når alle eller ingen har det.
     fn only_in(&self, kind: LayerKind, lang: Lang) -> Option<String> {
@@ -390,18 +350,12 @@ impl App {
         let lang = self.settings.lang;
         let palette = theme::palette(ui.ctx());
         let mut back = ui.input(|i| i.key_pressed(egui::Key::Escape));
-        page(ui, palette, |ui| {
-            ui.horizontal(|ui| {
-                if ui
-                    .add(egui::Button::new("‹").min_size(vec2(theme::TOUCH, theme::TOUCH)))
-                    .clicked()
-                {
-                    back = true;
-                }
-                ui.heading(lang.pick("INNSTILLINGER", "SETTINGS"));
-            });
-
-            ui.add_space(4.0);
+        let mut column = Column::new(ui, palette, "settings");
+        column.head(ui, |ui| {
+            let title = lang.pick("Innstillinger", "Settings");
+            back |= home::head(ui, palette, lang, None, title, None);
+        });
+        column.scroll(ui, |ui| {
             ui.label(theme::label(
                 lang.pick("Kartlag", "Map layers"),
                 palette.ink_soft,
@@ -656,11 +610,15 @@ fn list(items: &[String], and: &str) -> String {
     }
 }
 
-/// Det spilleren kan velge på startskjermen.
+/// Det spilleren kan velge på forsiden og temasidene.
 enum Choice {
     /// Kartpakke, brett og modus.
     Play(usize, usize, Mode),
     Settings,
+    /// Siden med brettene i et tema.
+    Open(home::Theme),
+    /// Tilbake til forsiden.
+    Back,
 }
 
 /// En liten prøve på et kartlag: flatetonen med lagets farge oppå, ett felt
@@ -744,67 +702,6 @@ fn best_key(pack: &Pack, config: &SessionConfig) -> String {
     )
 }
 
-/// Kortet for ett brett på startskjermen.
-struct BoardRow<'a> {
-    pack: &'a Pack,
-    pack_index: usize,
-    board_index: usize,
-    board: &'a kart_core::pack::Board,
-}
-
-impl BoardRow<'_> {
-    fn show(
-        &self,
-        ui: &mut egui::Ui,
-        lang: Lang,
-        palette: &Palette,
-        settings: &Settings,
-        start: &mut Option<(usize, usize, Mode)>,
-    ) {
-        theme::card(palette).show(ui, |ui| {
-            ui.set_width(ui.available_width());
-            ui.horizontal(|ui| {
-                ui.spacing_mut().item_spacing.x = 6.0;
-                ui.label(egui::RichText::new(">").strong().color(palette.accent));
-                ui.label(
-                    egui::RichText::new(lang.name(&self.board.name).to_uppercase())
-                        .strong()
-                        .size(15.0),
-                );
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    let count = format!("{} · {}", self.board.features.len(), self.pack.meta.label);
-                    ui.label(theme::label(&count, palette.ink_soft));
-                });
-            });
-            let width = (ui.available_width() - ui.spacing().item_spacing.x) / 2.0;
-            ui.horizontal(|ui| {
-                for (mode, label) in [
-                    (Mode::Find, lang.pick("Finn", "Find")),
-                    (Mode::Name, lang.pick("Navngi", "Name")),
-                ] {
-                    let config = SessionConfig {
-                        board: self.board_index,
-                        mode,
-                        count: None,
-                        seed: 0,
-                        choices: 4,
-                        strict_spelling: false,
-                    };
-                    let text = match settings.best.get(&best_key(self.pack, &config)) {
-                        Some((right, total)) => format!("{label}  {right}/{total}"),
-                        None => label.to_string(),
-                    };
-                    let button =
-                        egui::Button::new(text.to_uppercase()).min_size(vec2(width, theme::TOUCH));
-                    if ui.add(button).clicked() {
-                        *start = Some((self.pack_index, self.board_index, mode));
-                    }
-                }
-            });
-        });
-    }
-}
-
 /// Resultatskjermen. Gir `Some(true)` for ny runde og `Some(false)` for start.
 fn result(ui: &mut egui::Ui, summary: &game::Summary, lang: Lang) -> Option<bool> {
     let palette = theme::palette(ui.ctx());
@@ -870,23 +767,63 @@ fn result(ui: &mut egui::Ui, summary: &game::Summary, lang: Lang) -> Option<bool
 
 /// En side med rulling og en smal kolonne midt på skjermen.
 fn page(ui: &mut egui::Ui, palette: &Palette, add: impl FnOnce(&mut egui::Ui)) {
-    let full = ui.max_rect();
-    ui.painter().rect_filled(full, 0.0, palette.bg);
-    let safe = ui.ctx().content_rect().intersect(full);
-    let width = (safe.width() - 32.0).min(560.0);
-    let column = egui::Rect::from_min_max(
-        egui::pos2(safe.center().x - width / 2.0, safe.min.y + 16.0),
-        egui::pos2(safe.center().x + width / 2.0, safe.max.y - 8.0),
-    );
-    // Rullefeltet ligger oppå høyre kant av rulleområdet og tar trykkene der.
-    // Det får plass i margen, så valgene ytterst i kolonnen går fri.
-    let area = column.with_max_x(column.max.x + ui.spacing().scroll.bar_width);
-    let mut child = ui.new_child(egui::UiBuilder::new().max_rect(area));
-    egui::ScrollArea::vertical()
-        .auto_shrink(false)
-        .show(&mut child, |ui| {
-            ui.set_width(width);
-            add(ui);
-            ui.add_space(24.0);
-        });
+    Column::new(ui, palette, "page").scroll(ui, add);
+}
+
+/// Den smale kolonnen midt på skjermen som sidene står i. Et hode kan stå
+/// fast øverst mens resten ruller.
+pub(crate) struct Column {
+    rect: egui::Rect,
+    width: f32,
+    id: egui::Id,
+}
+
+impl Column {
+    /// Maler bakgrunnen og finner kolonnen. `salt` skiller rullingen på
+    /// sidene fra hverandre, så hver side husker sitt eget sted.
+    pub(crate) fn new(
+        ui: &egui::Ui,
+        palette: &Palette,
+        salt: impl std::hash::Hash + std::fmt::Debug,
+    ) -> Self {
+        let full = ui.max_rect();
+        ui.painter().rect_filled(full, 0.0, palette.bg);
+        let safe = ui.ctx().content_rect().intersect(full);
+        let width = (safe.width() - 32.0).min(560.0);
+        let rect = egui::Rect::from_min_max(
+            egui::pos2(safe.center().x - width / 2.0, safe.min.y + 16.0),
+            egui::pos2(safe.center().x + width / 2.0, safe.max.y - 8.0),
+        );
+        Self {
+            rect,
+            width,
+            id: egui::Id::unique(("column", salt)),
+        }
+    }
+
+    /// Innhold som står fast øverst. Resten av kolonnen begynner under det.
+    pub(crate) fn head(&mut self, ui: &mut egui::Ui, add: impl FnOnce(&mut egui::Ui)) {
+        let mut child = ui.new_child(egui::UiBuilder::new().max_rect(self.rect));
+        child.set_width(self.width);
+        add(&mut child);
+        self.rect.min.y = child.min_rect().max.y + child.spacing().item_spacing.y;
+    }
+
+    /// Resten av kolonnen, med rulling.
+    pub(crate) fn scroll(self, ui: &mut egui::Ui, add: impl FnOnce(&mut egui::Ui)) {
+        // Rullefeltet ligger oppå høyre kant av rulleområdet og tar trykkene
+        // der. Det får plass i margen, så valgene ytterst i kolonnen går fri.
+        let area = self
+            .rect
+            .with_max_x(self.rect.max.x + ui.spacing().scroll.bar_width);
+        let mut child = ui.new_child(egui::UiBuilder::new().max_rect(area));
+        egui::ScrollArea::vertical()
+            .id_salt(self.id)
+            .auto_shrink(false)
+            .show(&mut child, |ui| {
+                ui.set_width(self.width);
+                add(ui);
+                ui.add_space(24.0);
+            });
+    }
 }

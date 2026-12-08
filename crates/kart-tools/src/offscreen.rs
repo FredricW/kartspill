@@ -295,7 +295,7 @@ fn wait(device: &wgpu::Device) {
     device.poll(wgpu::PollType::wait_indefinitely()).ok();
 }
 
-fn save(
+pub fn save(
     device: &wgpu::Device,
     queue: &wgpu::Queue,
     texture: &wgpu::Texture,

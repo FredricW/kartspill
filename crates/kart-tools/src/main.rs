@@ -2,6 +2,7 @@
 
 mod offscreen;
 mod pack;
+mod screen;
 mod terrain;
 
 use anyhow::{Context, Result, bail, ensure};
@@ -91,12 +92,59 @@ fn main() -> Result<()> {
             }
             offscreen::preview(pack, board, output, &options)
         }
+        Some("screen") => {
+            let Arguments { fixed, flags } = split_flags(&args[2..])?;
+            let output = fixed.first().context("mangler sti til png")?;
+            let size = |i: usize, default: u32| {
+                fixed.get(i).and_then(|s| s.parse().ok()).unwrap_or(default)
+            };
+            let mut options = screen::Options {
+                width: size(1, 390),
+                height: size(2, 844),
+                scale: 2.0,
+                dark: true,
+                english: false,
+                steps: Vec::new(),
+            };
+            for (name, value) in flags {
+                match name {
+                    "theme" => {
+                        options.dark = match value {
+                            "light" => false,
+                            "dark" => true,
+                            other => bail!("ukjent utseende {other}, bruk light eller dark"),
+                        }
+                    }
+                    "lang" => {
+                        options.english = match value {
+                            "nb" => false,
+                            "en" => true,
+                            other => bail!("ukjent språk {other}, bruk nb eller en"),
+                        }
+                    }
+                    "scale" => options.scale = value.parse().context("scale skal være et tall")?,
+                    "tap" => {
+                        let (x, y) = value.split_once(',').context("tap skrives som x,y")?;
+                        let pos = egui::pos2(x.parse()?, y.parse()?);
+                        options.steps.push(screen::Step::Tap(pos));
+                    }
+                    "scroll" => {
+                        let down = value.parse().context("scroll skal være et tall")?;
+                        options.steps.push(screen::Step::Scroll(down));
+                    }
+                    other => bail!("ukjent valg --{other}"),
+                }
+            }
+            screen::screen(output, &options)
+        }
         _ => bail!(
             "bruk: kart-tools pack <data/datasets/x.json> <ut.kartpack>\n      \
              kart-tools terrain <data/terrain/x.json> <ut.kartterreng>\n      \
              kart-tools preview <kartpakke> <brett> <ut.png> [bredde høyde]\n          \
              [--theme light|dark] [--layers elevation,forest,urban] [--terrain <terrengfil>]\n          \
-             [--zoom <tall>] [--at <x,y>]"
+             [--zoom <tall>] [--at <x,y>]\n      \
+             kart-tools screen <ut.png> [bredde høyde] [--theme light|dark] [--lang nb|en]\n          \
+             [--scale <tall>] [--tap <x,y>] [--scroll <punkter>]"
         ),
     }
 }

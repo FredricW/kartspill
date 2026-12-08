@@ -13,6 +13,9 @@ postcard.workspace = true
 kart-core = { path = "../kart-core" }
 kart-render = { path = "../kart-render" }
 kart-ui = { path = "../kart-ui" }
+# Skriften følger med appen gjennom eframe. Her må den bes om.
+egui = { workspace = true, features = ["default_fonts"] }
+egui-wgpu.workspace = true
 wgpu = { version = "30", features = ["wgsl"] }
 pollster = "0.4"
 png = "0.18"
