@@ -14,8 +14,9 @@ Offline kartspill i Rust for iOS, macOS, Linux og web. Planen står i `docs/PLAN
 
 ## Slik henger det sammen
 
-- `tools/pipeline/build.sh` gjør kildene om til TopoJSON med mapshaper. `kart-tools pack` leser den og en definisjon i `data/datasets`, triangulerer, validerer og skriver kartpakken.
-- Terrenglagene (høyde, skog og tettbebyggelse) ligger i egne filer, så alle kart over samme område deler dem. `build.sh terreng` lager flatene, og `kart-tools terrain` leser dem og en definisjon i `data/terrain`. Et kart finner lagene sine på navnet `datasett/kart`. Valgene står i `data/terrain/POLICY-terreng.md`.
+- `tools/pipeline/build.sh` gjør kildene om til TopoJSON med mapshaper. `kart-tools pack` leser den og en definisjon i `data/datasets`, runder av hjørnene, triangulerer, validerer og skriver kartpakken.
+- `rounding` i definisjonen er den største radien hjørnene i grenser, kyst og veier rundes av med, i kartets enhet. Et kart kan ha sin egen. Uten `rounding` står linjene som mapshaper skrev dem.
+- Terrenglagene (høyde, skog og tettbebyggelse) ligger i egne filer, så alle kart over samme område deler dem. `build.sh terreng` lager flatene og klipper dem mot landet i `<kart>-rundet.topojson`, som `kart-tools pack` skriver, så pakkene bygges først. `kart-tools terrain` leser flatene og en definisjon i `data/terrain`. Et kart finner lagene sine på navnet `datasett/kart`. Valgene står i `data/terrain/POLICY-terreng.md`.
 - `kart-core` har formatene (`pack` og `terrain`), kartet i minnet (`map`), spillmotoren (`game`), navnesammenligning (`names`) og kameraet.
 - `kart-render` tegner et `LoadedMap`. `kart-ui` har skjermene, og `kart-app` er eframe-skallet.
 

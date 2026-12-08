@@ -88,6 +88,7 @@ europa() {
     -proj "$(projeksjon europa)" \
     -clip bbox="$(utsnitt europa)" \
     -filter-islands min-area=4000000 \
+    -simplify interval=1000 keep-shapes \
     -each 'kind="unit", parent="", parent_name=""' \
     -filter-fields kind,code,name,parent,parent_name \
     -rename-layers map \
@@ -302,7 +303,9 @@ veier() {
 }
 
 # Terrenglag: høyde, skog og tettbebyggelse som tegnes oppå kartene. De
-# kjøres etter kartene, fordi lagene klippes mot landet i dem.
+# kjøres etter at `kart-tools pack` har bygget kartpakkene, fordi lagene
+# klippes mot landet slik det ser ut der. `pack` runder av hjørnene og skriver
+# topologien med de avrundede buene til `<kart>-rundet.topojson`.
 
 # Høydebånd fra en høydemodell, som flater med feltene `lo` og `hi`.
 #   $1 utsnitt, $2 høydemodell, $3 projeksjon, $4 utsnittet som
@@ -394,11 +397,11 @@ terreng_norge() {
   # Lagene klippes mot det som er land på alle tre, så de aldri stikker ut i
   # sjøen. Innsjøene og isbreene med navn er flater på naturkartet og holdes
   # utenfor, så de står klart fram der og blir lyse felt i fjellet ellers.
-  "$ms" "$work/natur-land.topojson" -filter 'code=="NO" || theme=="oy"' \
+  "$ms" "$work/natur-land-rundet.topojson" -filter 'code=="NO" || theme=="oy"' \
     -dissolve -o force "$work/terreng-land-natur.geojson"
-  "$ms" "$work/natur-fjord.topojson" -filter 'kind=="context" && code=="NO"' \
+  "$ms" "$work/natur-fjord-rundet.topojson" -filter 'kind=="context" && code=="NO"' \
     -dissolve -o force "$work/terreng-land-fjord.geojson"
-  "$ms" "$work/norge.topojson" -filter 'kind=="unit"' -dissolve \
+  "$ms" "$work/norge-rundet.topojson" -filter 'kind=="unit"' -dissolve \
     -clip "$work/terreng-land-natur.geojson" \
     -clip "$work/terreng-land-fjord.geojson" \
     -o force "$work/terreng-norge-land.geojson"
@@ -428,7 +431,7 @@ terreng_verden() {
       asia) cell=6000 grid=400 ;;
       *) cell=5000 grid=400 ;;
     esac
-    "$ms" "$work/$name.topojson" -filter 'kind=="unit"' -dissolve \
+    "$ms" "$work/$name-rundet.topojson" -filter 'kind=="unit"' -dissolve \
       -o force "$work/terreng-$name-land.geojson"
     hoydeband "$name" "$src/etopo/ETOPO_2022_v1_60s_N90W180_surface.tif" \
       "$(projeksjon "$name")" "$(utsnitt "$name")" "$cell" 500 1000 2000 4000
@@ -482,6 +485,8 @@ case "${1:-alle}" in
   sor-amerika) sor_amerika ;;
   terreng-norge) terreng_norge ;;
   terreng-verden) terreng_verden ;;
-  alle) norge; byer; veier; natur; verden; fakta; terreng ;;
+  # Terrenglagene er ikke med i `alle`. De bygges etter kartpakkene, se
+  # `just data`.
+  alle) norge; byer; veier; natur; verden; fakta ;;
   *) echo "bruk: build.sh [norge|natur|verden|<verdensdel>|fakta|terreng|alle]" >&2; exit 1 ;;
 esac

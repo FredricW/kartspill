@@ -9,7 +9,8 @@
       "id": "europa",
       "topojson": ".cache/work/europa.topojson",
       "projection": { "laea": [53, 14] },
-      "unit": 10.0
+      "unit": 10.0,
+      "rounding": 3000
     },
     {
       "id": "afrika",
@@ -42,6 +43,7 @@
       "unit": 20.0
     }
   ],
+  "rounding": 6000,
   "expect_units": 238,
   "names": "cldr",
   "rename": {

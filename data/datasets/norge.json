@@ -7,6 +7,7 @@
   "topojson": ".cache/work/norge.topojson",
   "projection": { "utm": 33 },
   "unit": 1.0,
+  "rounding": 800,
   "expect_units": 357,
   "expect_parents": 15,
   "names": "source",
