@@ -521,7 +521,7 @@ fn text(ui: &egui::Ui, text: &str, size: f32, color: Color32) -> Arc<egui::Galle
 /// Flaten bak noe som kan trykkes: kortfarge, og aksentfarget ramme når
 /// pekeren er over eller det har fokus.
 fn surface(ui: &egui::Ui, palette: &Palette, rect: Rect, response: &egui::Response) {
-    let hot = response.hovered() || response.has_focus();
+    let hot = crate::hot(ui, response);
     let fill = if hot { palette.hover } else { palette.card };
     let line = if hot {
         palette.accent
@@ -542,7 +542,7 @@ fn icon_button(ui: &mut egui::Ui, palette: &Palette, icon: &Icon, label: &str) -
     let size = vec2(theme::TOUCH, theme::TOUCH);
     let (rect, response) = ui.allocate_exact_size(size, Sense::click());
     response.widget_info(|| WidgetInfo::labeled(Role::Button, true, label));
-    if response.hovered() || response.has_focus() {
+    if crate::hot(ui, &response) {
         ui.painter()
             .rect_filled(rect, theme::BUTTON_RADIUS, palette.hover);
     }
@@ -569,7 +569,7 @@ fn count_button(ui: &mut egui::Ui, palette: &Palette, lang: Lang, count: &mut us
     };
     let name = lang.pick("Antall spørsmål", "Number of questions");
     response.widget_info(|| WidgetInfo::labeled(Role::Button, true, format!("{name}: {label}")));
-    let hot = response.hovered() || response.has_focus();
+    let hot = crate::hot(ui, &response);
     let fill = if hot {
         palette.hover
     } else {
@@ -651,7 +651,7 @@ fn tabs(ui: &mut egui::Ui, palette: &Palette, lang: Lang, mode: &mut Mode) {
         }
         let selected = *mode == value;
         response.widget_info(|| WidgetInfo::selected(Role::Tab, true, selected, label));
-        let color = if selected || response.hovered() || response.has_focus() {
+        let color = if selected || crate::hot(ui, &response) {
             palette.ink
         } else {
             palette.ink_soft

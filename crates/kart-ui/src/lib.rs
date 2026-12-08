@@ -98,6 +98,48 @@ pub(crate) fn note_text_field(ctx: &egui::Context, rect: egui::Rect) {
     });
 }
 
+/// Om pekeren sist var en finger.
+#[derive(Clone, Copy, Default)]
+struct Touching(bool);
+
+/// Husker om det siste som rørte skjermen var en finger eller en mus.
+/// Plattformen sender pekerhendelser for begge, men berøringshendelser bare
+/// for fingre.
+fn note_pointer(ctx: &egui::Context) {
+    let touching = ctx.input(|input| {
+        let events = &input.raw.events;
+        let touch = events
+            .iter()
+            .any(|event| matches!(event, egui::Event::Touch { .. }));
+        let mouse = events.iter().any(|event| {
+            matches!(
+                event,
+                egui::Event::PointerMoved(_) | egui::Event::PointerButton { .. }
+            )
+        });
+        match (touch, mouse) {
+            (true, _) => Some(true),
+            (false, true) => Some(false),
+            (false, false) => None,
+        }
+    });
+    if let Some(touching) = touching {
+        ctx.data_mut(|data| data.insert_temp(egui::Id::NULL, Touching(touching)));
+    }
+}
+
+/// Om noe som kan trykkes skal løftes fram: det har fokus, eller musen er
+/// over det.
+///
+/// En finger holder ikke over noe. Når den løftes etter rulling, står pekeren
+/// igjen der den slapp et øyeblikk, og det som ligger under skal ikke blinke.
+pub(crate) fn hot(ui: &egui::Ui, response: &egui::Response) -> bool {
+    let touching = ui
+        .data(|data| data.get_temp::<Touching>(egui::Id::NULL))
+        .is_some_and(|touching| touching.0);
+    response.has_focus() || (response.hovered() && !touching)
+}
+
 enum Screen {
     Home,
     /// Brettene i ett tema.
@@ -259,6 +301,7 @@ impl App {
             self.themed = true;
         }
         ui.data_mut(|data| data.insert_temp(egui::Id::NULL, TextFields::default()));
+        note_pointer(ui.ctx());
         let lang = self.settings.lang;
         let now = ui.input(|i| i.time);
         let mut next: Option<Screen> = None;
@@ -825,5 +868,76 @@ impl Column {
                 add(ui);
                 ui.add_space(24.0);
             });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Kjører én frame med disse hendelsene og sier om noe midt på skjermen
+    /// ville blitt løftet fram.
+    fn frame(ctx: &egui::Context, events: Vec<egui::Event>) -> bool {
+        let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, vec2(200.0, 200.0));
+        let input = egui::RawInput {
+            screen_rect: Some(screen),
+            events,
+            ..Default::default()
+        };
+        let mut lifted = false;
+        let mut output = ctx.run_ui(input, |ui| {
+            note_pointer(ui.ctx());
+            let (_, response) = ui.allocate_exact_size(vec2(200.0, 200.0), egui::Sense::click());
+            lifted = hot(ui, &response);
+        });
+        // Ingen tegner i testen, så teksturene trengs ikke.
+        output.textures_delta.clear();
+        lifted
+    }
+
+    fn button(pos: egui::Pos2, pressed: bool) -> egui::Event {
+        egui::Event::PointerButton {
+            pos,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        }
+    }
+
+    fn touch(pos: egui::Pos2, phase: egui::TouchPhase) -> egui::Event {
+        egui::Event::Touch {
+            device_id: egui::TouchDeviceId(0),
+            id: egui::TouchId(0),
+            phase,
+            pos,
+            force: None,
+        }
+    }
+
+    #[test]
+    fn a_mouse_over_a_button_lifts_it() {
+        let ctx = egui::Context::default();
+        let pos = egui::pos2(100.0, 100.0);
+        frame(&ctx, vec![egui::Event::PointerMoved(pos)]);
+        assert!(frame(&ctx, Vec::new()));
+    }
+
+    #[test]
+    fn a_lifted_finger_leaves_nothing_lifted() {
+        let ctx = egui::Context::default();
+        let pos = egui::pos2(100.0, 100.0);
+        frame(
+            &ctx,
+            vec![touch(pos, egui::TouchPhase::Start), button(pos, true)],
+        );
+        // Fingeren løftes, og pekeren står igjen over knappen.
+        frame(
+            &ctx,
+            vec![touch(pos, egui::TouchPhase::End), button(pos, false)],
+        );
+        assert!(!frame(&ctx, Vec::new()));
+        // En mus etterpå gir løftet tilbake.
+        frame(&ctx, vec![egui::Event::PointerMoved(pos)]);
+        assert!(frame(&ctx, Vec::new()));
     }
 }

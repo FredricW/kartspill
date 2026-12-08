@@ -93,12 +93,13 @@ pub fn screen(out_path: &str, options: &Options) -> Result<()> {
             .entry(egui::ViewportId::ROOT)
             .or_default()
             .native_pixels_per_point = Some(options.scale);
-        let output = ctx.run_ui(input, |ui| app.ui(ui));
+        let mut output = ctx.run_ui(input, |ui| app.ui(ui));
         for (id, deltas) in &output.textures_delta.set {
             for delta in deltas {
                 renderer.update_texture(&device, &queue, *id, delta);
             }
         }
+        output.textures_delta.clear();
         (output.shapes, output.pixels_per_point)
     };
 
