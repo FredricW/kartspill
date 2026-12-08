@@ -19,6 +19,7 @@ use crate::Layers;
 use crate::minimap::{self, Minimap};
 use crate::text::Lang;
 use crate::theme::{self, Palette};
+use crate::touch::Touches;
 
 /// Enheter som er mindre enn dette på skjermen får en ring å trykke på.
 const TINY_PX: f32 = 16.0;
@@ -93,6 +94,8 @@ pub struct Game {
     states: Vec<FeatureState>,
     camera: Option<Camera>,
     camera_target: Option<Camera>,
+    touches: Touches,
+    touch_panning: bool,
     flash: Option<(u32, f64)>,
     /// Meldingen nederst, og om den er god nytt.
     toast: Option<(String, bool)>,
@@ -273,6 +276,8 @@ impl Game {
             pack,
             camera: None,
             camera_target: None,
+            touches: Touches::default(),
+            touch_panning: false,
             flash: None,
             toast: None,
             trivia: None,
@@ -569,7 +574,7 @@ impl Game {
         // Panorering og zoom. Egne bevegelser avbryter en animasjon.
         let local = |pos: egui::Pos2| [pos.x - rect.min.x, pos.y - rect.min.y];
         let middle = [viewport[0] / 2.0, viewport[1] / 2.0];
-        let (touch, zoom, hover, wheel) = ctx.input(|i| {
+        let (touch, finger, zoom, hover, wheel) = ctx.input(|i| {
             let wheel: Vec<_> = i
                 .events
                 .iter()
@@ -580,11 +585,18 @@ impl Game {
                 .collect();
             (
                 i.multi_touch(),
+                self.touches.update(&i.events, i.any_touches()),
                 i.zoom_delta(),
                 i.pointer.hover_pos(),
                 wheel,
             )
         });
+        // En berøring som har begynt å flytte kartet, beholder det til alle
+        // fingrene er løftet. eframe slipper pekeren når en av flere fingre
+        // løftes, så `dragged()` sier ikke lenger noe om fingeren som er igjen.
+        let was_touch_panning = self.touch_panning;
+        self.touch_panning =
+            self.touches.any() && (self.touch_panning || response.dragged() || touch.is_some());
         let mut moved = false;
         if let Some(touch) = touch {
             camera.pan([touch.translation_delta.x, touch.translation_delta.y]);
@@ -596,7 +608,12 @@ impl Game {
             );
             moved = true;
         } else {
-            if response.dragged() {
+            // Med fingre på skjermen hopper pekeren når finger nummer to
+            // kommer ned, så da følger kartet fingeren og ikke pekeren.
+            if self.touch_panning {
+                camera.pan([finger.x, finger.y]);
+                moved = true;
+            } else if response.dragged() && !self.touches.any() {
                 let delta = response.drag_delta();
                 camera.pan([delta.x, delta.y]);
                 moved = true;
@@ -690,6 +707,8 @@ impl Game {
         if asking
             && self.session.config.mode == Mode::Find
             && response.clicked()
+            // Fingre som har flyttet kartet, skal ikke også regnes som et trykk.
+            && !was_touch_panning
             && let Some(pos) = response.interact_pointer_pos()
         {
             let picked = self
