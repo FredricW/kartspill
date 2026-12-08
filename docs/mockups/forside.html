@@ -130,15 +130,8 @@
   .row .what { flex: 1; min-width: 0; }
   .row .what small { display: block; color: var(--ink-soft); font-size: 12.5px; }
   .row .best { color: var(--good); }
-  details { margin-top: 12px; }
-  summary {
-    cursor: pointer; padding: 10px 4px; min-height: 44px; display: flex; align-items: center; gap: 8px;
-    list-style: none; font-weight: 600;
-  }
-  summary::-webkit-details-marker { display: none; }
-  summary::before { content: "▸"; color: var(--ink-soft); }
-  details[open] summary::before { content: "▾"; }
-  summary span { color: var(--ink-soft); font-weight: 400; font-size: 13px; }
+  .group-head { display: flex; align-items: baseline; gap: 8px; margin: 20px 0 10px; font-size: 15px; font-weight: 600; }
+  .group-head span { color: var(--ink-soft); font-weight: 400; font-size: 13px; }
   .sheet-back { position: absolute; inset: 0; background: rgba(0, 0, 0, .5); display: flex; align-items: flex-end; }
   .sheet {
     width: 100%; padding: 16px 16px 20px; background: var(--card);
@@ -302,8 +295,8 @@ function options() {
 
 function themeView(id) {
   const { theme } = find(id);
-  const group = theme.group ? `<details><summary>${theme.group.title} <span>${theme.group.boards.length} brett</span></summary>
-    ${theme.group.boards.map((b) => row(theme, b)).join('')}</details>` : '';
+  const group = theme.group ? `<h2 class="group-head">${theme.group.title} <span>${theme.group.boards.length} brett</span></h2>
+    ${theme.group.boards.map((b) => row(theme, b)).join('')}` : '';
   return `
     ${head(id, theme.title, true)}
     ${tabs()}
@@ -371,7 +364,6 @@ game.addEventListener('click', (e) => {
   const el = e.target.closest('[data-act]');
   if (!el) return;
   const d = el.dataset;
-  const open = Array.from(game.querySelectorAll('details[open] summary')).length > 0;
   switch (d.act) {
     case 'none': return;
     case 'theme': {
@@ -402,11 +394,6 @@ game.addEventListener('click', (e) => {
   // Arket ligger nederst på en lang side. Rull det inn når det åpnes.
   if (d.act === 'theme' && state.sheet) {
     game.querySelector('.sheet').scrollIntoView({ block: 'nearest', behavior: 'smooth' });
-  }
-  // Valgene øverst tegner siden på nytt. Hold fylkeslisten åpen når den var det.
-  if (open && ['mode', 'count', 'typing'].includes(d.act)) {
-    const details = game.querySelector('details');
-    if (details) details.open = true;
   }
 });
 render();
