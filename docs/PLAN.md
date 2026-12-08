@@ -503,8 +503,8 @@ egui kjenner igjen selve gestene. Kameramatematikken, tregheten og grensene ligg
 
 | Skjerm | Innhold |
 | --- | --- |
-| Hjem | Brett som kort med miniatyrkart og hvor mye du kan. Verden og Norge øverst. |
-| Oppsett | Modus, antall spørsmål og svarform. |
+| Hjem | Temafliser i seksjonene Norge og Verden, og brettene du sist spilte. |
+| Tema | Brettene i ett tema. Modus velges med faner, antall spørsmål i hodet og svarform under fanene. Et tema med ett brett får et ark på forsiden i stedet. |
 | Spill | Kartet fyller skjermen. Spørsmål øverst, svarvalg nederst, og hvor langt du er kommet i runden i kanten. |
 | Resultat | Treffprosent, tid og feilene dine vist på kartet. Knapp for å øve på feilene. |
 | Fremdrift | Kunnskapskart og tall per brett. |

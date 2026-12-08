@@ -1,15 +1,18 @@
 //! Spillmotoren: en tilstandsmaskin som tar imot handlinger og gir tilbake
 //! effekter. Den gjør aldri effektene selv, så en hel runde kan spilles i en test.
 
+use serde::{Deserialize, Serialize};
+
 use crate::names::{Match, matches};
 use crate::pack::Pack;
 
 /// Antall feil før riktig svar vises i «Finn på kartet».
 pub const MAX_MISSES: u8 = 3;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Mode {
     /// Du får et navn og trykker på området.
+    #[default]
     Find,
     /// Du får et område og velger eller skriver navnet.
     Name,

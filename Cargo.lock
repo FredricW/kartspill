@@ -1324,6 +1324,8 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "earcutr",
+ "egui",
+ "egui-wgpu",
  "kart-core",
  "kart-render",
  "kart-ui",
