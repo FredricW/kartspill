@@ -1,0 +1,30 @@
+{
+  "dataset": "norge",
+  "registry": "data/registry/norge.json",
+  "sources": [
+    {
+      "name": "Wikimedia Commons (fylkes- og kommunevåpen)",
+      "license": "Offentlig eiendom",
+      "attribution": "Bidragsyterne på Wikimedia Commons",
+      "url": "https://commons.wikimedia.org/"
+    }
+  ],
+  "sets": [
+    {
+      "level": "fylke",
+      "kind": "arms",
+      "images": ".cache/sources/emblemer/fylke",
+      "credits": "data/emblems/kilder-fylke.json",
+      "width": 144,
+      "height": 144
+    },
+    {
+      "level": "kommune",
+      "kind": "arms",
+      "images": ".cache/sources/emblemer/kommune",
+      "credits": "data/emblems/kilder-kommune.json",
+      "width": 144,
+      "height": 144
+    }
+  ]
+}

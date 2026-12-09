@@ -1,5 +1,6 @@
 //! Skjermer og komponenter. Kjenner egui, men ikke eframe eller plattformen.
 
+mod emblem;
 mod game;
 mod home;
 mod icon;
@@ -14,7 +15,8 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use egui::vec2;
-use kart_core::game::{Mode, SessionConfig};
+use kart_core::emblem::Emblems;
+use kart_core::game::{Clue, Mode, SessionConfig};
 use kart_core::pack::{Pack, Section};
 use kart_core::terrain::{LayerKind, LoadedTerrain, Terrain};
 use serde::{Deserialize, Serialize};
@@ -52,6 +54,9 @@ pub struct Recent {
     pub dataset: String,
     pub board: String,
     pub mode: Mode,
+    /// Om runden spurte med flagg eller våpen.
+    #[serde(default)]
+    pub clue: Clue,
 }
 
 /// Så mange brett forsiden husker.
@@ -153,6 +158,7 @@ enum Screen {
 pub struct App {
     packs: Vec<Arc<Pack>>,
     terrain: Vec<Terrain>,
+    gallery: emblem::Gallery,
     pub settings: Settings,
     screen: Screen,
     rounds_started: u64,
@@ -168,7 +174,12 @@ pub struct App {
 
 impl App {
     /// `saved` er det [`App::save`] ga sist, hvis noe.
-    pub fn new(packs: Vec<Pack>, terrain: Vec<Terrain>, saved: Option<&str>) -> Self {
+    pub fn new(
+        packs: Vec<Pack>,
+        terrain: Vec<Terrain>,
+        emblems: Vec<Emblems>,
+        saved: Option<&str>,
+    ) -> Self {
         let mut settings: Settings = saved
             .and_then(|text| serde_json::from_str(text).ok())
             .unwrap_or_default();
@@ -178,6 +189,7 @@ impl App {
         Self {
             packs: packs.into_iter().map(Arc::new).collect(),
             terrain,
+            gallery: emblem::Gallery::new(emblems),
             settings,
             screen: Screen::Home,
             rounds_started: 0,
@@ -199,11 +211,12 @@ impl App {
         palette.bg.to_normalized_gamma_f32()
     }
 
-    fn start(&mut self, pack: usize, board: usize, mode: Mode, now: f64) {
+    fn start(&mut self, pack: usize, board: usize, mode: Mode, clue: Clue, now: f64) {
         self.rounds_started += 1;
         let config = SessionConfig {
             board,
             mode,
+            clue,
             count: (self.settings.count > 0).then_some(self.settings.count),
             // Klokken og en teller gir en ny rekkefølge hver runde.
             seed: now.to_bits() ^ self.rounds_started.wrapping_mul(0x9e37_79b9),
@@ -211,13 +224,14 @@ impl App {
             strict_spelling: false,
         };
         let terrain = self.terrain_for(&self.packs[pack], board);
-        self.remember(pack, board, mode);
+        self.remember(pack, board, mode, clue);
         if let Some(mut game) = game::Game::new(
             pack,
             self.packs[pack].clone(),
             terrain,
             config,
             self.settings.typing,
+            &self.gallery,
         ) {
             let plan = self
                 .planner
@@ -234,7 +248,7 @@ impl App {
 
     /// Legger brettet først blant de sist spilte. Veibrettene lages på nytt
     /// for hver rute og huskes ikke.
-    fn remember(&mut self, pack: usize, board: usize, mode: Mode) {
+    fn remember(&mut self, pack: usize, board: usize, mode: Mode, clue: Clue) {
         let pack = &self.packs[pack];
         let board = &pack.boards[board];
         if board.section == Section::Route {
@@ -244,9 +258,13 @@ impl App {
             dataset: pack.meta.dataset.clone(),
             board: board.id.clone(),
             mode,
+            clue,
         };
         let list = &mut self.settings.recent;
-        list.retain(|other| (&other.dataset, &other.board) != (&recent.dataset, &recent.board));
+        list.retain(|other| {
+            (&other.dataset, &other.board, other.clue)
+                != (&recent.dataset, &recent.board, recent.clue)
+        });
         list.insert(0, recent);
         list.truncate(RECENT);
     }
@@ -306,13 +324,13 @@ impl App {
         let lang = self.settings.lang;
         let now = ui.input(|i| i.time);
         let mut next: Option<Screen> = None;
-        let mut start: Option<(usize, usize, Mode)> = None;
+        let mut start: Option<(usize, usize, Mode, Clue)> = None;
 
         match &mut self.screen {
             Screen::Home => match self.home(ui) {
-                Some(Choice::Play(pack, board, mode)) => {
+                Some(Choice::Play(pack, board, mode, clue)) => {
                     self.came_from = None;
-                    start = Some((pack, board, mode));
+                    start = Some((pack, board, mode, clue));
                 }
                 Some(Choice::Settings) => next = Some(Screen::Settings),
                 Some(Choice::Open(theme)) => next = Some(Screen::Theme(theme)),
@@ -321,9 +339,9 @@ impl App {
             Screen::Theme(theme) => {
                 let theme = *theme;
                 match self.theme_page(ui, theme) {
-                    Some(Choice::Play(pack, board, mode)) => {
+                    Some(Choice::Play(pack, board, mode, clue)) => {
                         self.came_from = Some(theme);
-                        start = Some((pack, board, mode));
+                        start = Some((pack, board, mode, clue));
                     }
                     Some(Choice::Back) => next = Some(Screen::Home),
                     Some(Choice::Settings | Choice::Open(_)) | None => {}
@@ -334,28 +352,31 @@ impl App {
                     next = Some(Screen::Home);
                 }
             }
-            Screen::Game(game) => match game.ui(ui, lang, self.settings.layers) {
-                game::Outcome::Playing => {}
-                game::Outcome::Quit => {
-                    next = Some(match self.came_from {
-                        Some(theme) => Screen::Theme(theme),
-                        None => Screen::Home,
-                    });
-                }
-                game::Outcome::Finished(summary) => {
-                    let key = best_key(&self.packs[summary.pack], &summary.config);
-                    let best = self.settings.best.entry(key).or_insert((0, summary.total));
-                    if summary.total >= best.1 && summary.first_try >= best.0
-                        || summary.total > best.1
-                    {
-                        *best = (summary.first_try, summary.total);
+            Screen::Game(game) => {
+                match game.ui(ui, lang, self.settings.layers, &mut self.gallery) {
+                    game::Outcome::Playing => {}
+                    game::Outcome::Quit => {
+                        next = Some(match self.came_from {
+                            Some(theme) => Screen::Theme(theme),
+                            None => Screen::Home,
+                        });
                     }
-                    next = Some(Screen::Result(summary));
+                    game::Outcome::Finished(summary) => {
+                        let key = best_key(&self.packs[summary.pack], &summary.config);
+                        let best = self.settings.best.entry(key).or_insert((0, summary.total));
+                        if summary.total >= best.1 && summary.first_try >= best.0
+                            || summary.total > best.1
+                        {
+                            *best = (summary.first_try, summary.total);
+                        }
+                        next = Some(Screen::Result(summary));
+                    }
                 }
-            },
+            }
             Screen::Result(summary) => match result(ui, summary, lang) {
                 Some(true) => {
-                    start = Some((summary.pack, summary.config.board, summary.config.mode))
+                    let config = &summary.config;
+                    start = Some((summary.pack, config.board, config.mode, config.clue))
                 }
                 Some(false) => next = Some(Screen::Home),
                 None => {}
@@ -365,8 +386,8 @@ impl App {
         if let Some(screen) = next {
             self.screen = screen;
         }
-        if let Some((pack, board, mode)) = start {
-            self.start(pack, board, mode, now);
+        if let Some((pack, board, mode, clue)) = start {
+            self.start(pack, board, mode, clue, now);
         }
     }
 
@@ -656,8 +677,8 @@ fn list(items: &[String], and: &str) -> String {
 
 /// Det spilleren kan velge på forsiden og temasidene.
 enum Choice {
-    /// Kartpakke, brett og modus.
-    Play(usize, usize, Mode),
+    /// Kartpakke, brett, modus og hva spilleren får se.
+    Play(usize, usize, Mode, Clue),
     Settings,
     /// Siden med brettene i et tema.
     Open(home::Theme),
@@ -740,8 +761,13 @@ fn best_key(pack: &Pack, config: &SessionConfig) -> String {
         Mode::Find => "find",
         Mode::Name => "name",
     };
+    // Å kjenne igjen et flagg er noe annet enn å finne landet.
+    let clue = match config.clue {
+        Clue::Map => "",
+        Clue::Emblem => "/emblem",
+    };
     format!(
-        "{}@{}/{}/{mode}",
+        "{}@{}/{}/{mode}{clue}",
         pack.meta.dataset, pack.meta.valid_from, pack.boards[config.board].id
     )
 }

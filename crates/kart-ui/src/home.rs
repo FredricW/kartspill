@@ -6,7 +6,8 @@ use std::sync::Arc;
 use egui::{
     Align2, Color32, FontId, Rect, Role, Sense, Stroke, StrokeKind, WidgetInfo, pos2, vec2,
 };
-use kart_core::game::{Mode, SessionConfig};
+use kart_core::emblem::Kind;
+use kart_core::game::{Clue, Mode, SessionConfig};
 use kart_core::pack::{Board, Pack, Section};
 
 use crate::icon::{self, Icon};
@@ -19,6 +20,10 @@ use crate::{App, Choice, Column, best_key, chip, switch};
 pub(crate) enum Theme {
     Counties,
     Municipalities,
+    /// Fylkene, spurt etter med våpenet.
+    CountyArms,
+    /// Kommunene, spurt etter med våpenet.
+    MunicipalityArms,
     Towns,
     Mountains,
     Fjords,
@@ -28,12 +33,16 @@ pub(crate) enum Theme {
     Route,
     Countries,
     Capitals,
+    /// Landene, spurt etter med flagget.
+    Flags,
 }
 
 impl Theme {
-    const NORWAY: [Self; 9] = [
+    const NORWAY: [Self; 11] = [
         Self::Counties,
         Self::Municipalities,
+        Self::CountyArms,
+        Self::MunicipalityArms,
         Self::Towns,
         Self::Mountains,
         Self::Fjords,
@@ -42,7 +51,38 @@ impl Theme {
         Self::Glaciers,
         Self::Route,
     ];
-    const WORLD: [Self; 2] = [Self::Countries, Self::Capitals];
+    const WORLD: [Self; 3] = [Self::Countries, Self::Capitals, Self::Flags];
+
+    /// Temaet med de samme brettene spurt etter med navn, for et tema som
+    /// spør med flagg eller våpen.
+    fn base(self) -> Option<Self> {
+        match self {
+            Self::CountyArms => Some(Self::Counties),
+            Self::MunicipalityArms => Some(Self::Municipalities),
+            Self::Flags => Some(Self::Countries),
+            _ => None,
+        }
+    }
+
+    /// Hva spilleren får se i temaet.
+    fn clue(self) -> Clue {
+        match self.base() {
+            Some(_) => Clue::Emblem,
+            None => Clue::Map,
+        }
+    }
+
+    /// Temaet til et brett spilt med `clue`.
+    fn played(pack: &Pack, board: &Board, clue: Clue) -> Option<Self> {
+        let base = Self::of(pack, board)?;
+        match clue {
+            Clue::Map => Some(base),
+            Clue::Emblem => Self::NORWAY
+                .into_iter()
+                .chain(Self::WORLD)
+                .find(|theme| theme.base() == Some(base)),
+        }
+    }
 
     /// Temaet til et brett. Nivået brettet spør om avgjør. Naturpakken har
     /// ett nivå for alt, og der sier brettets id hva det er.
@@ -71,6 +111,9 @@ impl Theme {
         match self {
             Self::Counties => lang.pick("Fylker", "Counties"),
             Self::Municipalities => lang.pick("Kommuner", "Municipalities"),
+            Self::CountyArms => lang.pick("Fylkesvåpen", "County arms"),
+            Self::MunicipalityArms => lang.pick("Kommunevåpen", "Municipal arms"),
+            Self::Flags => lang.pick("Flagg", "Flags"),
             Self::Towns => lang.pick("Byer", "Towns"),
             Self::Mountains => lang.pick("Fjell", "Mountains"),
             Self::Fjords => lang.pick("Fjorder", "Fjords"),
@@ -87,6 +130,9 @@ impl Theme {
         match self {
             Self::Counties => &icon::COUNTIES,
             Self::Municipalities => &icon::MUNICIPALITIES,
+            Self::CountyArms => &icon::COUNTY_ARMS,
+            Self::MunicipalityArms => &icon::MUNICIPALITY_ARMS,
+            Self::Flags => &icon::FLAGS,
             Self::Towns => &icon::TOWNS,
             Self::Mountains => &icon::MOUNTAINS,
             Self::Fjords => &icon::FJORDS,
@@ -104,6 +150,9 @@ impl Theme {
         let (in_dark, in_light) = match self {
             Self::Counties => (0x7aa2f7, 0x1f4fbf),
             Self::Municipalities => (0xbb9af7, 0x6b3fc4),
+            Self::CountyArms => (0xa9b8ff, 0x3f4fc0),
+            Self::MunicipalityArms => (0xe6a3f2, 0x8d2fa8),
+            Self::Flags => (0xffd166, 0x946200),
             Self::Towns => (0xff9e64, 0xb5521a),
             Self::Mountains => (0xe0af68, 0x8a6412),
             Self::Fjords => (0x7dcfff, 0x0f6f9c),
@@ -146,16 +195,29 @@ struct Row {
 
 impl App {
     /// Brettene i et tema som pakke og brett, i pakkenes rekkefølge.
+    ///
+    /// Et tema som spør med flagg eller våpen har brettene til temaet det
+    /// bygger på, så sant appen har bilder til dem.
     fn boards(&self, theme: Theme) -> Vec<(usize, usize)> {
+        let base = theme.base();
         let mut found = Vec::new();
         for (pack_index, pack) in self.packs.iter().enumerate() {
             for (board_index, board) in pack.boards.iter().enumerate() {
-                if Theme::of(pack, board) == Some(theme) {
+                let pictured = base.is_none() || self.gallery.kind(pack, board.level).is_some();
+                if Theme::of(pack, board) == Some(base.unwrap_or(theme)) && pictured {
                     found.push((pack_index, board_index));
                 }
             }
         }
         found
+    }
+
+    /// Hva slags bilder et tema spør med, hvis det spør med bilder.
+    fn clue_kind(&self, theme: Theme) -> Option<Kind> {
+        theme.base()?;
+        let (pack, board) = *self.boards(theme).first()?;
+        let pack = &self.packs[pack];
+        self.gallery.kind(pack, pack.boards[board].level)
     }
 
     /// Flisen til et tema, eller `None` når ingen kart har noe å by på.
@@ -199,6 +261,7 @@ impl App {
                 let config = SessionConfig {
                     board: board_index,
                     mode: self.settings.mode,
+                    clue: theme.clue(),
                     count: None,
                     seed: 0,
                     choices: 4,
@@ -251,7 +314,7 @@ impl App {
         })
         .collect();
         // Brett som ikke finnes lenger, hoppes over.
-        let recent: Vec<(Theme, &str, Mode, usize, usize)> = self
+        let recent: Vec<(Theme, &str, Mode, Clue, usize, usize)> = self
             .settings
             .recent
             .iter()
@@ -263,11 +326,12 @@ impl App {
                     .find(|(_, pack)| pack.meta.dataset == recent.dataset)?;
                 let board_index = pack.boards.iter().position(|b| b.id == recent.board)?;
                 let board = &pack.boards[board_index];
-                let theme = Theme::of(pack, board)?;
+                let theme = Theme::played(pack, board, recent.clue)?;
                 Some((
                     theme,
                     lang.name(&board.name),
                     recent.mode,
+                    recent.clue,
                     pack_index,
                     board_index,
                 ))
@@ -296,10 +360,19 @@ impl App {
                     .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden)
                     .show(ui, |ui| {
                         ui.horizontal(|ui| {
-                            for (theme, title, mode, pack, board) in &recent {
+                            for (theme, title, mode, clue, pack, board) in &recent {
                                 let palette = theme.palette(ui.ctx());
-                                if recent_button(ui, &palette, title, mode_name(*mode, lang)) {
-                                    choice = Some(Choice::Play(*pack, *board, *mode));
+                                // «Europa» sier ikke om det er land eller flagg.
+                                let mode_text = match clue {
+                                    Clue::Map => mode_name(*mode, lang).to_string(),
+                                    Clue::Emblem => format!(
+                                        "{} · {}",
+                                        theme.title(lang),
+                                        mode_name(*mode, lang)
+                                    ),
+                                };
+                                if recent_button(ui, &palette, title, &mode_text) {
+                                    choice = Some(Choice::Play(*pack, *board, *mode, *clue));
                                 }
                             }
                         });
@@ -328,9 +401,10 @@ impl App {
             ));
             let packs = self.packs.iter().flat_map(|pack| &pack.meta.sources);
             let terrain = self.terrain.iter().flat_map(|terrain| &terrain.sources);
+            let emblems = self.gallery.files().iter().flat_map(|file| &file.sources);
             // Flere pakker bruker samme kilde. Den nevnes én gang.
             let mut lines: Vec<String> = Vec::new();
-            for source in packs.chain(terrain) {
+            for source in packs.chain(terrain).chain(emblems) {
                 let line = format!(
                     "{} · {} · {}",
                     source.name, source.attribution, source.license
@@ -405,7 +479,7 @@ impl App {
                     ui.label(egui::RichText::new(note).small().color(palette.ink_soft));
                 }
                 tabs(ui, &palette, lang, &mut self.settings.mode);
-                self.mode_options(ui, &palette);
+                self.mode_options(ui, &palette, self.clue_kind(theme));
                 let size = vec2(ui.available_width(), theme::TOUCH + 4.0);
                 let label =
                     egui::RichText::new(lang.pick("START", "START")).color(palette.on_accent);
@@ -418,26 +492,51 @@ impl App {
         }
         if start {
             self.sheet = None;
-            return Some(Choice::Play(pack, board, self.settings.mode));
+            return Some(Choice::Play(pack, board, self.settings.mode, theme.clue()));
         }
         None
     }
 
     /// Forklaringen til den valgte modusen, og valget som bare gjelder den.
-    fn mode_options(&mut self, ui: &mut egui::Ui, palette: &Palette) {
+    /// `emblem` er satt når temaet spør med flagg eller våpen.
+    fn mode_options(&mut self, ui: &mut egui::Ui, palette: &Palette, emblem: Option<Kind>) {
         let lang = self.settings.lang;
-        let hint = match (self.settings.mode, self.settings.typing) {
-            (Mode::Find, _) => lang.pick(
+        let hint = match (emblem, self.settings.mode, self.settings.typing) {
+            (None, Mode::Find, _) => lang.pick(
                 "Du får et navn og trykker på kartet.",
                 "You get a name and tap the map.",
             ),
-            (Mode::Name, false) => lang.pick(
+            (None, Mode::Name, false) => lang.pick(
                 "Du får et sted og velger navnet.",
                 "You get a place and pick its name.",
             ),
-            (Mode::Name, true) => lang.pick(
+            (None, Mode::Name, true) => lang.pick(
                 "Du får et sted og skriver navnet.",
                 "You get a place and type its name.",
+            ),
+            (Some(Kind::Flag), Mode::Find, _) => lang.pick(
+                "Du får et flagg og trykker på kartet.",
+                "You get a flag and tap the map.",
+            ),
+            (Some(Kind::Flag), Mode::Name, false) => lang.pick(
+                "Du får et flagg og velger navnet.",
+                "You get a flag and pick the name.",
+            ),
+            (Some(Kind::Flag), Mode::Name, true) => lang.pick(
+                "Du får et flagg og skriver navnet.",
+                "You get a flag and type the name.",
+            ),
+            (Some(Kind::Arms), Mode::Find, _) => lang.pick(
+                "Du får et våpen og trykker på kartet.",
+                "You get a coat of arms and tap the map.",
+            ),
+            (Some(Kind::Arms), Mode::Name, false) => lang.pick(
+                "Du får et våpen og velger navnet.",
+                "You get a coat of arms and pick the name.",
+            ),
+            (Some(Kind::Arms), Mode::Name, true) => lang.pick(
+                "Du får et våpen og skriver navnet.",
+                "You get a coat of arms and type the name.",
             ),
         };
         ui.label(egui::RichText::new(hint).small().color(palette.ink_soft));
@@ -476,7 +575,7 @@ impl App {
             tabs(ui, &palette, lang, &mut self.settings.mode);
         });
         column.scroll(ui, |ui| {
-            self.mode_options(ui, &palette);
+            self.mode_options(ui, &palette, self.clue_kind(theme));
             if theme == Theme::Route {
                 self.route_panel(ui, lang, &palette);
             }
@@ -497,7 +596,8 @@ impl App {
                     }
                 }
                 if board_row(ui, &palette, &row.title, &row.note, row.best.as_deref()) {
-                    choice = Some(Choice::Play(row.pack, row.board, self.settings.mode));
+                    let mode = self.settings.mode;
+                    choice = Some(Choice::Play(row.pack, row.board, mode, theme.clue()));
                 }
             }
         });
@@ -843,6 +943,8 @@ mod tests {
         }
         for theme in Theme::NORWAY.iter().chain(&Theme::WORLD) {
             // Veibrettene lages i appen og står ikke i pakkene.
+            // Temaene med flagg og våpen låner brettene til et annet tema.
+            let theme = &theme.base().unwrap_or(*theme);
             assert!(
                 *theme == Theme::Route || seen.contains(theme),
                 "{theme:?} mangler brett"

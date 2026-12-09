@@ -4,6 +4,7 @@
 
 use anyhow::{Context, Result};
 use egui::{Event, Pos2, Rect, vec2};
+use kart_core::emblem::Emblems;
 use kart_core::pack::Pack;
 use kart_core::terrain::Terrain;
 use kart_ui::MapRenderer;
@@ -14,6 +15,7 @@ const MAP_SAMPLES: u32 = 4;
 /// Kartpakkene i samme rekkefølge som appen bygger dem inn.
 const PACKS: [&str; 3] = ["verden-2026", "norge-2026", "norge-natur-2026"];
 const TERRAIN: [&str; 2] = ["verden", "norge"];
+const EMBLEMS: [&str; 2] = ["verden", "norge"];
 
 /// Noe spilleren gjør før bildet tas.
 pub enum Step {
@@ -51,12 +53,20 @@ pub fn screen(out_path: &str, options: &Options) -> Result<()> {
                 .map_err(|error| anyhow::anyhow!("{path}: {error}"))
         })
         .collect::<Result<Vec<_>>>()?;
+    let emblems = EMBLEMS
+        .iter()
+        .map(|name| {
+            let path = format!("assets/emblems/{name}.kartemblem");
+            Emblems::decode(&std::fs::read(&path).with_context(|| path.clone())?)
+                .map_err(|error| anyhow::anyhow!("{path}: {error}"))
+        })
+        .collect::<Result<Vec<_>>>()?;
     let saved = format!(
         r#"{{"lang":"{}","appearance":"{}","count":10}}"#,
         if options.english { "En" } else { "Nb" },
         if options.dark { "Dark" } else { "Light" },
     );
-    let mut app = kart_ui::App::new(packs, terrain, Some(&saved));
+    let mut app = kart_ui::App::new(packs, terrain, emblems, Some(&saved));
 
     let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
     let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {

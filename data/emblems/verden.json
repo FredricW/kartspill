@@ -1,0 +1,22 @@
+{
+  "dataset": "verden",
+  "registry": "data/registry/verden.json",
+  "sources": [
+    {
+      "name": "Wikimedia Commons (flagg)",
+      "license": "Offentlig eiendom",
+      "attribution": "Bidragsyterne på Wikimedia Commons",
+      "url": "https://commons.wikimedia.org/"
+    }
+  ],
+  "sets": [
+    {
+      "level": "land",
+      "kind": "flag",
+      "images": ".cache/sources/emblemer/land",
+      "credits": "data/emblems/kilder-land.json",
+      "width": 240,
+      "height": 120
+    }
+  ]
+}

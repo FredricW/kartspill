@@ -54,6 +54,17 @@ data-fetch:
     cd .cache/sources && curl -sSf -o cldr_nb.json https://raw.githubusercontent.com/unicode-org/cldr-json/main/cldr-json/cldr-localenames-full/main/nb/territories.json
     cd .cache/sources && curl -sSf -o cldr_en.json https://raw.githubusercontent.com/unicode-org/cldr-json/main/cldr-json/cldr-localenames-full/main/en/territories.json
 
+# Bildene hentes fra Wikimedia Commons første gang og lagres i .cache/sources.
+# Filene som brukes står i data/emblems/kilder-*.json. Slett en av dem, eller
+# kjør emblemer.py med --oppdater, for å spørre Wikidata på nytt.
+[doc("Henter flagg og våpen og bygger emblemfilene i assets/emblems.")]
+emblems:
+    tools/pipeline/emblemer.py land
+    tools/pipeline/emblemer.py fylke
+    tools/pipeline/emblemer.py kommune
+    cargo run --release -p kart-tools -- emblems data/emblems/verden.json assets/emblems/verden.kartemblem target/emblemer-verden.png
+    cargo run --release -p kart-tools -- emblems data/emblems/norge.json assets/emblems/norge.kartemblem target/emblemer-norge.png
+
 # Bygger kartpakkene i assets/packs og terrenglagene i assets/terrain. Krever
 # GDAL, Python 3, og `bun install` i tools/pipeline. Navn på hovedsteder,
 # stedet til norske byer og tall fra SSB hentes fra nettet første gang og

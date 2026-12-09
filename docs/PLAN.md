@@ -234,6 +234,7 @@ Oppskrifter finnes bare i pipelinen. Appen leser alltid komplette kartpakker.
 | Landegrenser | Natural Earth 5.1.2, 1:10 mill. | Fritt, ingen vilkår | Siste utgivelse er fra mai 2022. |
 | Høyde | ETOPO 2022 fra NOAA, 60 og 15 buesekunder | Fritt, ber om å bli sitert | Lagt til 2026-12-07. Én fil for hele verden og fire ruter over Norge. |
 | Skog og tettbebyggelse | Kartverket, N1000 Kartdata, og byflatene i Natural Earth | CC BY 4.0 og fritt | Lagt til 2026-12-07. Natural Earth har ikke skog. |
+| Flagg, fylkesvåpen og kommunevåpen | Wikimedia Commons, valgt med Wikidata | Offentlig eiendom og CC0, og åtte filer med CC BY eller CC BY-SA | Lagt til 2026-12-09. 233 flagg, 15 fylkesvåpen og 357 kommunevåpen. Opphav og lisens per fil står i `data/emblems/kilder-*.json`. |
 | Landnavn på norsk og engelsk | Unicode CLDR | Unicode-lisensen | Ikke hentet i dag. |
 | Skrift | Inter | SIL OFL 1.1 | Ikke hentet i dag. |
 
@@ -404,6 +405,39 @@ pub struct Layer {
 
 Valgene i dataene står i `data/terrain/POLICY-terreng.md`.
 
+### Emblemer
+
+Flagget til et land og våpenet til et fylke eller en kommune ligger i egne filer i `assets/emblems`, med samme oppbygning som en kartpakke.
+
+```rust
+pub struct Emblems {
+    pub sources: Vec<Source>,
+    pub sets: Vec<Set>,          // ett per nivå i et datasett
+}
+
+pub struct Set {
+    pub dataset: String,         // som `norge`
+    pub level: String,           // id-en til nivået, som `kommune`
+    pub kind: Kind,              // Flag eller Arms
+    pub images: Vec<Image>,
+}
+
+pub struct Image {
+    pub entity: String,          // enheten i registeret
+    pub width: u16,
+    pub height: u16,
+    pub png: Vec<u8>,
+}
+```
+
+- **Bildene hører til enheten, ikke utgaven.** Bergen har samme våpen med nummer 1201 og 4601. Alle utgaver av et datasett deler derfor filen.
+- **Bildene er punktgrafikk.** Tegningene på Commons er laget for hånd og har alt fra to flater til tusenvis av punkter, så de lar seg ikke tegne som kartet. De lagres 120 piksler høye for flagg og 144 for våpen, som PNG med en tabell på 64 farger. Det gir rundt 1,3 MB for alle 605.
+- **Kjernen pakker ikke ut bildene.** `kart-ui` gjør det første gang et bilde vises.
+- **Et sted låner emblemet til enheten med samme kode**, så en hovedstad vises med flagget til landet.
+- **En test i `kart-ui` stopper bygget** hvis noe det spørres om på et brett med emblemer, mangler bilde.
+
+Valgene i dataene står i `data/emblems/POLICY-emblemer.md`.
+
 ## 9. Spillmotoren
 
 ### Moduser
@@ -413,6 +447,10 @@ Valgene i dataene står i `data/terrain/POLICY-terreng.md`.
 | Finn på kartet | Et navn | Trykker på området | Trykk. Nål for punkter. |
 | Hva heter dette? | Et uthevet område | Velger eller skriver navnet | Fire valg, eller fritekst |
 | Øving | En blanding styrt av hva du kan | Som over | Som over |
+
+Temaene Flagg, Fylkesvåpen og Kommunevåpen bruker de samme brettene og modusene som Land, Fylker og Kommuner, men spør med et bilde (`Clue::Emblem`). I «Finn på kartet» får du flagget eller våpenet i stedet for navnet. I «Hva heter dette?» får du bildet i stedet for det uthevede området, og kartet viser først hvor det hører hjemme når svaret er gitt. Beste resultat lagres for seg.
+
+Når et svar er gitt, står emblemet ved navnet i alle temaer som har ett.
 
 Fire valg er standard på berøringsskjerm. Fritekst er standard med tastatur.
 
