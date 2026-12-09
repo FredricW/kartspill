@@ -22,9 +22,13 @@ earcutr = "0.5"
 anyhow = "1"
 log = "0.4"
 
+# Uten LTO: målt ga den verken raskere tegning eller mindre fil, men åtte
+# sekunder per bygg. Inkrementell kompilering gjør at en endring bygger på
+# rundt ett sekund. Bygget som sendes ut slår den av med CARGO_INCREMENTAL=0,
+# se platforms/web/vercel-build.sh.
 [profile.release]
 opt-level = 3
-lto = "thin"
+incremental = true
 strip = true
 
 [profile.dev.package."*"]

@@ -12,7 +12,10 @@
     <link rel="manifest" href="manifest.webmanifest" />
     <link rel="icon" href="icon-192.png" />
     <link rel="apple-touch-icon" href="icon-180.png" />
-    <link data-trunk rel="rust" href="../../crates/kart-app/Cargo.toml" data-bin="kart-app" data-wasm-opt="z" data-wasm-opt-params="--all-features" />
+    <!-- Uten wasm-opt: den brukte et minutt per bygg på Vercel og gjorde fila
+         noen prosent mindre på disk, men ikke mindre over nettet etter
+         komprimering. -->
+    <link data-trunk rel="rust" href="../../crates/kart-app/Cargo.toml" data-bin="kart-app" data-wasm-opt="0" />
     <link data-trunk rel="copy-file" href="sw.js" />
     <link data-trunk rel="copy-file" href="manifest.webmanifest" />
     <link data-trunk rel="copy-file" href="icon-180.png" />
