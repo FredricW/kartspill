@@ -18,9 +18,10 @@ pub const TOUCH: f32 = 44.0;
 pub const CARD_RADIUS: u8 = 10;
 pub const BUTTON_RADIUS: u8 = 7;
 pub const LABEL_RADIUS: u8 = 5;
-/// Den minste avstanden mellom de tydelige strekene i gradnettet bak kartet,
-/// i skjermpunkter. Gradnettet følger kartet, så avstanden vokser til det
-/// dobbelte før rutene deles i to.
+/// Den minste avstanden mellom de vanlige strekene i gradnettet bak kartet,
+/// i skjermpunkter. Hovedstrekene ligger fire ganger så langt fra hverandre.
+/// Gradnettet følger kartet, så avstanden vokser til det dobbelte før rutene
+/// deles i to.
 pub const GRID: f32 = 24.0;
 /// Hvor langt fra naturflatene kartet har full styrke, som andel av
 /// utstrekningen deres. Landet de ligger i er omgivelser i kartpakken, og
@@ -41,7 +42,11 @@ pub enum Appearance {
 pub struct Palette {
     /// Bakgrunnen, også bak kartet.
     pub bg: Color32,
+    /// De vanlige strekene i gradnettet bak kartet.
     pub grid: Color32,
+    /// Hovedstrekene i gradnettet, og gradtallene på dem.
+    pub grid_major: Color32,
+    pub grid_text: Color32,
     pub card: Color32,
     pub card_line: Color32,
     pub button_line: Color32,
@@ -94,6 +99,8 @@ const fn veil(hex: u32, alpha: u8) -> [u8; 4] {
 pub static DARK: Palette = Palette {
     bg: rgb(0x0e1016),
     grid: rgb(0x161a26),
+    grid_major: rgb(0x232a40),
+    grid_text: rgb(0x4a5378),
     card: rgb(0x12151d),
     card_line: rgb(0x2f354d),
     button_line: rgb(0x3b4261),
@@ -124,6 +131,8 @@ pub static DARK: Palette = Palette {
 pub static LIGHT: Palette = Palette {
     bg: rgb(0xf2f0ea),
     grid: rgb(0xe4e1d8),
+    grid_major: rgb(0xd6d2c7),
+    grid_text: rgb(0xa29d8e),
     card: rgb(0xf8f6f1),
     card_line: rgb(0x9aa3b8),
     button_line: rgb(0x1f2a44),
@@ -150,6 +159,16 @@ pub static LIGHT: Palette = Palette {
     forest: veil(0x2f7d3a, 50),
     urban: veil(0x8a4b2a, 140),
 };
+
+/// Fargen til en strek i gradnettet på nivået [`kart_core::graticule`] gir
+/// den: fra bakgrunnen for en strek som er på vei inn, til en hovedstrek.
+pub fn grid_line(palette: &Palette, level: f32) -> Color32 {
+    let faint = palette.bg.lerp_to_gamma(palette.grid, 0.55);
+    let stops = [palette.bg, faint, palette.grid, palette.grid_major];
+    let level = level.clamp(0.0, 3.0);
+    let below = (level as usize).min(2);
+    stops[below].lerp_to_gamma(stops[below + 1], level - below as f32)
+}
 
 /// Paletten som gjelder nå.
 pub fn palette(ctx: &egui::Context) -> &'static Palette {
