@@ -471,7 +471,7 @@ Rekkefølgen er hav, omgivelser, flater, terrenglag, indre grenser, kyst og ytre
 | Terrenglag | Trekanter i én statisk buffer per kart, tegnet med samme skygger som flatene. Hvert punkt bærer nummeret til laget sitt, og fargen ligger i en tekstur med én piksel per lag. Et lag som er slått av, tegnes ikke. |
 | Grenser | Hvert linjestykke er en instans som utvides i skjermrommet. Bredden er lik på alle zoomnivåer, og kanten utjevnes i fragmentskyggeren. |
 | Demping rundt brettet | En liten tekstur over hele kartet sier hvor sterkt det tegnes: fullt på brettet og svakere jo lenger unna, og mot kanten av kartet. Den regnes ut fra avstanden til brettet når kartet lastes, og fragmentskyggeren ganger flater, terrenglag og grenser med den. På naturkart regnes avstanden fra alle naturflatene, for landet de ligger i er omgivelser. |
-| Gradnettet bak kartet | Lengde- og breddegrader som streker fra egui, regnet ut fra projeksjonen i kartpakken, så de følger kameraet. Avstanden er en toerpotens i grader, så rutene deles i to når kartet zoomes inn, og de nye strekene kommer gradvis. |
+| Gradnettet bak kartet | Lengde- og breddegrader som streker fra egui, regnet ut fra projeksjonen i kartpakken, så de følger kameraet. Avstanden er en toerpotens i grader, så rutene deles i to når kartet zoomes inn, og de nye strekene kommer gradvis. Strekene har tre styrker: annenhver er vanlig, og hver åttende er en hovedstrek med gradtallet langs venstre og nedre kant av kartet. Polarsirklene og vendekretsene er stiplet og har navn. Gradtallene ligger under kartet og tegnes bare der det er hav. |
 | Ringer og nåler | Instanser med avstandsfelt, alltid like store på skjermen. |
 | Etiketter | Tekst fra egui, plassert ved etikettpunktet. |
 

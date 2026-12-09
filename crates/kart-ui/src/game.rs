@@ -7,10 +7,9 @@ use egui::{Align2, FontId, Key, Rect, Sense, Stroke, pos2, vec2};
 use kart_core::camera::Camera;
 use kart_core::fade::Fade;
 use kart_core::game::{Action, Effect, Mode, Phase, Session, SessionConfig};
-use kart_core::graticule;
+use kart_core::graticule::{self, Axis, Circle};
 use kart_core::map::LoadedMap;
 use kart_core::pack::{Pack, Section, Side};
-use kart_core::projection::Projection;
 use kart_core::route::Route;
 use kart_core::terrain::LoadedTerrain;
 use kart_render::MapRenderer;
@@ -109,6 +108,9 @@ pub struct Game {
     typing: bool,
     started: Option<f64>,
     needs_upload: bool,
+    /// Feltet mellom kortene øverst og nederst i forrige bilde. Gradtallene
+    /// i gradnettet holder seg innenfor det.
+    clear: Option<Rect>,
     colors_dirty: bool,
     map_upload: u64,
     colors: Arc<Vec<[u8; 4]>>,
@@ -287,6 +289,7 @@ impl Game {
             typing,
             started: None,
             needs_upload: true,
+            clear: None,
             colors_dirty: true,
             map_upload: 0,
             colors: Arc::default(),
@@ -758,7 +761,8 @@ impl Game {
             self.colors = Arc::new(self.colors(palette, now, false));
             self.colors_upload = next_upload();
         }
-        grid(ui, rect, &camera, &self.map.projection, palette);
+        let clear = self.clear.map_or(rect, |clear| clear.intersect(rect));
+        self.grid(ui, rect, clear, &camera, palette, lang);
         ui.painter().add(egui_wgpu::Callback::new_paint_callback(
             rect,
             MapCallback {
@@ -786,6 +790,10 @@ impl Game {
         }
         let (done, answers) = self.answers(ui, safe, lang, now, palette);
         finished |= done;
+        self.clear = Some(Rect::from_min_max(
+            pos2(safe.left(), prompt.bottom()),
+            pos2(safe.right(), answers.top()),
+        ));
         if strayed && self.recenter(ui, answers, lang, palette) {
             self.camera_target = home;
             ctx.request_repaint();
@@ -816,6 +824,94 @@ impl Game {
             Outcome::Finished(self.summary(lang, now))
         } else {
             Outcome::Playing
+        }
+    }
+
+    /// Bakgrunnen bak kartet: et svakt gradnett av lengde- og breddegrader, som
+    /// følger kartet når det flyttes og zoomes. Hovedstrekene får gradtallet der
+    /// de krysser venstre og nedre kant av `clear`, feltet kortene ikke dekker.
+    /// Et gradtall som land ville dekket deler av, tegnes ikke.
+    fn grid(
+        &self,
+        ui: &egui::Ui,
+        rect: Rect,
+        clear: Rect,
+        camera: &Camera,
+        palette: &Palette,
+        lang: Lang,
+    ) {
+        /// Avstanden fra kanten av feltet til gradtallene.
+        const EDGE: f32 = 8.0;
+        let painter = ui.painter_at(rect);
+        painter.rect_filled(rect, 0.0, palette.bg);
+        let mut lines = graticule::lines(camera, &self.map.projection, theme::GRID);
+        // De svake strekene tegnes først, så de tydelige ligger hele oppå.
+        lines.sort_by(|a, b| a.level.total_cmp(&b.level));
+        let mut labels = Vec::new();
+        for line in &lines {
+            let points: Vec<egui::Pos2> = line
+                .points
+                .iter()
+                .map(|point| pos2(rect.min.x + point[0], rect.min.y + point[1]))
+                .collect();
+            let stroke = Stroke::new(1.0, theme::grid_line(palette, line.level));
+            // Gradtallet kommer i andre halvdel av veien mot hovedstrek, så det
+            // ikke står dobbelt så mange tall en stund før rutene deles.
+            let ink = ((line.level - (graticule::MAJOR - 0.5)) * 2.0).clamp(0.0, 1.0);
+            if ink > 0.05
+                && let Some(text) = grid_label(line, lang)
+            {
+                let color = palette.bg.lerp_to_gamma(palette.grid_text, ink);
+                let galley = painter.layout_no_wrap(text, FontId::proportional(9.5), color);
+                // Breddegradene står langs venstre kant og lengdegradene langs
+                // den nedre.
+                let (axis, along) = match line.axis {
+                    Axis::Parallel => (0, clear.left() + EDGE + galley.size().x / 2.0),
+                    Axis::Meridian => (1, clear.bottom() - EDGE - galley.size().y / 2.0),
+                };
+                // Rundt en pol krysser en breddegrad kanten to steder, og
+                // bare det ene trenger å ligge i feltet.
+                let plate = points.windows(2).find_map(|pair| {
+                    let (from, to) = (pair[0], pair[1]);
+                    let (a, b) = (from[axis] - along, to[axis] - along);
+                    let at =
+                        ((a <= 0.0) != (b <= 0.0)).then(|| from + (to - from) * (a / (a - b)))?;
+                    let plate = Rect::from_center_size(at, galley.size() + vec2(8.0, 2.0));
+                    clear.contains_rect(plate).then_some(plate)
+                });
+                if let Some(plate) = plate {
+                    labels.push((line.level, plate, galley, color));
+                }
+            }
+            if line.circle.is_some_and(|circle| circle != Circle::Equator) {
+                painter.extend(egui::Shape::dashed_line(&points, stroke, 5.0, 4.0));
+            } else {
+                painter.add(egui::Shape::line(points, stroke));
+            }
+        }
+        // Gradtallene bryter streken de står på. De sterkeste plasseres først,
+        // og et tall som ville dekket et annet, faller bort.
+        let covered = |at: egui::Pos2| {
+            let point = camera.screen_to_map([at.x - rect.min.x, at.y - rect.min.y]);
+            self.fade.at(point) > 8 && self.map.unit_at(point).is_some()
+        };
+        let mut placed: Vec<Rect> = Vec::new();
+        for (_, plate, galley, color) in labels.into_iter().rev() {
+            let corners = [
+                plate.left_top(),
+                plate.right_top(),
+                plate.center(),
+                plate.left_bottom(),
+                plate.right_bottom(),
+            ];
+            if placed.iter().any(|other| other.intersects(plate))
+                || corners.into_iter().any(covered)
+            {
+                continue;
+            }
+            painter.rect_filled(plate, 0.0, palette.bg);
+            painter.galley(plate.center() - galley.size() / 2.0, galley, color);
+            placed.push(plate.expand(6.0));
         }
     }
 
@@ -1152,23 +1248,38 @@ impl Game {
     }
 }
 
-/// Bakgrunnen bak kartet: et svakt gradnett av lengde- og breddegrader, som
-/// følger kartet når det flyttes og zoomes.
-fn grid(ui: &egui::Ui, rect: Rect, camera: &Camera, projection: &Projection, palette: &Palette) {
-    let painter = ui.painter_at(rect);
-    painter.rect_filled(rect, 0.0, palette.bg);
-    let mut lines = graticule::lines(camera, projection, theme::GRID);
-    // De svake strekene tegnes først, så de tydelige ligger hele oppå.
-    lines.sort_by(|a, b| a.strength.total_cmp(&b.strength));
-    for line in lines {
-        let color = palette.bg.lerp_to_gamma(palette.grid, line.strength);
-        let points = line
-            .points
-            .iter()
-            .map(|point| pos2(rect.min.x + point[0], rect.min.y + point[1]))
-            .collect();
-        painter.add(egui::Shape::line(points, Stroke::new(1.0, color)));
+/// Teksten på en hovedstrek: navnet når breddegraden har et, og ellers
+/// gradtallet med himmelretning.
+fn grid_label(line: &graticule::Line, lang: Lang) -> Option<String> {
+    if let Some(circle) = line.circle {
+        let name = match circle {
+            Circle::Arctic => lang.pick("Polarsirkelen", "Arctic Circle"),
+            Circle::Cancer => lang.pick("Krepsens vendekrets", "Tropic of Cancer"),
+            Circle::Equator => lang.pick("Ekvator", "Equator"),
+            Circle::Capricorn => lang.pick("Steinbukkens vendekrets", "Tropic of Capricorn"),
+            Circle::Antarctic => lang.pick("Sørlige polarsirkel", "Antarctic Circle"),
+        };
+        return Some(name.to_uppercase());
     }
+    let [degrees, minutes, seconds] = graticule::parts(line.degrees)?;
+    let mut text = format!("{degrees}°");
+    if minutes > 0 || seconds > 0 {
+        text += &format!("{minutes:02}′");
+    }
+    if seconds > 0 {
+        text += &format!("{seconds:02}″");
+    }
+    // Nullmeridianen og datolinjen ligger verken øst eller vest.
+    let whole =
+        [degrees, minutes, seconds] == [0, 0, 0] || [degrees, minutes, seconds] == [180, 0, 0];
+    text += match (line.axis, line.degrees > 0.0) {
+        (Axis::Meridian, _) if whole => "",
+        (Axis::Meridian, true) => lang.pick("Ø", "E"),
+        (Axis::Meridian, false) => lang.pick("V", "W"),
+        (Axis::Parallel, true) => "N",
+        (Axis::Parallel, false) => "S",
+    };
+    Some(text)
 }
 
 /// Det rendereren sist lastet opp, som numre fra [`next_upload`].

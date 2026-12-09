@@ -130,6 +130,18 @@ impl Fade {
             values,
         }
     }
+
+    /// Styrken i ruten `point` ligger i, av 255. Utenfor rutenettet er det
+    /// ikke noe kart, og styrken er 0.
+    pub fn at(&self, point: [f32; 2]) -> u8 {
+        let [min_x, min_y, max_x, max_y] = self.bounds;
+        let x = (point[0] - min_x) / (max_x - min_x) * self.size[0] as f32;
+        let y = (point[1] - min_y) / (max_y - min_y) * self.size[1] as f32;
+        if !(0.0..self.size[0] as f32).contains(&x) || !(0.0..self.size[1] as f32).contains(&y) {
+            return 0;
+        }
+        self.values[y as usize * self.size[0] as usize + x as usize]
+    }
 }
 
 fn smoothstep(from: f32, to: f32, value: f32) -> f32 {
@@ -213,10 +225,7 @@ mod tests {
     use crate::pack::tests::tiny_pack;
 
     fn at(fade: &Fade, point: [f32; 2]) -> u8 {
-        let [min_x, min_y, max_x, max_y] = fade.bounds;
-        let x = ((point[0] - min_x) / (max_x - min_x) * fade.size[0] as f32) as usize;
-        let y = ((point[1] - min_y) / (max_y - min_y) * fade.size[1] as f32) as usize;
-        fade.values[y * fade.size[0] as usize + x]
+        fade.at(point)
     }
 
     #[test]
