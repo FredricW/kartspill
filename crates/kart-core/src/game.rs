@@ -176,8 +176,12 @@ impl Session {
         let map = pack.maps.get(board.map as usize)?;
         let anchors = map.anchors.get(board.level as usize)?;
         let mut corners = [f32::MAX, f32::MAX, f32::MIN, f32::MIN];
+        // Bare «Plasser» måler mot stedene, så de andre modusene starter
+        // også på et brett der en forekomst mangler sted.
         for &feature in &board.features {
-            let [x, y] = *anchors.get(feature as usize)?;
+            let Some(&[x, y]) = anchors.get(feature as usize) else {
+                continue;
+            };
             corners = [
                 corners[0].min(x),
                 corners[1].min(y),
@@ -185,7 +189,7 @@ impl Session {
                 corners[3].max(y),
             ];
         }
-        let reach = if board.features.is_empty() {
+        let reach = if corners[0] > corners[2] {
             0.0
         } else {
             map.projection

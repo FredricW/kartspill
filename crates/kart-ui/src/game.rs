@@ -159,6 +159,10 @@ pub struct Game {
     pin: Option<([f32; 2], f32)>,
     /// Kameraet skal vise både nålen og stedet den skulle stått.
     pending_pair: Option<[[f32; 2]; 2]>,
+    /// Utsnittet spilleren hadde da nålen ble satt. Det neste spørsmålet
+    /// begynner der, så den som har gått nærmere for å treffe slipper å
+    /// gjøre det på nytt.
+    before_pair: Option<Camera>,
     /// Flagget eller våpenet til hver forekomst på brettets nivå.
     emblems: Vec<Option<Slot>>,
     /// Hva slags emblemer nivået har.
@@ -398,6 +402,7 @@ impl Game {
             tapped: None,
             pin: None,
             pending_pair: None,
+            before_pair: None,
             emblems,
             emblem_kind,
             toast: None,
@@ -428,6 +433,13 @@ impl Game {
 
     pub fn show_route(&mut self, route: Arc<Route>) {
         self.route = Some(route);
+    }
+
+    /// Ruten som tegnes på kartet. I «Plasser» ligger stedene langs den, så
+    /// der ville streken røpet svaret.
+    fn route(&self) -> Option<&Route> {
+        let hidden = self.session.config.mode == Mode::Pin;
+        self.route.as_deref().filter(|_| !hidden)
     }
 
     /// Hvor langt kortene med spørsmålet og svarene er glidd inn fra kanten.
@@ -652,12 +664,15 @@ impl Game {
             .take()
             .map(|(name, line)| format!("{} {name} · {line}", lang.pick("Forrige:", "Previous:")));
         self.text.clear();
-        // Svaret på et flagg eller våpen viste hvor forekomsten ligger, og
-        // svaret på en nål hvor den skulle stått. Det neste spørsmålet
-        // begynner med hele brettet igjen.
+        // Svaret på et flagg eller våpen viste hvor forekomsten ligger. Det
+        // neste spørsmålet begynner med hele brettet igjen.
         let config = &self.session.config;
-        self.pending_overview =
-            (config.mode, config.clue) == (Mode::Name, Clue::Emblem) || config.mode == Mode::Pin;
+        self.pending_overview = (config.mode, config.clue) == (Mode::Name, Clue::Emblem);
+        // Svaret på en nål viste nålen og stedet sammen. Kameraet går
+        // tilbake dit spilleren hadde det.
+        if let Some(camera) = self.before_pair.take() {
+            self.camera_target = Some(camera);
+        }
         self.act(Action::Next, lang, now)
     }
 
@@ -957,6 +972,7 @@ impl Game {
             self.camera_target = Some(board_camera);
         }
         if let Some(pair) = self.pending_pair.take() {
+            self.before_pair = Some(camera);
             self.camera_target = Some(self.pair_camera(pair, &board_camera));
         }
         if let Some(target) = self.camera_target {
@@ -1077,8 +1093,10 @@ impl Game {
         }
         // Etter spørsmålet over, så tasten som setter nålen ikke også går
         // videre til neste spørsmål.
+        // En knapp med tastaturfokus tar tasten selv.
         if asking
             && enter
+            && ctx.memory(|memory| memory.focused().is_none())
             && self.session.config.mode == Mode::Pin
             && let Some((at, _)) = self.pin
         {
@@ -1177,7 +1195,11 @@ impl Game {
             prompt,
             answers,
             map: &self.map,
-            route: self.route.as_ref().map(|route| route.points.as_slice()),
+            route: self
+                .route
+                .as_ref()
+                .filter(|_| self.session.config.mode != Mode::Pin)
+                .map(|route| route.points.as_slice()),
             camera: &view,
             // Minikartet følger ikke med ut.
             zoom: if leaving {
@@ -1299,7 +1321,7 @@ impl Game {
         let mut painter = ui.painter_at(rect);
         let shown = smooth(0.8, 1.0, self.presence);
         painter.set_opacity(shown);
-        if let Some(route) = &self.route {
+        if let Some(route) = self.route() {
             let line: Vec<egui::Pos2> = route
                 .points
                 .iter()
