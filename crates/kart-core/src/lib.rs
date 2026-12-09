@@ -9,6 +9,7 @@ pub mod geo;
 pub mod graticule;
 pub mod map;
 pub mod names;
+pub mod outline;
 pub mod pack;
 pub mod projection;
 pub mod route;

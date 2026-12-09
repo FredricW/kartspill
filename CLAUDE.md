@@ -21,7 +21,7 @@ Offline kartspill i Rust for iOS, macOS, Linux og web. Planen står i `docs/PLAN
 - Flagg og våpen ligger også i egne filer, for et våpen følger enheten og ikke utgaven. `tools/pipeline/emblemer.py` finner bildet til hver kode i Wikidata, og `kart-tools emblems` leser bildene og en definisjon i `data/emblems`. Et bilde hører til en enhet i registeret. Valgene står i `data/emblems/POLICY-emblemer.md`.
 - `kart-core` har formatene (`pack`, `terrain` og `emblem`), kartet i minnet (`map`), spillmotoren (`game`), navnesammenligning (`names`) og kameraet.
 - `kart-render` tegner et `LoadedMap`. `kart-ui` har skjermene, og `kart-app` er eframe-skallet.
-- Bevegelsene ligger tre steder. `kart-ui::motion` har hvordan en side kommer fram og går ut, `kart-ui::brand` har merket og åpningen, og `MapRenderer::set_gathering` samler kartet av brikker når en runde begynner og løser det opp når den er over. Klokkene telles opp bilde for bilde, så `just screen` kan stoppe dem hvor som helst.
+- Bevegelsene ligger fem steder. `kart-ui::motion` har hvordan en side kommer fram og går ut, `kart-ui::brand` har merket og åpningen, og `MapRenderer::set_gathering` samler kartet av brikker når en runde begynner og løser det opp når den er over. `kart-ui::marks` har det som skjer på kartet når spilleren svarer: ringen fra et trykk, prikker som spretter og rister, og strekene som vandrer rundt forekomsten som er uthevet. `kart-ui::flood` lar en flate bytte farge fra trykket og utover. Rendereren tegner de to siste med `set_color_change`, `set_floods` og `set_outline`, og `kart-core::outline` finner ringene rundt en flate. Klokkene telles opp bilde for bilde, så `just screen` kan stoppe dem hvor som helst.
 
 ## Regler
 
