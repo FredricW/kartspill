@@ -333,7 +333,9 @@ impl Game {
         let mut camera = Camera::fit([min_x, min_y], [max_x, max_y], free);
         camera.viewport = viewport;
         camera.center[1] += (BOTTOM - TOP) / 2.0 / camera.scale;
-        camera
+        // Brettet ligger på en klode som er litt større enn visningen, så
+        // det krummer svakt mot kantene.
+        camera.on_globe(theme::GLOBE * (viewport[0] / 2.0).hypot(viewport[1] / 2.0))
     }
 
     /// Utsnittet som viser `feature` med omgivelsene rundt.
@@ -346,10 +348,12 @@ impl Game {
                 center: [bounds[0], bounds[1]],
                 scale: board_camera.scale * 2.0,
                 viewport,
+                curve: board_camera.curve,
             };
         }
         let mut target = Camera::fit([bounds[0], bounds[1]], [bounds[2], bounds[3]], viewport);
         target.scale = (target.scale * 0.3).clamp(board_camera.scale, board_camera.scale * 8.0);
+        target.curve = board_camera.curve;
         target
     }
 
@@ -568,6 +572,7 @@ impl Game {
         let mut camera = match self.camera {
             Some(mut camera) => {
                 camera.viewport = viewport;
+                camera.curve = board_camera.curve;
                 camera
             }
             None => board_camera,

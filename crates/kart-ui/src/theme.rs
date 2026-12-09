@@ -23,6 +23,9 @@ pub const LABEL_RADIUS: u8 = 5;
 /// Gradnettet følger kartet, så avstanden vokser til det dobbelte før rutene
 /// deles i to.
 pub const GRID: f32 = 24.0;
+/// Radien til kloden brettet ligger på, målt i halve diagonaler av
+/// kartvisningen når hele brettet vises. Mindre tall gir mer krumning.
+pub const GLOBE: f32 = 1.7;
 /// Hvor langt fra naturflatene kartet har full styrke, som andel av
 /// utstrekningen deres. Landet de ligger i er omgivelser i kartpakken, og
 /// skal synes selv om det er et stykke til nærmeste fjord eller innsjø.
