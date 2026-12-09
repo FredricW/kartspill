@@ -25,6 +25,8 @@ const EMBLEMS: [&str; 2] = ["verden", "norge"];
 pub enum Step {
     /// Et trykk, i punkter fra øverst til venstre.
     Tap(Pos2),
+    /// En finger som drar fra ett punkt til et annet og slipper i fart.
+    Drag(Pos2, Pos2),
     /// Ruller innholdet under pekeren så mange punkter nedover.
     Scroll(f32),
     /// Lar så mange sekunder gå.
@@ -38,6 +40,8 @@ pub enum Step {
 const SETTLE: f32 = 2.5;
 /// Sekundene mellom bildene når tiden går.
 const TICK: f32 = 1.0 / 60.0;
+/// Bildene en finger bruker på å dra.
+const DRAG_FRAMES: usize = 9;
 /// Bildene per sekund i en film.
 const FILM_RATE: u16 = 30;
 
@@ -155,6 +159,41 @@ pub fn screen(out_path: &str, options: &Options) -> Result<()> {
                     let moved = Event::PointerMoved(pointer);
                     last = frame(TICK, vec![moved, button], &mut renderer);
                 }
+                last = pass(&mut frame, settle, &mut renderer).unwrap_or(last);
+            }
+            Step::Drag(from, to) => {
+                // Som på en telefon: berøringen og pekeren den gir.
+                let touch = |phase, pos| Event::Touch {
+                    device_id: egui::TouchDeviceId(0),
+                    id: egui::TouchId(0),
+                    phase,
+                    pos,
+                    force: None,
+                };
+                let button = |pressed, pos| Event::PointerButton {
+                    pos,
+                    button: egui::PointerButton::Primary,
+                    pressed,
+                    modifiers,
+                };
+                let down = vec![
+                    touch(egui::TouchPhase::Start, *from),
+                    Event::PointerMoved(*from),
+                    button(true, *from),
+                ];
+                frame(TICK, down, &mut renderer);
+                for step in 1..=DRAG_FRAMES {
+                    let at = from.lerp(*to, step as f32 / DRAG_FRAMES as f32);
+                    let moved = vec![touch(egui::TouchPhase::Move, at), Event::PointerMoved(at)];
+                    frame(TICK, moved, &mut renderer);
+                }
+                pointer = *to;
+                let up = vec![
+                    touch(egui::TouchPhase::End, *to),
+                    button(false, *to),
+                    Event::PointerGone,
+                ];
+                last = frame(TICK, up, &mut renderer);
                 last = pass(&mut frame, settle, &mut renderer).unwrap_or(last);
             }
             Step::Scroll(down) => {
