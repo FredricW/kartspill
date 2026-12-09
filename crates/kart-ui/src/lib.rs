@@ -50,7 +50,8 @@ pub struct Settings {
     pub layers: Layers,
     /// Kodene til stedene den siste ruten gikk mellom.
     pub route: Option<(String, String)>,
-    /// Beste resultat per brett og modus: riktige på første forsøk og antall spørsmål.
+    /// Beste resultat per brett og modus: riktige på første forsøk og antall
+    /// spørsmål, eller poengene i «Plasser» og det meste de kunne vært.
     pub best: BTreeMap<String, (usize, usize)>,
 }
 
@@ -247,6 +248,7 @@ impl App {
 
     fn start(&mut self, pack: usize, board: usize, mode: Mode, clue: Clue, now: f64) {
         self.rounds_started += 1;
+        let mode = playable(&self.packs[pack], board, mode);
         let config = SessionConfig {
             board,
             mode,
@@ -454,11 +456,10 @@ impl App {
                     }
                     game::Outcome::Finished(summary) => {
                         let key = best_key(&self.packs[summary.pack], &summary.config);
-                        let best = self.settings.best.entry(key).or_insert((0, summary.total));
-                        if summary.total >= best.1 && summary.first_try >= best.0
-                            || summary.total > best.1
-                        {
-                            *best = (summary.first_try, summary.total);
+                        let (score, most) = summary.score();
+                        let best = self.settings.best.entry(key).or_insert((0, most));
+                        if most >= best.1 && score >= best.0 || most > best.1 {
+                            *best = (score, most);
                         }
                         after_game = Some(Pending::Show(Screen::Result(summary)));
                     }
@@ -897,10 +898,29 @@ fn text_width(ui: &egui::Ui, text: impl Into<egui::WidgetText>) -> f32 {
     galley.size().x
 }
 
+/// Om brettet spør om steder og ikke flater. Bare steder kan få en nål.
+fn has_places(pack: &Pack, board: usize) -> bool {
+    pack.boards
+        .get(board)
+        .and_then(|board| pack.levels.get(board.level as usize))
+        .is_some_and(|level| level.backdrop.is_some())
+}
+
+/// Modusen et brett spilles i når spilleren har valgt `mode`. En flate har
+/// ikke ett sted å måle avstanden til, så et brett med flater spilles som
+/// «Finn» når «Plasser» er valgt.
+fn playable(pack: &Pack, board: usize, mode: Mode) -> Mode {
+    match mode {
+        Mode::Pin if !has_places(pack, board) => Mode::Find,
+        mode => mode,
+    }
+}
+
 fn best_key(pack: &Pack, config: &SessionConfig) -> String {
     let mode = match config.mode {
         Mode::Find => "find",
         Mode::Name => "name",
+        Mode::Pin => "pin",
     };
     // Å kjenne igjen et flagg er noe annet enn å finne landet.
     let clue = match config.clue {
@@ -919,14 +939,32 @@ fn result(ui: &mut egui::Ui, summary: &game::Summary, lang: Lang) -> Option<bool
     let mut choice = None;
     page(ui, palette, |ui| {
         ui.heading(summary.board_name.to_uppercase());
-        let headline = format!(
-            "{} {} {} {}",
-            summary.first_try,
-            lang.pick("av", "of"),
-            summary.total,
-            lang.pick("riktige på første forsøk", "right on the first try")
-        );
+        let headline = match summary.points {
+            Some((points, most)) => format!(
+                "{points} {} {most} {}",
+                lang.pick("av", "of"),
+                lang.pick("poeng", "points")
+            ),
+            None => format!(
+                "{} {} {} {}",
+                summary.first_try,
+                lang.pick("av", "of"),
+                summary.total,
+                lang.pick("riktige på første forsøk", "right on the first try")
+            ),
+        };
         ui.label(egui::RichText::new(headline).size(17.0).strong());
+        if let Some(meters) = summary.mean_meters.filter(|_| summary.points.is_some()) {
+            ui.label(theme::label(
+                &format!(
+                    "{} {} {}",
+                    lang.pick("I snitt", "On average"),
+                    game::distance(meters, lang),
+                    lang.pick("unna", "away")
+                ),
+                palette.ink_soft,
+            ));
+        }
         let seconds = summary.seconds.round() as u64;
         ui.label(theme::label(
             &format!(
