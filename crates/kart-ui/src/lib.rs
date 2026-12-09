@@ -629,8 +629,40 @@ impl App {
                     self.settings.lang = value;
                 }
             });
+
+            ui.add_space(4.0);
+            ui.label(theme::label(
+                lang.pick("Kartdata", "Map data"),
+                palette.ink_soft,
+            ));
+            theme::card(palette).show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                for line in self.sources() {
+                    ui.label(egui::RichText::new(line).small().color(palette.ink_soft));
+                }
+            });
         });
         back
+    }
+
+    /// Kildene til kartene, terrenglagene og emblemene, én linje per kilde
+    /// med navn, opphav og lisens. Flere pakker bruker samme kilde. Den
+    /// nevnes én gang.
+    fn sources(&self) -> Vec<String> {
+        let packs = self.packs.iter().flat_map(|pack| &pack.meta.sources);
+        let terrain = self.terrain.iter().flat_map(|terrain| &terrain.sources);
+        let emblems = self.gallery.files().iter().flat_map(|file| &file.sources);
+        let mut lines: Vec<String> = Vec::new();
+        for source in packs.chain(terrain).chain(emblems) {
+            let line = format!(
+                "{} · {} · {}",
+                source.name, source.attribution, source.license
+            );
+            if !lines.contains(&line) {
+                lines.push(line);
+            }
+        }
+        lines
     }
 }
 

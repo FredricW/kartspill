@@ -399,33 +399,6 @@ impl App {
                     opened = Some(theme);
                 }
             }
-
-            ui.add_space(10.0);
-            motion::cascade(ui, |ui| {
-                ui.label(theme::label(
-                    lang.pick("Kartdata", "Map data"),
-                    palette.ink_soft,
-                ));
-            });
-            let packs = self.packs.iter().flat_map(|pack| &pack.meta.sources);
-            let terrain = self.terrain.iter().flat_map(|terrain| &terrain.sources);
-            let emblems = self.gallery.files().iter().flat_map(|file| &file.sources);
-            // Flere pakker bruker samme kilde. Den nevnes én gang.
-            let mut lines: Vec<String> = Vec::new();
-            for source in packs.chain(terrain).chain(emblems) {
-                let line = format!(
-                    "{} · {} · {}",
-                    source.name, source.attribution, source.license
-                );
-                if !lines.contains(&line) {
-                    lines.push(line);
-                }
-            }
-            motion::cascade(ui, |ui| {
-                for line in lines {
-                    ui.label(egui::RichText::new(line).small().color(palette.ink_soft));
-                }
-            });
         });
 
         // Et tema med ett brett trenger ingen egen side. Det åpner arket.
