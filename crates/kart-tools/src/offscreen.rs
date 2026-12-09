@@ -110,35 +110,39 @@ pub fn preview(pack_path: &str, board_id: &str, out_path: &str, options: &Option
     };
     let started = Instant::now();
     let mut renderer = MapRenderer::new(&device, FORMAT, SAMPLES);
-    renderer.set_map(&device, &map, |sides| match (palette, sides) {
-        (Some(palette), sides) => theme::line_style(
-            palette,
-            sides,
-            |unit| group[unit as usize],
-            |unit| group[unit as usize].is_some_and(|feature| in_board[feature as usize]),
-            board.section == Section::Nature,
-        ),
-        (None, [Side::Unit(a), Side::Unit(b)]) => (group[a as usize] != group[b as usize])
-            .then_some(LineStyle {
-                width: 1.0,
-                color: [70, 78, 92, 255],
+    // Et stillbilde har ingen brikker å samle.
+    let still = |_| None;
+    renderer.set_map(&device, &queue, &map, still, |sides| {
+        match (palette, sides) {
+            (Some(palette), sides) => theme::line_style(
+                palette,
+                sides,
+                |unit| group[unit as usize],
+                |unit| group[unit as usize].is_some_and(|feature| in_board[feature as usize]),
+                board.section == Section::Nature,
+            ),
+            (None, [Side::Unit(a), Side::Unit(b)]) => (group[a as usize] != group[b as usize])
+                .then_some(LineStyle {
+                    width: 1.0,
+                    color: [70, 78, 92, 255],
+                }),
+            (None, [Side::Unit(_), Side::Sea] | [Side::Sea, Side::Unit(_)]) => Some(LineStyle {
+                width: 0.9,
+                color: [58, 78, 104, 255],
             }),
-        (None, [Side::Unit(_), Side::Sea] | [Side::Sea, Side::Unit(_)]) => Some(LineStyle {
-            width: 0.9,
-            color: [58, 78, 104, 255],
-        }),
-        (None, [Side::Unit(_), Side::Context] | [Side::Context, Side::Unit(_)]) => {
-            Some(LineStyle {
-                width: 1.3,
-                color: [70, 78, 92, 255],
-            })
+            (None, [Side::Unit(_), Side::Context] | [Side::Context, Side::Unit(_)]) => {
+                Some(LineStyle {
+                    width: 1.3,
+                    color: [70, 78, 92, 255],
+                })
+            }
+            (None, _) => Some(LineStyle {
+                width: 0.6,
+                color: [150, 156, 160, 255],
+            }),
         }
-        (None, _) => Some(LineStyle {
-            width: 0.6,
-            color: [150, 156, 160, 255],
-        }),
     });
-    renderer.set_terrain(&device, terrain.as_ref());
+    renderer.set_terrain(&device, &queue, terrain.as_ref());
     if let (Some(terrain), Some(palette)) = (&terrain, palette) {
         let colors = theme::terrain_colors(palette, options.layers, terrain);
         renderer.set_terrain_colors(&queue, &colors);
@@ -304,6 +308,18 @@ pub fn save(
     height: u32,
     path: &str,
 ) -> Result<()> {
+    let pixels = read(device, queue, texture, width, height)?;
+    write(path, width, height, &[pixels], 1)
+}
+
+/// Leser en tekstur tilbake fra skjermkortet, som RGBA rad for rad.
+pub fn read(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    texture: &wgpu::Texture,
+    width: u32,
+    height: u32,
+) -> Result<Vec<u8>> {
     let row = (width * 4).div_ceil(256) * 256;
     let buffer = device.create_buffer(&wgpu::BufferDescriptor {
         label: None,
@@ -339,6 +355,12 @@ pub fn save(
     for line in data.chunks(row as usize) {
         pixels.extend_from_slice(&line[..(width * 4) as usize]);
     }
+    Ok(pixels)
+}
+
+/// Skriver bilder til en PNG-fil. Flere bilder blir en film som går i
+/// sløyfe, med `rate` bilder i sekundet.
+pub fn write(path: &str, width: u32, height: u32, images: &[Vec<u8>], rate: u16) -> Result<()> {
     let mut encoder = png::Encoder::new(
         std::io::BufWriter::new(std::fs::File::create(path)?),
         width,
@@ -346,6 +368,14 @@ pub fn save(
     );
     encoder.set_color(png::ColorType::Rgba);
     encoder.set_depth(png::BitDepth::Eight);
-    encoder.write_header()?.write_image_data(&pixels)?;
+    if images.len() > 1 {
+        encoder.set_animated(images.len() as u32, 0)?;
+        encoder.set_frame_delay(1, rate)?;
+    }
+    let mut writer = encoder.write_header()?;
+    for image in images {
+        writer.write_image_data(image)?;
+    }
+    writer.finish()?;
     Ok(())
 }

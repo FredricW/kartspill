@@ -16,6 +16,15 @@ struct Globals {
     // Hjørnet til teksturen med styrken i kartenheter, og én delt på størrelsen.
     fade_origin: vec2<f32>,
     fade_per_unit: vec2<f32>,
+    // Der kartet samles fra, og én delt på avstanden derfra til ytterkanten
+    // av brettet.
+    gather_origin: vec2<f32>,
+    gather_per_unit: f32,
+    // Hvor langt samlingen er kommet: 0 er spredt og usynlig, 1 er ferdig.
+    gathered: f32,
+    // Hjørnet og størrelsen til flaten ankrene i `unit_anchors` er oppgitt i.
+    anchor_origin: vec2<f32>,
+    anchor_size: vec2<f32>,
 };
 
 @group(0) @binding(0) var<uniform> globals: Globals;
@@ -23,6 +32,10 @@ struct Globals {
 // Terrenglagene tegnes med de samme skyggerne og en egen tekstur med én
 // piksel per lag. Fargene der har alfa ganget inn.
 @group(0) @binding(1) var feature_colors: texture_2d<f32>;
+// Én piksel per flate: midten av brikken flaten hører til som andel av
+// `anchor_size` i rødt og grønt, og i blått om brikken flytter seg når kartet
+// samles. Resten av kartet kommer bare til syne.
+@group(0) @binding(2) var unit_anchors: texture_2d<f32>;
 
 // Hvor mye av kartet som er borte på hvert sted: ingenting på brettet og mer
 // jo lenger unna. Fargene har alfa ganget inn, så resten ganges med alt.
@@ -66,30 +79,85 @@ fn to_clip(position: vec2<f32>) -> vec2<f32> {
     return offset * bulge * globals.clip_per_unit;
 }
 
+// Kartet samles i en bølge fra `gather_origin` og utover. Brikkene kommer
+// først: de ligger spredt og forminsket, og glir på plass. Grensene og
+// terrenget tegnes inn like bak. Tallene er andeler av hele samlingen.
+//
+// Så lenge bølgen bruker på å nå ytterkanten av brettet.
+const WAVE: f32 = 0.5;
+// Så lenge bruker én brikke på å komme på plass.
+const SETTLE: f32 = 0.32;
+// Så lenge etter brikken begynner strekene å komme, og så lenge bruker de.
+const INK_LAG: f32 = 0.16;
+const INK: f32 = 0.34;
+// Hvor mye lenger fra midten en brikke ligger før den er samlet, og hvor
+// stor den er da.
+const APART: f32 = 0.3;
+const SHRUNK: f32 = 0.72;
+
+// Avstanden fra der kartet samles, der 1 er ytterkanten av brettet. Det som
+// ligger utenfor kommer sammen med ytterkanten.
+fn outward(position: vec2<f32>) -> f32 {
+    return min(length(position - globals.gather_origin) * globals.gather_per_unit, 1.0);
+}
+
+// Hvor mye av strekene og terrenget som er tegnet inn på et sted.
+fn inked(position: vec2<f32>) -> f32 {
+    if globals.gathered >= 1.0 {
+        return 1.0;
+    }
+    let t = clamp((globals.gathered - outward(position) * WAVE - INK_LAG) / INK, 0.0, 1.0);
+    return t * t * (3.0 - 2.0 * t);
+}
+
 struct FillOutput {
     @builtin(position) position: vec4<f32>,
     @location(0) @interpolate(flat) color: vec4<f32>,
     @location(1) fade: vec2<f32>,
+    // Hvor mye av flaten som synes mens kartet samles.
+    @location(2) shown: f32,
 };
 
 @vertex
 fn vs_fill(@location(0) position: vec2<f32>, @location(1) feature: u32) -> FillOutput {
+    var placed = position;
+    var shown = 1.0;
+    if globals.gathered < 1.0 {
+        let piece = textureLoad(unit_anchors, vec2<i32>(i32(feature), 0), 0);
+        if piece.z > 0.5 {
+            let anchor = globals.anchor_origin + piece.xy * globals.anchor_size;
+            let t = clamp((globals.gathered - outward(anchor) * WAVE) / SETTLE, 0.0, 1.0);
+            if t < 1.0 {
+                // Brikken bremser inn mot plassen sin.
+                let left = (1.0 - t) * (1.0 - t) * (1.0 - t);
+                let from_origin = anchor - globals.gather_origin;
+                placed = globals.gather_origin + from_origin * (1.0 + APART * left)
+                    + (position - anchor) * mix(1.0, SHRUNK, left);
+                shown = min(t * 2.5, 1.0);
+            }
+        } else {
+            shown = inked(position);
+        }
+    }
     var out: FillOutput;
-    out.position = vec4<f32>(to_clip(position), 0.0, 1.0);
+    out.position = vec4<f32>(to_clip(placed), 0.0, 1.0);
     out.color = textureLoad(feature_colors, vec2<i32>(i32(feature), 0), 0);
+    // Styrken følger flaten, ikke stedet den ligger på underveis.
     out.fade = to_fade(position);
+    out.shown = shown;
     return out;
 }
 
 @fragment
 fn fs_fill(in: FillOutput) -> @location(0) vec4<f32> {
-    return faded(in.color, in.fade, in.position.xy);
+    return faded(in.color * in.shown, in.fade, in.position.xy);
 }
 
 struct LineOutput {
     @builtin(position) position: vec4<f32>,
     @location(0) @interpolate(flat) color: vec4<f32>,
     @location(1) fade: vec2<f32>,
+    @location(2) shown: f32,
 };
 
 // Hvert linjestykke er én instans. De seks hjørnene i firkanten regnes ut i
@@ -123,11 +191,13 @@ fn vs_line(
     let clip = position_px / half_viewport;
     out.position = vec4<f32>(clip, 0.0, 1.0);
     out.color = color;
-    out.fade = to_fade(select(segment.xy, segment.zw, at_b));
+    let end = select(segment.xy, segment.zw, at_b);
+    out.fade = to_fade(end);
+    out.shown = inked(end);
     return out;
 }
 
 @fragment
 fn fs_line(in: LineOutput) -> @location(0) vec4<f32> {
-    return faded(in.color, in.fade, in.position.xy);
+    return faded(in.color * in.shown, in.fade, in.position.xy);
 }

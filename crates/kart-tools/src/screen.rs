@@ -1,6 +1,10 @@
 //! Tegner spillets skjermer til bilde, uten vindu. En agentøkt har ingen
 //! skjerm, så dette er måten å se grensesnittet på. Trykk og rulling kan
 //! spilles av før bildet tas, så alle skjermene kan nås.
+//!
+//! Tiden går bare når et trinn flytter den. Etter hvert trinn får skjermen
+//! falle til ro, så bildet viser den slik den blir stående. Med ro på null
+//! og en ventetid kan bildet tas midt i en bevegelse, og en film viser hele.
 
 use anyhow::{Context, Result};
 use egui::{Event, Pos2, Rect, vec2};
@@ -23,7 +27,19 @@ pub enum Step {
     Tap(Pos2),
     /// Ruller innholdet under pekeren så mange punkter nedover.
     Scroll(f32),
+    /// Lar så mange sekunder gå.
+    Wait(f32),
+    /// Setter hvor lenge skjermen får falle til ro etter trinnene som følger.
+    Settle(f32),
 }
+
+/// Sekundene skjermen får falle til ro om ikke annet er valgt. Åpningen og
+/// begynnelsen av en runde rekker å bli ferdige.
+const SETTLE: f32 = 2.5;
+/// Sekundene mellom bildene når tiden går.
+const TICK: f32 = 1.0 / 60.0;
+/// Bildene per sekund i en film.
+const FILM_RATE: u16 = 30;
 
 pub struct Options {
     /// Skjermen i punkter.
@@ -34,6 +50,8 @@ pub struct Options {
     pub dark: bool,
     pub english: bool,
     pub steps: Vec<Step>,
+    /// Lag en film av så mange sekunder etter trinnene, i stedet for ett bilde.
+    pub film: Option<f32>,
 }
 
 pub fn screen(out_path: &str, options: &Options) -> Result<()> {
@@ -67,6 +85,7 @@ pub fn screen(out_path: &str, options: &Options) -> Result<()> {
         if options.dark { "Dark" } else { "Light" },
     );
     let mut app = kart_ui::App::new(packs, terrain, emblems, Some(&saved));
+    let app_clear = app.clear_color(options.dark).map(f64::from);
 
     let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
     let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
@@ -88,13 +107,14 @@ pub fn screen(out_path: &str, options: &Options) -> Result<()> {
     ];
     let ctx = egui::Context::default();
     let mut time = 0.0;
-    // Hver frame får tiden sin, så animasjoner og dobbelttrykk oppfører seg
+    // Hvert bilde flytter tiden, så bevegelser og dobbelttrykk oppfører seg
     // som i appen.
-    let mut frame = |events: Vec<Event>, renderer: &mut egui_wgpu::Renderer| {
-        time += 0.1;
+    let mut frame = |seconds: f32, events: Vec<Event>, renderer: &mut egui_wgpu::Renderer| {
+        time += f64::from(seconds);
         let mut input = egui::RawInput {
             screen_rect: Some(Rect::from_min_size(Pos2::ZERO, size)),
             time: Some(time),
+            predicted_dt: seconds,
             events,
             ..Default::default()
         };
@@ -112,10 +132,14 @@ pub fn screen(out_path: &str, options: &Options) -> Result<()> {
         output.textures_delta.clear();
         (output.shapes, output.pixels_per_point)
     };
-
-    let settle = 3;
+    let mut settle = SETTLE;
     let mut pointer = Pos2::new(size.x / 2.0, size.y / 2.0);
-    let mut last = frame(Vec::new(), &mut renderer);
+    let mut last = frame(TICK, Vec::new(), &mut renderer);
+    // Ro som settes før første trinn, gjelder også åpningen.
+    if let Some(Step::Settle(seconds)) = options.steps.first() {
+        settle = *seconds;
+    }
+    last = pass(&mut frame, settle, &mut renderer).unwrap_or(last);
     for step in &options.steps {
         let modifiers = egui::Modifiers::NONE;
         match step {
@@ -129,8 +153,9 @@ pub fn screen(out_path: &str, options: &Options) -> Result<()> {
                         modifiers,
                     };
                     let moved = Event::PointerMoved(pointer);
-                    frame(vec![moved, button], &mut renderer);
+                    last = frame(TICK, vec![moved, button], &mut renderer);
                 }
+                last = pass(&mut frame, settle, &mut renderer).unwrap_or(last);
             }
             Step::Scroll(down) => {
                 let wheel = Event::MouseWheel {
@@ -140,20 +165,22 @@ pub fn screen(out_path: &str, options: &Options) -> Result<()> {
                     source: egui::MouseWheelSource::Unknown,
                     modifiers,
                 };
-                frame(vec![Event::PointerMoved(pointer), wheel], &mut renderer);
+                last = frame(
+                    TICK,
+                    vec![Event::PointerMoved(pointer), wheel],
+                    &mut renderer,
+                );
+                last = pass(&mut frame, settle, &mut renderer).unwrap_or(last);
             }
-        }
-        for _ in 0..settle {
-            last = frame(Vec::new(), &mut renderer);
+            Step::Wait(seconds) => last = pass(&mut frame, *seconds, &mut renderer).unwrap_or(last),
+            Step::Settle(seconds) => settle = *seconds,
         }
     }
     // Pekeren tas bort, så bildet ikke viser noe som om den holdes over.
-    frame(vec![Event::PointerGone], &mut renderer);
-    for _ in 0..settle {
-        last = frame(Vec::new(), &mut renderer);
+    if settle > 0.0 {
+        frame(TICK, vec![Event::PointerGone], &mut renderer);
+        last = pass(&mut frame, settle, &mut renderer).unwrap_or(last);
     }
-    let (shapes, pixels_per_point) = last;
-    let jobs = ctx.tessellate(shapes, pixels_per_point);
 
     let texture = device.create_texture(&wgpu::TextureDescriptor {
         label: None,
@@ -170,39 +197,81 @@ pub fn screen(out_path: &str, options: &Options) -> Result<()> {
         view_formats: &[],
     });
     let view = texture.create_view(&Default::default());
-    let descriptor = egui_wgpu::ScreenDescriptor {
-        size_in_pixels: pixels,
-        pixels_per_point,
+    let [r, g, b, a] = app_clear;
+    let draw = |(shapes, pixels_per_point): Drawn, renderer: &mut egui_wgpu::Renderer| {
+        let jobs = ctx.tessellate(shapes, pixels_per_point);
+        let descriptor = egui_wgpu::ScreenDescriptor {
+            size_in_pixels: pixels,
+            pixels_per_point,
+        };
+        let mut encoder = device.create_command_encoder(&Default::default());
+        let mut buffers =
+            renderer.update_buffers(&device, &queue, &mut encoder, &jobs, &descriptor);
+        {
+            let mut pass = encoder
+                .begin_render_pass(&wgpu::RenderPassDescriptor {
+                    label: None,
+                    color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                        view: &view,
+                        depth_slice: None,
+                        resolve_target: None,
+                        ops: wgpu::Operations {
+                            load: wgpu::LoadOp::Clear(wgpu::Color { r, g, b, a }),
+                            store: wgpu::StoreOp::Store,
+                        },
+                    })],
+                    ..Default::default()
+                })
+                .forget_lifetime();
+            renderer.render(&mut pass, &jobs, &descriptor);
+        }
+        buffers.push(encoder.finish());
+        queue.submit(buffers);
+        crate::offscreen::read(&device, &queue, &texture, pixels[0], pixels[1])
     };
-    let mut encoder = device.create_command_encoder(&Default::default());
-    let mut buffers = renderer.update_buffers(&device, &queue, &mut encoder, &jobs, &descriptor);
-    let [r, g, b, a] = app.clear_color(options.dark).map(f64::from);
-    {
-        let mut pass = encoder
-            .begin_render_pass(&wgpu::RenderPassDescriptor {
-                label: None,
-                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                    view: &view,
-                    depth_slice: None,
-                    resolve_target: None,
-                    ops: wgpu::Operations {
-                        load: wgpu::LoadOp::Clear(wgpu::Color { r, g, b, a }),
-                        store: wgpu::StoreOp::Store,
-                    },
-                })],
-                ..Default::default()
-            })
-            .forget_lifetime();
-        renderer.render(&mut pass, &jobs, &descriptor);
+
+    match options.film {
+        None => {
+            let image = draw(last, &mut renderer)?;
+            crate::offscreen::write(out_path, pixels[0], pixels[1], &[image], FILM_RATE)?;
+            println!(
+                "{out_path}: {}x{} punkter, {} trinn",
+                options.width,
+                options.height,
+                options.steps.len()
+            );
+        }
+        Some(seconds) => {
+            let count = (seconds * f32::from(FILM_RATE)).round().max(1.0) as usize;
+            let mut images = vec![draw(last, &mut renderer)?];
+            for _ in 1..count {
+                let shapes = frame(1.0 / f32::from(FILM_RATE), Vec::new(), &mut renderer);
+                images.push(draw(shapes, &mut renderer)?);
+            }
+            crate::offscreen::write(out_path, pixels[0], pixels[1], &images, FILM_RATE)?;
+            println!(
+                "{out_path}: film på {} bilder, {}x{} punkter",
+                images.len(),
+                options.width,
+                options.height
+            );
+        }
     }
-    buffers.push(encoder.finish());
-    queue.submit(buffers);
-    crate::offscreen::save(&device, &queue, &texture, pixels[0], pixels[1], out_path)?;
-    println!(
-        "{out_path}: {}x{} punkter, {} trinn",
-        options.width,
-        options.height,
-        options.steps.len()
-    );
     Ok(())
+}
+
+/// Det ett bilde tegner, og pikslene per punkt.
+type Drawn = (Vec<egui::epaint::ClippedShape>, f32);
+
+/// Lar tiden gå i små steg, og gir det siste bildet.
+fn pass(
+    frame: &mut impl FnMut(f32, Vec<Event>, &mut egui_wgpu::Renderer) -> Drawn,
+    seconds: f32,
+    renderer: &mut egui_wgpu::Renderer,
+) -> Option<Drawn> {
+    let mut last = None;
+    for _ in 0..(seconds / TICK).round() as usize {
+        last = Some(frame(TICK, Vec::new(), renderer));
+    }
+    last
 }

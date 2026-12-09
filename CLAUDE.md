@@ -10,6 +10,7 @@ Offline kartspill i Rust for iOS, macOS, Linux og web. Planen står i `docs/PLAN
 - `just preview norge-2026 fylker` tegner et brett uten skjerm til `target/preview.png` og måler GPU-tid. Bruk denne til å se kartet, for en agentøkt har ingen skjerm og vindusmålinger blir ugyldige. Web-versjonen kan prøvespilles i en nettleser.
 - `just preview norge-2026 fylker target/preview.png --theme dark --layers elevation,forest` tegner brettet med spillets farger og terrenglag. `--zoom 4 --at 0.2,0.8` går nærmere et sted på brettet.
 - `just screen target/screen.png --tap 287,170` tegner en skjerm i spillet til bilde. Uten trykk viser bildet forsiden. Hvert `--tap x,y` og `--scroll punkter` spilles av i rekkefølge, så alle skjermene kan nås. Bruk denne til å se grensesnittet etter en endring.
+- Bildet tas når skjermen har falt til ro. `--settle 0 --tap 195,800 --wait 0.5` tar det et halvt sekund etter trykket, midt i en bevegelse, og `--film 2` lager en film av de neste to sekundene i stedet for ett bilde. Filmen er en PNG som går i sløyfe. Bruk `--scale 1` så den ikke blir for stor.
 - `just emblems` henter flagg og våpen fra Wikimedia Commons og bygger emblemfilene i `assets/emblems`. Alle bildene tegnes til `target/emblemer-verden.png` og `target/emblemer-norge.png`, så de kan ses over. Det trengs bare når en enhet får nytt flagg eller våpen, eller registeret får nye enheter.
 - `just data-fetch` og `just data` henter kildene og bygger kartpakkene i `assets/packs` og terrenglagene i `assets/terrain` på nytt. Det krever GDAL og mapshaper og trengs bare når kartdata endres. Pakkene og terrenglagene er sjekket inn.
 
@@ -20,6 +21,7 @@ Offline kartspill i Rust for iOS, macOS, Linux og web. Planen står i `docs/PLAN
 - Flagg og våpen ligger også i egne filer, for et våpen følger enheten og ikke utgaven. `tools/pipeline/emblemer.py` finner bildet til hver kode i Wikidata, og `kart-tools emblems` leser bildene og en definisjon i `data/emblems`. Et bilde hører til en enhet i registeret. Valgene står i `data/emblems/POLICY-emblemer.md`.
 - `kart-core` har formatene (`pack`, `terrain` og `emblem`), kartet i minnet (`map`), spillmotoren (`game`), navnesammenligning (`names`) og kameraet.
 - `kart-render` tegner et `LoadedMap`. `kart-ui` har skjermene, og `kart-app` er eframe-skallet.
+- Bevegelsene ligger tre steder. `kart-ui::motion` har hvordan en side kommer fram og går ut, `kart-ui::brand` har merket og åpningen, og `MapRenderer::set_gathering` samler kartet av brikker når en runde begynner og løser det opp når den er over. Klokkene telles opp bilde for bilde, så `just screen` kan stoppe dem hvor som helst.
 
 ## Regler
 
