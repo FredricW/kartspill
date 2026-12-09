@@ -10,7 +10,9 @@ struct Globals {
     viewport_px: vec2<f32>,
     // Fysiske piksler per skjermpunkt. Linjebredder oppgis i skjermpunkter.
     pixels_per_point: f32,
-    _pad: f32,
+    // Krumningen til kloden kartet ligger på: én delt på radien i
+    // kartenheter. 0 gir et flatt kart.
+    curve: f32,
     // Hjørnet til teksturen med styrken i kartenheter, og én delt på størrelsen.
     fade_origin: vec2<f32>,
     fade_per_unit: vec2<f32>,
@@ -46,8 +48,22 @@ fn faded(color: vec4<f32>, at: vec2<f32>, pixel: vec2<f32>) -> vec4<f32> {
     return max(color * (1.0 - gone) + (noise - 0.5) / 255.0, vec4<f32>(0.0));
 }
 
+// Vinkelen fra midten der krumningen slutter. Samme tall som `LIMIT` i
+// `kart_core::camera`.
+const LIMIT: f32 = 1.2;
+
+// Kartet krummer bort fra midten av visningen som på en klode sett rett
+// ovenfra. Regnestykket er det samme som i `Camera::map_to_screen`.
 fn to_clip(position: vec2<f32>) -> vec2<f32> {
-    return (position - globals.center) * globals.clip_per_unit;
+    let offset = position - globals.center;
+    let angle = length(offset) * globals.curve;
+    var bulge = 1.0;
+    if angle > LIMIT {
+        bulge = (sin(LIMIT) + (angle - LIMIT) * cos(LIMIT)) / angle;
+    } else if angle >= 1e-3 {
+        bulge = sin(angle) / angle;
+    }
+    return offset * bulge * globals.clip_per_unit;
 }
 
 struct FillOutput {
@@ -107,7 +123,7 @@ fn vs_line(
     let clip = position_px / half_viewport;
     out.position = vec4<f32>(clip, 0.0, 1.0);
     out.color = color;
-    out.fade = to_fade(clip / globals.clip_per_unit + globals.center);
+    out.fade = to_fade(select(segment.xy, segment.zw, at_b));
     return out;
 }
 

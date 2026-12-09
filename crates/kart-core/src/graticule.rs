@@ -139,6 +139,7 @@ pub fn lines(camera: &Camera, projection: &Projection, spacing: f32) -> Vec<Line
         (lat[1] + lat_step).min(POLE),
     ];
 
+    let bend = (camera.curvature() / camera.scale) as f64;
     let mut lines = Vec::new();
     let mut add = |line: Line, point: &dyn Fn(f64) -> [f32; 2], turn: f64| {
         if line.level < 0.02 {
@@ -156,7 +157,10 @@ pub fn lines(camera: &Camera, projection: &Projection, spacing: f32) -> Vec<Line
             })
             .sum::<f64>()
             .min(4000.0);
-        let segments = ((length * turn.to_radians() / 2.0).sqrt().ceil() as usize).clamp(1, 96);
+        // Krumningen til kameraet bøyer streken i tillegg, omtrent én
+        // radian per radius på skjermen.
+        let turn = turn.to_radians() + length * bend;
+        let segments = ((length * turn / 2.0).sqrt().ceil() as usize).clamp(1, 96);
         lines.push(Line {
             points: (0..=segments)
                 .map(|step| point(step as f64 / segments as f64))
@@ -289,6 +293,7 @@ mod tests {
             center: projection.to_map(center[0], center[1]),
             scale,
             viewport,
+            curve: 0.0,
         };
         let lines = lines(&camera, &projection, 24.0);
         let mut crossing = 0;
@@ -352,6 +357,7 @@ mod tests {
                 center: utm.to_map(center[0], center[1]),
                 scale,
                 viewport: [800.0, 600.0],
+                curve: 0.0,
             };
             lines(&camera, &utm, 24.0)
                 .iter()
@@ -387,6 +393,7 @@ mod tests {
             center: laea.to_map(-96.0, 89.0),
             scale: 0.0005,
             viewport: [800.0, 600.0],
+            curve: 0.0,
         };
         let lines = lines(&camera, &laea, 24.0);
         let pole = camera.map_to_screen(laea.to_map(0.0, 90.0));

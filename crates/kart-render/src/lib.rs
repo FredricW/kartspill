@@ -43,7 +43,7 @@ struct Globals {
     clip_per_unit: [f32; 2],
     viewport_px: [f32; 2],
     pixels_per_point: f32,
-    _pad: f32,
+    curve: f32,
     fade_origin: [f32; 2],
     fade_per_unit: [f32; 2],
 }
@@ -536,7 +536,7 @@ impl MapRenderer {
                 camera.viewport[1] * pixels_per_point,
             ],
             pixels_per_point,
-            _pad: 0.0,
+            curve: camera.curvature(),
             fade_origin: self.fade.origin,
             fade_per_unit: self.fade.per_unit,
         };
