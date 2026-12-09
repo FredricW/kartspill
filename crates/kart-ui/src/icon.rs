@@ -375,6 +375,28 @@ pub(crate) static MUNICIPALITIES: Icon = Icon::new(
     ],
 );
 
+const SHIELD: &str = "M14 10h36v22c0 12-8 20-18 24-10-4-18-12-18-24z";
+
+pub(crate) static COUNTY_ARMS: Icon =
+    Icon::new(BOX, &[Part::Area(SHIELD), Part::Line("M32 10v46M14 30h36")]);
+
+pub(crate) static MUNICIPALITY_ARMS: Icon = Icon::new(
+    BOX,
+    &[
+        Part::Area(SHIELD),
+        Part::Dot(32.0, 26.0, 6.0),
+        Part::Mark("M23 40l9 7 9-7"),
+    ],
+);
+
+pub(crate) static FLAGS: Icon = Icon::new(
+    BOX,
+    &[
+        Part::Area("M16 12c8-4 14 4 22 0s10-2 12-2v24c-2 0-4-2-12 2s-14-4-22 0z"),
+        Part::Line("M16 8v50"),
+    ],
+);
+
 pub(crate) static TOWNS: Icon = Icon::new(
     BOX,
     &[

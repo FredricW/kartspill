@@ -1,6 +1,7 @@
 //! Appen: eframe-skallet rundt grensesnittet i `kart-ui`.
 
 use eframe::egui;
+use kart_core::emblem::Emblems;
 use kart_core::pack::Pack;
 use kart_core::terrain::Terrain;
 use kart_ui::MapRenderer;
@@ -20,6 +21,12 @@ static PACKS: &[&[u8]] = &[
 static TERRAIN: &[&[u8]] = &[
     include_bytes!("../../../assets/terrain/verden.kartterreng"),
     include_bytes!("../../../assets/terrain/norge.kartterreng"),
+];
+
+/// Flagg og våpen bygges også inn.
+static EMBLEMS: &[&[u8]] = &[
+    include_bytes!("../../../assets/emblems/verden.kartemblem"),
+    include_bytes!("../../../assets/emblems/norge.kartemblem"),
 ];
 
 const SETTINGS_KEY: &str = "settings";
@@ -65,11 +72,21 @@ impl KartApp {
                 }
             })
             .collect();
+        let emblems = EMBLEMS
+            .iter()
+            .filter_map(|bytes| match Emblems::decode(bytes) {
+                Ok(emblems) => Some(emblems),
+                Err(error) => {
+                    log::error!("hopper over emblemer: {error}");
+                    None
+                }
+            })
+            .collect();
         let saved = cc
             .storage
             .and_then(|storage| storage.get_string(SETTINGS_KEY));
         Self {
-            app: kart_ui::App::new(packs, terrain, saved.as_deref()),
+            app: kart_ui::App::new(packs, terrain, emblems, saved.as_deref()),
             #[cfg(target_arch = "wasm32")]
             text_fields: Vec::new(),
             #[cfg(target_arch = "wasm32")]

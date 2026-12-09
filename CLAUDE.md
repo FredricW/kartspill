@@ -10,13 +10,15 @@ Offline kartspill i Rust for iOS, macOS, Linux og web. Planen står i `docs/PLAN
 - `just preview norge-2026 fylker` tegner et brett uten skjerm til `target/preview.png` og måler GPU-tid. Bruk denne til å se kartet, for en agentøkt har ingen skjerm og vindusmålinger blir ugyldige. Web-versjonen kan prøvespilles i en nettleser.
 - `just preview norge-2026 fylker target/preview.png --theme dark --layers elevation,forest` tegner brettet med spillets farger og terrenglag. `--zoom 4 --at 0.2,0.8` går nærmere et sted på brettet.
 - `just screen target/screen.png --tap 287,170` tegner en skjerm i spillet til bilde. Uten trykk viser bildet forsiden. Hvert `--tap x,y` og `--scroll punkter` spilles av i rekkefølge, så alle skjermene kan nås. Bruk denne til å se grensesnittet etter en endring.
+- `just emblems` henter flagg og våpen fra Wikimedia Commons og bygger emblemfilene i `assets/emblems`. Alle bildene tegnes til `target/emblemer-verden.png` og `target/emblemer-norge.png`, så de kan ses over. Det trengs bare når en enhet får nytt flagg eller våpen, eller registeret får nye enheter.
 - `just data-fetch` og `just data` henter kildene og bygger kartpakkene i `assets/packs` og terrenglagene i `assets/terrain` på nytt. Det krever GDAL og mapshaper og trengs bare når kartdata endres. Pakkene og terrenglagene er sjekket inn.
 
 ## Slik henger det sammen
 
 - `tools/pipeline/build.sh` gjør kildene om til TopoJSON med mapshaper. `kart-tools pack` leser den og en definisjon i `data/datasets`, triangulerer, validerer og skriver kartpakken.
 - Terrenglagene (høyde, skog og tettbebyggelse) ligger i egne filer, så alle kart over samme område deler dem. `build.sh terreng` lager flatene, og `kart-tools terrain` leser dem og en definisjon i `data/terrain`. Et kart finner lagene sine på navnet `datasett/kart`. Valgene står i `data/terrain/POLICY-terreng.md`.
-- `kart-core` har formatene (`pack` og `terrain`), kartet i minnet (`map`), spillmotoren (`game`), navnesammenligning (`names`) og kameraet.
+- Flagg og våpen ligger også i egne filer, for et våpen følger enheten og ikke utgaven. `tools/pipeline/emblemer.py` finner bildet til hver kode i Wikidata, og `kart-tools emblems` leser bildene og en definisjon i `data/emblems`. Et bilde hører til en enhet i registeret. Valgene står i `data/emblems/POLICY-emblemer.md`.
+- `kart-core` har formatene (`pack`, `terrain` og `emblem`), kartet i minnet (`map`), spillmotoren (`game`), navnesammenligning (`names`) og kameraet.
 - `kart-render` tegner et `LoadedMap`. `kart-ui` har skjermene, og `kart-app` er eframe-skallet.
 
 ## Regler

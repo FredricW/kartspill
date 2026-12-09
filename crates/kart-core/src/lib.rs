@@ -2,6 +2,7 @@
 #![forbid(unsafe_code)]
 
 pub mod camera;
+pub mod emblem;
 pub mod fade;
 pub mod game;
 pub mod geo;

@@ -21,6 +21,7 @@ postcard = { version = "1", default-features = false, features = ["alloc"] }
 earcutr = "0.5"
 anyhow = "1"
 log = "0.4"
+png = "0.18"
 
 # Uten LTO: målt ga den verken raskere tegning eller mindre fil, men åtte
 # sekunder per bygg. Inkrementell kompilering gjør at en endring bygger på

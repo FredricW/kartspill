@@ -1,5 +1,6 @@
 //! Verktøy for kartdata: bygger kartpakker og tegner forhåndsvisninger.
 
+mod emblems;
 mod offscreen;
 mod pack;
 mod screen;
@@ -22,6 +23,11 @@ fn main() -> Result<()> {
             let definition = args.get(2).context("mangler sti til terrengdefinisjon")?;
             let output = args.get(3).context("mangler sti til terrengfil")?;
             terrain::build(definition, output)
+        }
+        Some("emblems") => {
+            let definition = args.get(2).context("mangler sti til emblemdefinisjon")?;
+            let output = args.get(3).context("mangler sti til emblemfil")?;
+            emblems::build(definition, output, args.get(4).map(String::as_str))
         }
         Some("preview") => {
             // Valgene står etter de faste argumentene, som `--navn verdi`.
@@ -140,6 +146,7 @@ fn main() -> Result<()> {
         _ => bail!(
             "bruk: kart-tools pack <data/datasets/x.json> <ut.kartpack>\n      \
              kart-tools terrain <data/terrain/x.json> <ut.kartterreng>\n      \
+             kart-tools emblems <data/emblems/x.json> <ut.kartemblem> [ark.png]\n      \
              kart-tools preview <kartpakke> <brett> <ut.png> [bredde høyde]\n          \
              [--theme light|dark] [--layers elevation,forest,urban] [--terrain <terrengfil>]\n          \
              [--zoom <tall>] [--at <x,y>]\n      \

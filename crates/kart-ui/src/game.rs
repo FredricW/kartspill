@@ -5,8 +5,9 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use egui::{Align2, FontId, Key, Rect, Sense, Stroke, pos2, vec2};
 use kart_core::camera::Camera;
+use kart_core::emblem::Kind;
 use kart_core::fade::Fade;
-use kart_core::game::{Action, Effect, Mode, Phase, Session, SessionConfig};
+use kart_core::game::{Action, Clue, Effect, Mode, Phase, Session, SessionConfig};
 use kart_core::graticule::{self, Axis, Circle};
 use kart_core::map::LoadedMap;
 use kart_core::pack::{Pack, Section, Side};
@@ -15,6 +16,7 @@ use kart_core::terrain::LoadedTerrain;
 use kart_render::MapRenderer;
 
 use crate::Layers;
+use crate::emblem::{self, Gallery, Picture, Slot};
 use crate::minimap::{self, Minimap};
 use crate::text::Lang;
 use crate::theme::{self, Palette};
@@ -96,8 +98,14 @@ pub struct Game {
     touches: Touches,
     touch_panning: bool,
     flash: Option<(u32, f64)>,
+    /// Flagget eller våpenet til hver forekomst på brettets nivå.
+    emblems: Vec<Option<Slot>>,
+    /// Hva slags emblemer nivået har.
+    emblem_kind: Option<Kind>,
     /// Meldingen nederst, og om den er god nytt.
     toast: Option<(String, bool)>,
+    /// Forekomsten meldingen handler om. Emblemet dens står ved meldingen.
+    toast_feature: Option<u32>,
     /// Navnet på forekomsten i meldingen, og fakta om den.
     trivia: Option<(String, String)>,
     /// Faktaene om forrige forekomst. De blir stående mens neste spørsmål
@@ -118,6 +126,8 @@ pub struct Game {
     terrain_colors: Arc<Vec<[u8; 4]>>,
     terrain_upload: u64,
     pending_focus: Option<u32>,
+    /// Kameraet skal tilbake til hele brettet.
+    pending_overview: bool,
     /// Forekomsten kameraet sist ble flyttet til, og som «Sentrer» går
     /// tilbake til.
     focus: Option<u32>,
@@ -131,6 +141,7 @@ impl Game {
         terrain: Option<Arc<LoadedTerrain>>,
         config: SessionConfig,
         typing: bool,
+        gallery: &Gallery,
     ) -> Option<Self> {
         let board = pack.boards.get(config.board)?;
         let level = board.level;
@@ -252,10 +263,12 @@ impl Game {
                 .is_some_and(|&in_board| in_board)
         });
 
+        let emblems = gallery.slots(&pack, level);
+        let emblem_kind = gallery.kind(&pack, level);
         let session = Session::new(&pack, config)?;
-        let pending_focus = match session.config.mode {
-            Mode::Name => session.question().map(|question| question.feature),
-            Mode::Find => None,
+        let pending_focus = match (session.config.mode, session.config.clue) {
+            (Mode::Name, Clue::Map) => session.question().map(|question| question.feature),
+            _ => None,
         };
         Some(Self {
             pack_index,
@@ -281,7 +294,10 @@ impl Game {
             touches: Touches::default(),
             touch_panning: false,
             flash: None,
+            emblems,
+            emblem_kind,
             toast: None,
+            toast_feature: None,
             trivia: None,
             previous: None,
             advance_at: None,
@@ -297,6 +313,7 @@ impl Game {
             terrain_colors: Arc::default(),
             terrain_upload: 0,
             pending_focus,
+            pending_overview: false,
             focus: None,
             minimap: Minimap::new(board_bounds),
         })
@@ -323,16 +340,20 @@ impl Game {
 
     fn board_camera(&self, viewport: [f32; 2]) -> Camera {
         // Kartet legges mellom spørsmålet øverst og svarene nederst.
-        const TOP: f32 = 86.0;
         const BOTTOM: f32 = 150.0;
+        // Kortet med et flagg eller våpen er høyere enn det med et navn.
+        let top = match self.session.config.clue {
+            Clue::Map => 86.0,
+            Clue::Emblem => 104.0,
+        };
         let [min_x, min_y, max_x, max_y] = self.board_bounds;
         let free = [
             viewport[0],
-            (viewport[1] - TOP - BOTTOM).max(viewport[1] * 0.4),
+            (viewport[1] - top - BOTTOM).max(viewport[1] * 0.4),
         ];
         let mut camera = Camera::fit([min_x, min_y], [max_x, max_y], free);
         camera.viewport = viewport;
-        camera.center[1] += (BOTTOM - TOP) / 2.0 / camera.scale;
+        camera.center[1] += (BOTTOM - top) / 2.0 / camera.scale;
         // Brettet ligger på en klode som er litt større enn visningen, så
         // det krummer svakt mot kantene.
         camera.on_globe(theme::GLOBE * (viewport[0] / 2.0).hypot(viewport[1] / 2.0))
@@ -408,6 +429,7 @@ impl Game {
                         )
                     };
                     self.toast = Some((text, true));
+                    self.toast_feature = Some(feature);
                     self.trivia = self.trivia(lang, feature);
                     self.previous = None;
                     self.advance_at = Some(now + ADVANCE_SECONDS);
@@ -430,6 +452,7 @@ impl Game {
                         (Mode::Name, _) => lang.pick("Feil", "Wrong").to_string(),
                     };
                     self.toast = Some((text, false));
+                    self.toast_feature = picked;
                     self.trivia = None;
                 }
                 Effect::Reveal { feature } => {
@@ -440,6 +463,7 @@ impl Game {
                         self.name(lang, feature)
                     );
                     self.toast = Some((text, false));
+                    self.toast_feature = Some(feature);
                     self.trivia = self.trivia(lang, feature);
                     self.previous = None;
                 }
@@ -454,6 +478,7 @@ impl Game {
     fn next(&mut self, lang: Lang, now: f64) -> bool {
         self.advance_at = None;
         self.toast = None;
+        self.toast_feature = None;
         // Fokuset fra forrige svar hører ikke til det nye spørsmålet.
         self.focus = None;
         self.previous = self
@@ -461,6 +486,10 @@ impl Game {
             .take()
             .map(|(name, line)| format!("{} {name} · {line}", lang.pick("Forrige:", "Previous:")));
         self.text.clear();
+        // Svaret på et flagg eller våpen viste hvor forekomsten ligger. Det
+        // neste spørsmålet begynner med hele brettet igjen.
+        let config = &self.session.config;
+        self.pending_overview = (config.mode, config.clue) == (Mode::Name, Clue::Emblem);
         self.act(Action::Next, lang, now)
     }
 
@@ -517,12 +546,22 @@ impl Game {
         colors
     }
 
-    /// Forekomsten som er uthevet fordi spilleren skal navngi den.
+    /// Forekomsten som er uthevet fordi spilleren skal navngi den. Med et
+    /// flagg eller våpen som spørsmål utheves ingenting.
     fn asked(&self) -> Option<u32> {
-        match (self.session.config.mode, self.session.phase) {
-            (Mode::Name, Phase::Asking) => self.session.question().map(|question| question.feature),
+        let config = &self.session.config;
+        match (config.mode, config.clue, self.session.phase) {
+            (Mode::Name, Clue::Map, Phase::Asking) => {
+                self.session.question().map(|question| question.feature)
+            }
             _ => None,
         }
+    }
+
+    /// Flagget eller våpenet til en forekomst, klart til å tegnes.
+    fn picture(&self, ctx: &egui::Context, gallery: &mut Gallery, feature: u32) -> Option<Picture> {
+        let slot = (*self.emblems.get(feature as usize)?)?;
+        gallery.picture(ctx, slot)
     }
 
     /// Forekomsten som blinker etter et galt trykk.
@@ -552,7 +591,13 @@ impl Game {
     }
 
     /// `layers` er terrenglagene som er slått på i innstillingene.
-    pub fn ui(&mut self, ui: &mut egui::Ui, lang: Lang, layers: Layers) -> Outcome {
+    pub fn ui(
+        &mut self,
+        ui: &mut egui::Ui,
+        lang: Lang,
+        layers: Layers,
+        gallery: &mut Gallery,
+    ) -> Outcome {
         let ctx = ui.ctx().clone();
         let palette = theme::palette(&ctx);
         // Strekfargene ligger i geometrien, så et nytt utseende krever ny opplasting.
@@ -658,6 +703,9 @@ impl Game {
         if let Some(feature) = self.pending_focus.take() {
             self.focus = Some(feature);
             self.camera_target = Some(self.focus_camera(feature, &board_camera));
+        }
+        if std::mem::take(&mut self.pending_overview) {
+            self.camera_target = Some(board_camera);
         }
         if let Some(target) = self.camera_target {
             let t = 1.0 - (-dt * 7.0).exp();
@@ -789,11 +837,11 @@ impl Game {
 
         self.overlays(ui, rect, &camera, lang, palette, now);
         let safe = ctx.content_rect().intersect(rect);
-        let (quit, prompt) = self.prompt(ui, safe, lang, palette);
+        let (quit, prompt) = self.prompt(ui, safe, lang, palette, gallery);
         if quit {
             return Outcome::Quit;
         }
-        let (done, answers) = self.answers(ui, safe, lang, now, palette);
+        let (done, answers) = self.answers(ui, safe, lang, now, palette, gallery);
         finished |= done;
         self.clear = Some(Rect::from_min_max(
             pos2(safe.left(), prompt.bottom()),
@@ -1034,9 +1082,25 @@ impl Game {
 
     /// Kortet øverst med spørsmålet. Gir `true` hvis spilleren vil tilbake, og
     /// hvor kortet står.
-    fn prompt(&self, ui: &egui::Ui, safe: Rect, lang: Lang, palette: &Palette) -> (bool, Rect) {
+    fn prompt(
+        &self,
+        ui: &egui::Ui,
+        safe: Rect,
+        lang: Lang,
+        palette: &Palette,
+        gallery: &mut Gallery,
+    ) -> (bool, Rect) {
+        /// Plassen til flagget eller våpenet i kortet.
+        const EMBLEM: egui::Vec2 = vec2(104.0, 64.0);
         let mut quit = false;
         let width = (safe.width() - 24.0).min(520.0);
+        // Forekomsten det spørres om med flagg eller våpen. En forekomst uten
+        // bilde spørres det om med navnet.
+        let shown = self
+            .session
+            .question()
+            .filter(|_| self.session.config.clue == Clue::Emblem)
+            .and_then(|question| self.picture(ui.ctx(), gallery, question.feature));
         let area = egui::Area::new(egui::Id::unique("prompt"))
             .fixed_pos(pos2(safe.center().x - width / 2.0, safe.min.y + 10.0))
             .show(ui.ctx(), |ui| {
@@ -1050,13 +1114,38 @@ impl Game {
                             quit = true;
                         }
                         ui.vertical(|ui| {
+                            if let Some(picture) = shown {
+                                let beside = picture.fit(EMBLEM).x + ui.spacing().item_spacing.x;
+                                ui.set_max_width((ui.available_width() - beside).max(0.0));
+                            }
                             let total = self.session.questions.len();
                             let number = (self.session.current + 1).min(total);
                             ui.label(theme::label(
                                 &format!("{number} / {total}"),
                                 palette.ink_soft,
                             ));
-                            match (self.session.config.mode, self.session.question()) {
+                            let mode = self.session.config.mode;
+                            match (mode, self.session.question()) {
+                                (_, Some(_)) if shown.is_some() => {
+                                    let flag = self.emblem_kind == Some(Kind::Flag);
+                                    let text = match (mode, flag) {
+                                        (Mode::Find, true) => lang.pick(
+                                            "Hvor hører dette flagget hjemme?",
+                                            "Where does this flag belong?",
+                                        ),
+                                        (Mode::Find, false) => lang.pick(
+                                            "Hvor hører dette våpenet hjemme?",
+                                            "Where does this coat of arms belong?",
+                                        ),
+                                        (Mode::Name, true) => lang
+                                            .pick("Hvem har dette flagget?", "Whose flag is this?"),
+                                        (Mode::Name, false) => lang.pick(
+                                            "Hvem har dette våpenet?",
+                                            "Whose coat of arms is this?",
+                                        ),
+                                    };
+                                    ui.label(egui::RichText::new(text).strong().size(16.0));
+                                }
                                 (Mode::Find, Some(question)) => {
                                     ui.horizontal_wrapped(|ui| {
                                         ui.spacing_mut().item_spacing.x = 5.0;
@@ -1085,6 +1174,12 @@ impl Game {
                             }
                             self.progress(ui, palette);
                         });
+                        if let Some(picture) = shown {
+                            let layout = egui::Layout::right_to_left(egui::Align::Center);
+                            ui.with_layout(layout, |ui| {
+                                emblem::show(ui, picture, EMBLEM, palette);
+                            });
+                        }
                     });
                 });
             });
@@ -1136,8 +1231,12 @@ impl Game {
         lang: Lang,
         now: f64,
         palette: &Palette,
+        gallery: &mut Gallery,
     ) -> (bool, Rect) {
         let mut finished = false;
+        let toast_picture = self
+            .toast_feature
+            .and_then(|feature| self.picture(ui.ctx(), gallery, feature));
         let width = (safe.width() - 24.0).min(520.0);
         let mut action = None;
         let mut go_next = false;
@@ -1149,7 +1248,12 @@ impl Game {
                     ui.set_width(width - 28.0);
                     if let Some((text, good)) = &self.toast {
                         let color = if *good { palette.good } else { palette.bad };
-                        ui.label(egui::RichText::new(text).color(color));
+                        ui.horizontal(|ui| {
+                            if let Some(picture) = toast_picture {
+                                emblem::show(ui, picture, vec2(36.0, 22.0), palette);
+                            }
+                            ui.label(egui::RichText::new(text).color(color));
+                        });
                     }
                     let facts = match (&self.trivia, &self.previous) {
                         (Some((_, line)), _) => Some(line),

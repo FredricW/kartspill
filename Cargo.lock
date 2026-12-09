@@ -1344,6 +1344,7 @@ dependencies = [
  "egui-wgpu",
  "kart-core",
  "kart-render",
+ "png",
  "serde",
  "serde_json",
 ]

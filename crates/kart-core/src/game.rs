@@ -18,10 +18,22 @@ pub enum Mode {
     Name,
 }
 
+/// Det spilleren får vite om forekomsten det spørres om.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Clue {
+    /// Navnet i [`Mode::Find`], og området på kartet i [`Mode::Name`].
+    #[default]
+    Map,
+    /// Flagget eller våpenet, i begge moduser. Kartet røper ikke hvor
+    /// forekomsten ligger før svaret er gitt.
+    Emblem,
+}
+
 #[derive(Clone, Debug)]
 pub struct SessionConfig {
     pub board: usize,
     pub mode: Mode,
+    pub clue: Clue,
     /// Antall spørsmål, eller `None` for alle på brettet.
     pub count: Option<usize>,
     pub seed: u64,
@@ -187,9 +199,9 @@ impl Session {
                 match self.question().map(|next| next.feature) {
                     Some(feature) => {
                         self.phase = Phase::Asking;
-                        match self.config.mode {
-                            Mode::Name => vec![Effect::Focus { feature }],
-                            Mode::Find => Vec::new(),
+                        match (self.config.mode, self.config.clue) {
+                            (Mode::Name, Clue::Map) => vec![Effect::Focus { feature }],
+                            _ => Vec::new(),
                         }
                     }
                     None => {
@@ -210,7 +222,13 @@ impl Session {
             solved: true,
         });
         self.phase = Phase::Answered { correct: true };
-        vec![Effect::Correct { feature, almost }, Effect::SaveProgress]
+        let mut effects = vec![Effect::Correct { feature, almost }];
+        if (self.config.mode, self.config.clue) == (Mode::Name, Clue::Emblem) {
+            // Kartet har ikke vist hvor forekomsten ligger. Nå kan det det.
+            effects.push(Effect::Focus { feature });
+        }
+        effects.push(Effect::SaveProgress);
+        effects
     }
 
     /// Et galt forsøk. Etter [`MAX_MISSES`] vises svaret.
@@ -302,6 +320,7 @@ mod tests {
         SessionConfig {
             board: 0,
             mode,
+            clue: Clue::Map,
             count: None,
             seed: 7,
             choices: 2,
@@ -418,6 +437,28 @@ mod tests {
             feature: question.feature
         }));
         assert_eq!(session.first_try_correct(), 0);
+    }
+
+    #[test]
+    fn an_emblem_round_shows_the_place_only_after_the_answer() {
+        let pack = tiny_pack();
+        let config = SessionConfig {
+            clue: Clue::Emblem,
+            ..config(Mode::Name)
+        };
+        let mut session = Session::new(&pack, config).unwrap();
+        let question = session.question().unwrap().clone();
+        let right = question
+            .options
+            .iter()
+            .position(|&o| o == question.feature)
+            .unwrap();
+        let effects = session.handle(&pack, Action::Choose(right));
+        assert!(effects.contains(&Effect::Focus {
+            feature: question.feature
+        }));
+        // Neste spørsmål flytter ikke kameraet, for det ville røpet svaret.
+        assert!(session.handle(&pack, Action::Next).is_empty());
     }
 
     #[test]
