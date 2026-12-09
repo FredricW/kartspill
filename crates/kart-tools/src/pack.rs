@@ -27,6 +27,7 @@ pub fn build(definition_path: &str, out_path: &str) -> Result<()> {
             "topojson": definition["topojson"],
             "projection": definition["projection"],
             "unit": definition["unit"],
+            "rounding": definition["rounding"],
         })],
     };
     let mut sources = Vec::new();
@@ -49,8 +50,15 @@ pub fn build(definition_path: &str, out_path: &str) -> Result<()> {
         );
         sources.push(MapSource {
             id,
+            path: path.to_string(),
             projection,
             unit,
+            // Radien hjørnene rundes av med, i kartets enhet. Kartet kan ha
+            // sin egen, ellers gjelder datasettets.
+            rounding: map["rounding"]
+                .as_f64()
+                .or(definition["rounding"].as_f64())
+                .unwrap_or(0.0),
             topology,
         });
     }
@@ -257,6 +265,12 @@ pub fn build(definition_path: &str, out_path: &str) -> Result<()> {
         totals[2] += built.geometry.lods[0].arcs.len();
         present.insert((index, 0), built.present);
         maps.push(built.geometry);
+        // Terrenglagene klippes mot landet slik det ser ut etter avrundingen.
+        // `tools/pipeline/build.sh terreng` leser denne filen.
+        let mut rounded = source.topology.clone();
+        rounded["arcs"] = serde_json::json!(built.arcs);
+        let path = rounded_path(&source.path);
+        std::fs::write(&path, serde_json::to_string(&rounded)?).with_context(|| path.clone())?;
     }
 
     // Veinett: linjer med veikategori, nummer og slag, per kart.
@@ -270,6 +284,10 @@ pub fn build(definition_path: &str, out_path: &str) -> Result<()> {
         let collection: Value = serde_json::from_str(
             &std::fs::read_to_string(path).with_context(|| path.to_string())?,
         )?;
+        let rounding = sources
+            .iter()
+            .find(|source| &source.id == map_id)
+            .map_or(0.0, |source| source.rounding);
         let mut points: Vec<[f32; 2]> = Vec::new();
         let mut links = Vec::new();
         for feature in collection["features"].as_array().into_iter().flatten() {
@@ -298,11 +316,14 @@ pub fn build(definition_path: &str, out_path: &str) -> Result<()> {
                 other => bail!("uventet veigeometri {other:?}"),
             };
             for line in lines {
-                let line: Vec<[f32; 2]> = line
+                let line: Vec<[f64; 2]> = line
                     .as_array()
                     .into_iter()
                     .flatten()
                     .filter_map(point)
+                    .collect();
+                let line: Vec<[f32; 2]> = crate::round::round_open_line(&line, rounding)
+                    .iter()
                     .map(|at| [at[0] as f32, -at[1] as f32])
                     .collect();
                 if line.len() < 2 {
@@ -663,6 +684,13 @@ pub fn build(definition_path: &str, out_path: &str) -> Result<()> {
     Ok(())
 }
 
+/// Der topologien med avrundede buer skrives: `x.topojson` blir
+/// `x-rundet.topojson`.
+fn rounded_path(topojson: &str) -> String {
+    let stem = topojson.strip_suffix(".topojson").unwrap_or(topojson);
+    format!("{stem}-rundet.topojson")
+}
+
 /// Projeksjonen i en datasettdefinisjon: `{"utm": 33}` eller
 /// `{"laea": [breddegrad, lengdegrad]}`. Den må være den
 /// `tools/pipeline/build.sh` projiserer kartet med.
@@ -678,8 +706,11 @@ fn projection(value: &Value) -> Option<Projection> {
 
 struct MapSource {
     id: String,
+    /// Stien til TopoJSON-filen.
+    path: String,
     projection: Projection,
     unit: f32,
+    rounding: f64,
     topology: Value,
 }
 
@@ -697,6 +728,8 @@ struct BuiltMap {
     /// Om hver enhet har en flate på dette kartet.
     present: Vec<bool>,
     vertices: usize,
+    /// Buene i topologien etter avrunding, i kildens koordinater.
+    arcs: Vec<Vec<[f64; 2]>>,
 }
 
 /// Geometrien til ett kart: hvert polygon blir én flate med trekanter.
@@ -707,7 +740,7 @@ fn build_map(
     group_count: Option<usize>,
 ) -> Result<BuiltMap> {
     let unit = source.unit;
-    let arcs_raw: Vec<Vec<[f64; 2]>> = source.topology["arcs"]
+    let mut arcs_raw: Vec<Vec<[f64; 2]>> = source.topology["arcs"]
         .as_array()
         .context("TopoJSON uten arcs")?
         .iter()
@@ -719,6 +752,50 @@ fn build_map(
                 .collect()
         })
         .collect();
+    // Hvilke flater hver bue grenser til. Det avgjør hvilke buer som rundes
+    // der flere møtes.
+    let mut arc_sides: Vec<Vec<Side>> = vec![Vec::new(); arcs_raw.len()];
+    for geometry in source.geometries() {
+        let properties = &geometry["properties"];
+        let side = match properties["kind"].as_str() {
+            Some("unit") => Side::Unit(unit_index[properties["code"].as_str().unwrap_or_default()]),
+            _ => Side::Context,
+        };
+        let rings: Vec<&Value> = match geometry["type"].as_str() {
+            Some("Polygon") => geometry["arcs"].as_array().into_iter().flatten().collect(),
+            Some("MultiPolygon") => geometry["arcs"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .flat_map(|polygon| polygon.as_array().into_iter().flatten())
+                .collect(),
+            other => bail!("uventet geometritype {other:?}"),
+        };
+        for reference in rings
+            .iter()
+            .flat_map(|ring| ring.as_array().into_iter().flatten())
+            .filter_map(Value::as_i64)
+        {
+            let index = if reference < 0 { !reference } else { reference } as usize;
+            if !arc_sides[index].contains(&side) {
+                arc_sides[index].push(side);
+            }
+        }
+    }
+    // Omrisset av det brettene spør om veier tyngst, så grenser mellom
+    // grupper, så resten.
+    let ranks: Vec<u8> = arc_sides
+        .iter()
+        .map(|sides| match sides.as_slice() {
+            [] => 0,
+            [Side::Unit(a), Side::Unit(b), ..] => {
+                1 + u8::from(unit_parents[*a as usize] != unit_parents[*b as usize])
+            }
+            [Side::Context, Side::Context, ..] => 1,
+            _ => 3,
+        })
+        .collect();
+    crate::round::round_arcs(&mut arcs_raw, &ranks, source.rounding);
     let ring_points = |ring: &Value| -> Vec<[f32; 2]> {
         let mut points: Vec<[f32; 2]> = Vec::new();
         for reference in ring
@@ -746,7 +823,6 @@ fn build_map(
         points
     };
 
-    let mut arc_sides: Vec<Vec<Side>> = vec![Vec::new(); arcs_raw.len()];
     let mut vertices: Vec<[f32; 2]> = Vec::new();
     let mut shapes: Vec<Shape> = Vec::new();
     let mut triangles_per_unit: Vec<Vec<[[f32; 2]; 3]>> = vec![Vec::new(); unit_index.len()];
@@ -757,7 +833,6 @@ fn build_map(
             Some("unit") => Some(unit_index[properties["code"].as_str().unwrap_or_default()]),
             _ => None,
         };
-        let side = feature.map_or(Side::Context, Side::Unit);
         let polygons: Vec<&Value> = match geometry["type"].as_str() {
             Some("Polygon") => vec![&geometry["arcs"]],
             Some("MultiPolygon") => geometry["arcs"].as_array().into_iter().flatten().collect(),
@@ -768,17 +843,6 @@ fn build_map(
             let mut holes = Vec::new();
             let mut points: Vec<[f32; 2]> = Vec::new();
             for (ring_index, ring) in polygon.as_array().into_iter().flatten().enumerate() {
-                for reference in ring
-                    .as_array()
-                    .into_iter()
-                    .flatten()
-                    .filter_map(Value::as_i64)
-                {
-                    let index = if reference < 0 { !reference } else { reference } as usize;
-                    if !arc_sides[index].contains(&side) {
-                        arc_sides[index].push(side);
-                    }
-                }
                 let ring = ring_points(ring);
                 if ring_index > 0 {
                     holes.push(points.len());
@@ -883,6 +947,7 @@ fn build_map(
         },
         present,
         vertices: vertices.len(),
+        arcs: arcs_raw,
     })
 }
 

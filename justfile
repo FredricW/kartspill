@@ -57,11 +57,13 @@ data-fetch:
 # Bygger kartpakkene i assets/packs og terrenglagene i assets/terrain. Krever
 # GDAL, Python 3, og `bun install` i tools/pipeline. Navn på hovedsteder,
 # stedet til norske byer og tall fra SSB hentes fra nettet første gang og
-# lagres i .cache/sources.
+# lagres i .cache/sources. Terrenglagene bygges etter kartpakkene, fordi de
+# klippes mot landet slik pakkene tegner det.
 data: 
     tools/pipeline/build.sh
     cargo run --release -p kart-tools -- pack data/datasets/verden.json assets/packs/verden-2026.kartpack
     cargo run --release -p kart-tools -- pack data/datasets/norge.json assets/packs/norge-2026.kartpack
     cargo run --release -p kart-tools -- pack data/datasets/norge-natur.json assets/packs/norge-natur-2026.kartpack
+    tools/pipeline/build.sh terreng
     cargo run --release -p kart-tools -- terrain data/terrain/verden.json assets/terrain/verden.kartterreng
     cargo run --release -p kart-tools -- terrain data/terrain/norge.json assets/terrain/norge.kartterreng

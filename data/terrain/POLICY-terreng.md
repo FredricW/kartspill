@@ -39,7 +39,9 @@ så verdensdelene har ikke dette laget.
 ## Mot kyst og vann
 
 - **Lagene klippes mot landet på kartet.** De tre kartene over Norge har hver
-  sin kystlinje, og lagene klippes mot det som er land på alle tre.
+  sin kystlinje, og lagene klippes mot det som er land på alle tre. Landet er
+  det kartpakken tegner, med hjørnene rundet av, så lagene bygges etter
+  pakkene.
 - **Innsjøer og isbreer med navn er holdt utenfor i Norge.** De er flater det
   spørres om på naturkartet, og står klart fram der. På de andre kartene over
   Norge blir de lyse felt i fjellet.

@@ -36,6 +36,11 @@ Hver verdensdel har sitt eget kart i flatetro asimutalprojeksjon med
 sentrum midt i verdensdelen. Øyer under 4 km² fjernes, men den største
 delen av hvert land beholdes, så små øystater ikke forsvinner.
 
+Grensene forenkles til omtrent 1 km i Europa og 2 km i de andre
+verdensdelene. Etterpå rundes hjørnene av med en radius på høyst 3 km i
+Europa og 6 km ellers (`rounding` i `verden.json`), så grenser og kyst ikke
+får skarpe knekker.
+
 ## Navn
 
 Navnene kommer fra Unicode CLDR. `rename` i `verden.json` overstyrer der
