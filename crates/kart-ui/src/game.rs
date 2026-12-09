@@ -3,7 +3,7 @@
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use egui::{Align2, FontId, Key, Rect, Sense, Stroke, pos2, vec2};
+use egui::{Align2, FontId, Key, Rect, Sense, Stroke, Vec2, pos2, vec2};
 use kart_core::camera::Camera;
 use kart_core::emblem::Kind;
 use kart_core::fade::Fade;
@@ -19,6 +19,7 @@ use kart_render::{FLOODS, Flood, Gathering, MapRenderer, OutlineStyle};
 use crate::Layers;
 use crate::emblem::{self, Gallery, Picture, Slot};
 use crate::flood::Recolor;
+use crate::glide::Glide;
 use crate::marks::{Marks, Pace, Verdict};
 use crate::minimap::{self, Minimap};
 use crate::motion::{self, ease_out, smooth};
@@ -129,6 +130,10 @@ pub struct Game {
     camera_target: Option<Camera>,
     touches: Touches,
     touch_panning: bool,
+    /// Farten kartet har når det slippes, og glidningen etterpå.
+    glide: Glide,
+    /// Trykket som pågår, stoppet et kart som gled. Det er ikke et svar.
+    caught: bool,
     /// Det som beveger seg på kartet etter et trykk eller et svar.
     marks: Marks,
     /// Forekomsten spilleren sist trykket på, og kartpunktet trykket traff.
@@ -369,6 +374,8 @@ impl Game {
             camera_target: None,
             touches: Touches::default(),
             touch_panning: false,
+            glide: Glide::default(),
+            caught: false,
             marks: Marks::default(),
             tapped: None,
             emblems,
@@ -775,6 +782,7 @@ impl Game {
         // Panorering og zoom. Egne bevegelser avbryter en animasjon.
         let local = |pos: egui::Pos2| [pos.x - rect.min.x, pos.y - rect.min.y];
         let middle = [viewport[0] / 2.0, viewport[1] / 2.0];
+        let (pressed, held) = ctx.input(|i| (i.pointer.any_pressed(), i.pointer.any_down()));
         let (touch, finger, zoom, hover, wheel) = ctx.input(|i| {
             let wheel: Vec<_> = i
                 .events
@@ -803,8 +811,19 @@ impl Game {
         let touch = touch.filter(|_| !leaving);
         let zoom = if leaving { 1.0 } else { zoom };
         let wheel = if leaving { Vec::new() } else { wheel };
+        // En finger som kommer ned på et kart som glir, griper det. Kartet
+        // glir heller ikke når kameraet er på vei et sted eller skjermen ut.
+        let held = held || self.touches.any();
+        if pressed && self.glide.moving() {
+            self.caught = true;
+        }
+        if pressed || leaving || self.camera_target.is_some() {
+            self.glide.stop();
+        }
         let mut moved = false;
         if let Some(touch) = touch {
+            // To fingre som slipper, lar kartet ligge.
+            self.glide.stop();
             camera.pan([touch.translation_delta.x, touch.translation_delta.y]);
             camera.zoom_about(
                 local(touch.center_pos),
@@ -818,13 +837,26 @@ impl Game {
             // kommer ned, så da følger kartet fingeren og ikke pekeren.
             if self.touch_panning {
                 camera.pan([finger.x, finger.y]);
+                self.glide.drag(finger, now);
                 moved = true;
             } else if response.dragged() && !self.touches.any() && !leaving {
                 let delta = response.drag_delta();
                 camera.pan([delta.x, delta.y]);
+                self.glide.drag(delta, now);
                 moved = true;
+            } else if !held && !leaving {
+                // Kartet er sluppet, og glir videre med farten det hadde.
+                let delta = self.glide.coast(now, dt);
+                if delta != Vec2::ZERO {
+                    camera.pan([delta.x, delta.y]);
+                    moved = true;
+                }
+                if self.glide.moving() {
+                    ctx.request_repaint();
+                }
             }
             if zoom != 1.0 {
+                self.glide.stop();
                 camera.zoom_about(
                     hover.map(local).unwrap_or(middle),
                     zoom,
@@ -835,6 +867,9 @@ impl Game {
             }
         }
         if response.hovered() {
+            if !wheel.is_empty() {
+                self.glide.stop();
+            }
             for (unit, delta) in wheel {
                 match unit {
                     egui::MouseWheelUnit::Point => camera.pan([delta.x, delta.y]),
@@ -923,11 +958,17 @@ impl Game {
 
         let mut finished = false;
         let asking = self.session.phase == Phase::Asking && !leaving;
+        let caught = self.caught;
+        if !held {
+            self.caught = false;
+        }
         if asking
             && self.session.config.mode == Mode::Find
             && response.clicked()
             // Fingre som har flyttet kartet, skal ikke også regnes som et trykk.
             && !was_touch_panning
+            // Et trykk som stoppet kartet, er heller ikke et svar.
+            && !caught
             && let Some(pos) = response.interact_pointer_pos()
         {
             let picked = self
@@ -1075,6 +1116,7 @@ impl Game {
             // Et trykk eller drag i minikartet flytter utsnittet dit.
             self.camera = Some(Camera { center, ..camera });
             self.camera_target = None;
+            self.glide.stop();
             ctx.request_repaint();
         }
 

@@ -4,6 +4,7 @@ mod brand;
 mod emblem;
 mod flood;
 mod game;
+mod glide;
 mod home;
 mod icon;
 mod marks;
