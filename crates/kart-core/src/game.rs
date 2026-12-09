@@ -8,6 +8,17 @@ use crate::pack::Pack;
 
 /// Antall feil før riktig svar vises i «Finn på kartet».
 pub const MAX_MISSES: u8 = 3;
+/// Poengene en nål midt i blinken gir i «Plasser».
+pub const FULL_POINTS: u8 = 100;
+/// En nål som gir minst så mange poeng, teller som riktig.
+pub const CLOSE_POINTS: u8 = 50;
+/// Avstanden som gir full uttelling, og avstanden poengene faller til en
+/// e-del over, begge som andel av utstrekningen til brettet.
+const BULLSEYE: f64 = 0.005;
+const FALLOFF: f64 = 0.08;
+/// Brett med ett sted, eller steder tett i tett, regnes som minst så store
+/// i meter.
+const SMALLEST_REACH: f64 = 20_000.0;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Mode {
@@ -16,12 +27,16 @@ pub enum Mode {
     Find,
     /// Du får et område og velger eller skriver navnet.
     Name,
+    /// Du får et navn og setter en nål så nær stedet du kan. Stedene vises
+    /// ikke på kartet, og avstanden til det riktige gir poengene.
+    Pin,
 }
 
 /// Det spilleren får vite om forekomsten det spørres om.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Clue {
-    /// Navnet i [`Mode::Find`], og området på kartet i [`Mode::Name`].
+    /// Navnet i [`Mode::Find`] og [`Mode::Pin`], og området på kartet i
+    /// [`Mode::Name`].
     #[default]
     Map,
     /// Flagget eller våpenet, i begge moduser. Kartet røper ikke hvor
@@ -61,10 +76,12 @@ pub enum Phase {
     Finished,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum Action {
     /// Et trykk på kartet, alt oversatt til en forekomst på brettets nivå.
     Tap(Option<u32>),
+    /// Nålen er satt på dette stedet på kartet, i [`Mode::Pin`].
+    Pin([f32; 2]),
     Choose(usize),
     SubmitText(String),
     Skip,
@@ -76,6 +93,11 @@ pub enum Effect {
     Correct {
         feature: u32,
         almost: bool,
+    },
+    /// Nålen er satt, og svaret vises. `pin` sier hvor nær den kom.
+    Pinned {
+        feature: u32,
+        pin: Pin,
     },
     /// Feil svar. `picked` er forekomsten spilleren traff eller valgte.
     Wrong {
@@ -93,12 +115,45 @@ pub enum Effect {
     Finished,
 }
 
+/// Hvor nær en nål kom stedet det ble spurt om.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Pin {
+    /// Avstanden på kloden, i meter.
+    pub meters: u32,
+    /// Fra 0 til [`FULL_POINTS`].
+    pub points: u8,
+}
+
+impl Pin {
+    /// Poengene for en nål `meters` unna på et brett som strekker seg
+    /// `reach` meter. De første meterne koster ingenting, for så nøyaktig
+    /// er ikke en finger. Deretter faller poengene jevnt mot null.
+    pub fn score(meters: f64, reach: f64) -> Self {
+        let reach = reach.max(SMALLEST_REACH);
+        let beyond = (meters - BULLSEYE * reach).max(0.0);
+        let points = f64::from(FULL_POINTS) * (-beyond / (FALLOFF * reach)).exp();
+        Self {
+            meters: meters.round() as u32,
+            points: points.round() as u8,
+        }
+    }
+
+    /// Nær nok til å telle som riktig.
+    pub fn close(self) -> bool {
+        self.points >= CLOSE_POINTS
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Outcome {
     pub feature: u32,
     pub misses: u8,
-    /// Riktig til slutt, uten at svaret måtte vises.
+    /// Riktig til slutt, uten at svaret måtte vises. I [`Mode::Pin`] er det
+    /// en nål som kom nær nok.
     pub solved: bool,
+    /// Hvor nær nålen kom i [`Mode::Pin`]. `None` når svaret ble vist uten
+    /// at nålen var satt.
+    pub pin: Option<Pin>,
 }
 
 pub struct Session {
@@ -109,16 +164,33 @@ pub struct Session {
     pub phase: Phase,
     pub misses: u8,
     pub outcomes: Vec<Outcome>,
+    /// Hvor langt brettet strekker seg på kloden, i meter. Poengene i
+    /// [`Mode::Pin`] måles mot det, så et brett over en by og et over en
+    /// verdensdel er like vanskelige å få full uttelling på.
+    pub reach: f64,
 }
 
 impl Session {
     pub fn new(pack: &Pack, config: SessionConfig) -> Option<Self> {
         let board = pack.boards.get(config.board)?;
-        let anchors = pack
-            .maps
-            .get(board.map as usize)?
-            .anchors
-            .get(board.level as usize)?;
+        let map = pack.maps.get(board.map as usize)?;
+        let anchors = map.anchors.get(board.level as usize)?;
+        let mut corners = [f32::MAX, f32::MAX, f32::MIN, f32::MIN];
+        for &feature in &board.features {
+            let [x, y] = *anchors.get(feature as usize)?;
+            corners = [
+                corners[0].min(x),
+                corners[1].min(y),
+                corners[2].max(x),
+                corners[3].max(y),
+            ];
+        }
+        let reach = if board.features.is_empty() {
+            0.0
+        } else {
+            map.projection
+                .distance([corners[0], corners[1]], [corners[2], corners[3]])
+        };
         let mut rng = Rng::new(config.seed);
 
         let mut order = board.features.clone();
@@ -129,7 +201,7 @@ impl Session {
             .into_iter()
             .map(|feature| {
                 let options = match config.mode {
-                    Mode::Find => Vec::new(),
+                    Mode::Find | Mode::Pin => Vec::new(),
                     Mode::Name => {
                         options(&board.features, anchors, feature, config.choices, &mut rng)
                     }
@@ -150,6 +222,7 @@ impl Session {
             phase,
             misses: 0,
             outcomes: Vec::new(),
+            reach,
         })
     }
 
@@ -164,6 +237,19 @@ impl Session {
             .count()
     }
 
+    /// Poengene så langt i [`Mode::Pin`], og det meste de kunne vært.
+    pub fn points(&self) -> (u32, u32) {
+        let points = self
+            .outcomes
+            .iter()
+            .filter_map(|outcome| outcome.pin)
+            .map(|pin| u32::from(pin.points));
+        (
+            points.sum(),
+            self.outcomes.len() as u32 * u32::from(FULL_POINTS),
+        )
+    }
+
     pub fn handle(&mut self, pack: &Pack, action: Action) -> Vec<Effect> {
         let Some(question) = self.question().cloned() else {
             return Vec::new();
@@ -175,6 +261,28 @@ impl Session {
                 } else {
                     self.miss(picked)
                 }
+            }
+            (Phase::Asking, Action::Pin(at)) if self.config.mode == Mode::Pin => {
+                let board = &pack.boards[self.config.board];
+                let map = &pack.maps[board.map as usize];
+                let place = map.anchors[self.level as usize][question.feature as usize];
+                let pin = Pin::score(map.projection.distance(at, place), self.reach);
+                self.outcomes.push(Outcome {
+                    feature: question.feature,
+                    misses: u8::from(!pin.close()),
+                    solved: pin.close(),
+                    pin: Some(pin),
+                });
+                self.phase = Phase::Answered {
+                    correct: pin.close(),
+                };
+                vec![
+                    Effect::Pinned {
+                        feature: question.feature,
+                        pin,
+                    },
+                    Effect::SaveProgress,
+                ]
             }
             (Phase::Asking, Action::Choose(index)) if self.config.mode == Mode::Name => {
                 match question.options.get(index) {
@@ -220,6 +328,7 @@ impl Session {
             feature,
             misses: self.misses,
             solved: true,
+            pin: None,
         });
         self.phase = Phase::Answered { correct: true };
         let mut effects = vec![Effect::Correct { feature, almost }];
@@ -248,6 +357,7 @@ impl Session {
             feature,
             misses: self.misses.max(1),
             solved: false,
+            pin: None,
         });
         self.phase = Phase::Answered { correct: false };
         vec![
@@ -380,7 +490,8 @@ mod tests {
             Outcome {
                 feature,
                 misses: 3,
-                solved: false
+                solved: false,
+                pin: None,
             }
         );
     }
@@ -459,6 +570,75 @@ mod tests {
         }));
         // Neste spørsmål flytter ikke kameraet, for det ville røpet svaret.
         assert!(session.handle(&pack, Action::Next).is_empty());
+    }
+
+    #[test]
+    fn a_pin_scores_by_how_close_it_lands() {
+        let pack = tiny_pack();
+        let mut session = Session::new(&pack, config(Mode::Pin)).unwrap();
+        let board = &pack.boards[0];
+        let anchors = &pack.maps[board.map as usize].anchors[board.level as usize];
+
+        // Rett på stedet gir full uttelling.
+        let first = session.question().unwrap().feature;
+        let effects = session.handle(&pack, Action::Pin(anchors[first as usize]));
+        assert_eq!(
+            effects[0],
+            Effect::Pinned {
+                feature: first,
+                pin: Pin {
+                    meters: 0,
+                    points: FULL_POINTS
+                }
+            }
+        );
+        assert_eq!(session.phase, Phase::Answered { correct: true });
+        // Et trykk til flytter ikke svaret.
+        assert!(session.handle(&pack, Action::Pin([0.0, 0.0])).is_empty());
+        session.handle(&pack, Action::Next);
+
+        // Langt unna gir ingenting, og teller som feil.
+        let second = session.question().unwrap().feature;
+        let [x, y] = anchors[second as usize];
+        session.handle(&pack, Action::Pin([x + 400_000.0, y]));
+        let outcome = session.outcomes[1];
+        let pin = outcome.pin.unwrap();
+        assert!((pin.meters as f64 - 400_000.0).abs() < 2_000.0, "{pin:?}");
+        assert_eq!((pin.points, outcome.solved), (0, false));
+        assert_eq!(session.handle(&pack, Action::Next), vec![Effect::Finished]);
+        assert_eq!(session.points(), (100, 200));
+        assert_eq!(session.first_try_correct(), 1);
+    }
+
+    #[test]
+    fn points_fall_with_the_distance_and_follow_the_size_of_the_board() {
+        let norway = 2_000_000.0;
+        assert_eq!(Pin::score(0.0, norway).points, FULL_POINTS);
+        assert_eq!(Pin::score(9_000.0, norway).points, FULL_POINTS);
+        let mut last = FULL_POINTS;
+        for km in [25.0, 50.0, 100.0, 200.0, 400.0, 1_500.0] {
+            let points = Pin::score(km * 1000.0, norway).points;
+            assert!(points < last, "{km} km ga {points}");
+            last = points;
+        }
+        assert_eq!(last, 0);
+        assert!(Pin::score(100_000.0, norway).close());
+        assert!(!Pin::score(200_000.0, norway).close());
+        // Den samme bommen er verre på et lite brett.
+        assert!(Pin::score(50_000.0, 300_000.0).points < Pin::score(50_000.0, norway).points);
+        // Et brett uten utstrekning gir ikke null poeng for alt.
+        assert!(Pin::score(1_000.0, 0.0).points > 0);
+    }
+
+    #[test]
+    fn showing_the_answer_gives_no_points() {
+        let pack = tiny_pack();
+        let mut session = Session::new(&pack, config(Mode::Pin)).unwrap();
+        let feature = session.question().unwrap().feature;
+        let effects = session.handle(&pack, Action::Skip);
+        assert!(effects.contains(&Effect::Reveal { feature }));
+        assert_eq!(session.outcomes[0].pin, None);
+        assert_eq!(session.points(), (0, 100));
     }
 
     #[test]

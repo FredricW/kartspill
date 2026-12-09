@@ -13,7 +13,7 @@ use kart_core::pack::{Board, Pack, Section};
 use crate::icon::{self, Icon};
 use crate::text::Lang;
 use crate::theme::{self, Palette};
-use crate::{App, Choice, Column, best_key, brand, chip, motion, switch};
+use crate::{App, Choice, Column, best_key, brand, chip, has_places, motion, playable, switch};
 
 /// Det et brett handler om. Hvert tema har en flis på forsiden.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -212,6 +212,28 @@ impl App {
         found
     }
 
+    /// Modusene et tema kan spilles i. «Plasser» finnes der brettene spør om
+    /// steder og spørsmålet er et navn.
+    fn modes(&self, theme: Theme) -> &'static [Mode] {
+        let places = |&(pack, board): &(usize, usize)| has_places(&self.packs[pack], board);
+        if theme.clue() == Clue::Map && self.boards(theme).iter().any(places) {
+            &[Mode::Find, Mode::Name, Mode::Pin]
+        } else {
+            &[Mode::Find, Mode::Name]
+        }
+    }
+
+    /// Modusen som er valgt i et tema. Den som sist ble valgt gjelder, så
+    /// sant temaet har den.
+    fn mode(&self, theme: Theme) -> Mode {
+        let mode = self.settings.mode;
+        if self.modes(theme).contains(&mode) {
+            mode
+        } else {
+            Mode::Find
+        }
+    }
+
     /// Hva slags bilder et tema spør med, hvis det spør med bilder.
     fn clue_kind(&self, theme: Theme) -> Option<Kind> {
         theme.base()?;
@@ -260,7 +282,7 @@ impl App {
                 };
                 let config = SessionConfig {
                     board: board_index,
-                    mode: self.settings.mode,
+                    mode: playable(pack, board_index, self.mode(theme)),
                     clue: theme.clue(),
                     count: None,
                     seed: 0,
@@ -461,8 +483,10 @@ impl App {
                 if let Some(note) = &note {
                     ui.label(egui::RichText::new(note).small().color(palette.ink_soft));
                 }
-                tabs(ui, &palette, lang, &mut self.settings.mode);
-                self.mode_options(ui, &palette, self.clue_kind(theme));
+                if let Some(mode) = tabs(ui, &palette, lang, self.modes(theme), self.mode(theme)) {
+                    self.settings.mode = mode;
+                }
+                self.mode_options(ui, &palette, theme);
                 let size = vec2(ui.available_width(), theme::TOUCH + 4.0);
                 let label =
                     egui::RichText::new(lang.pick("START", "START")).color(palette.on_accent);
@@ -475,16 +499,23 @@ impl App {
         }
         if start {
             self.sheet = None;
-            return Some(Choice::Play(pack, board, self.settings.mode, theme.clue()));
+            return Some(Choice::Play(pack, board, self.mode(theme), theme.clue()));
         }
         None
     }
 
-    /// Forklaringen til den valgte modusen, og valget som bare gjelder den.
-    /// `emblem` er satt når temaet spør med flagg eller våpen.
-    fn mode_options(&mut self, ui: &mut egui::Ui, palette: &Palette, emblem: Option<Kind>) {
+    /// Forklaringen til modusen som er valgt i temaet, og valget som bare
+    /// gjelder den.
+    fn mode_options(&mut self, ui: &mut egui::Ui, palette: &Palette, theme: Theme) {
         let lang = self.settings.lang;
-        let hint = match (emblem, self.settings.mode, self.settings.typing) {
+        let mode = self.mode(theme);
+        // Satt når temaet spør med flagg eller våpen.
+        let emblem = self.clue_kind(theme);
+        let hint = match (emblem, mode, self.settings.typing) {
+            (_, Mode::Pin, _) => lang.pick(
+                "Du får et navn og setter en nål så nær du kan. Stedene vises ikke, og avstanden gir poengene.",
+                "You get a name and place a pin as close as you can. The places are hidden, and the distance gives the points.",
+            ),
             (None, Mode::Find, _) => lang.pick(
                 "Du får et navn og trykker på kartet.",
                 "You get a name and tap the map.",
@@ -523,7 +554,7 @@ impl App {
             ),
         };
         ui.label(egui::RichText::new(hint).small().color(palette.ink_soft));
-        if self.settings.mode == Mode::Name {
+        if mode == Mode::Name {
             theme::card(palette).show(ui, |ui| {
                 ui.set_width(ui.available_width());
                 let name = lang.pick("Skriv svaret selv", "Type the answer");
@@ -555,10 +586,12 @@ impl App {
             ) {
                 choice = Some(Choice::Back);
             }
-            tabs(ui, &palette, lang, &mut self.settings.mode);
+            if let Some(mode) = tabs(ui, &palette, lang, self.modes(theme), self.mode(theme)) {
+                self.settings.mode = mode;
+            }
         });
         column.scroll(ui, |ui| {
-            self.mode_options(ui, &palette, self.clue_kind(theme));
+            self.mode_options(ui, &palette, theme);
             if theme == Theme::Route {
                 self.route_panel(ui, lang, &palette);
             }
@@ -582,7 +615,7 @@ impl App {
                     }
                 }
                 if board_row(ui, &palette, &row.title, &row.note, row.best.as_deref()) {
-                    let mode = self.settings.mode;
+                    let mode = self.mode(theme);
                     choice = Some(Choice::Play(row.pack, row.board, mode, theme.clue()));
                 }
             }
@@ -595,6 +628,7 @@ fn mode_name(mode: Mode, lang: Lang) -> &'static str {
     match mode {
         Mode::Find => lang.pick("Finn", "Find"),
         Mode::Name => lang.pick("Navngi", "Name"),
+        Mode::Pin => lang.pick("Plasser", "Place"),
     }
 }
 
@@ -726,8 +760,16 @@ pub(crate) fn head(
     back
 }
 
-/// Fanene for modus. Den valgte har en strek i aksentfargen under.
-fn tabs(ui: &mut egui::Ui, palette: &Palette, lang: Lang, mode: &mut Mode) {
+/// Fanene for modus. Den valgte har en strek i aksentfargen under. Gir
+/// modusen spilleren trykket på.
+fn tabs(
+    ui: &mut egui::Ui,
+    palette: &Palette,
+    lang: Lang,
+    modes: &[Mode],
+    current: Mode,
+) -> Option<Mode> {
+    let mut picked = None;
     let size = vec2(ui.available_width(), theme::TOUCH);
     let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
     ui.painter().hline(
@@ -735,16 +777,16 @@ fn tabs(ui: &mut egui::Ui, palette: &Palette, lang: Lang, mode: &mut Mode) {
         rect.bottom() - 0.5,
         Stroke::new(1.0, palette.card_line),
     );
-    let half = rect.width() / 2.0;
-    for (index, value) in [Mode::Find, Mode::Name].into_iter().enumerate() {
+    let tab_width = rect.width() / modes.len().max(1) as f32;
+    for (index, &value) in modes.iter().enumerate() {
         let label = mode_name(value, lang);
-        let corner = pos2(rect.left() + half * index as f32, rect.top());
-        let tab = Rect::from_min_size(corner, vec2(half, rect.height()));
+        let corner = pos2(rect.left() + tab_width * index as f32, rect.top());
+        let tab = Rect::from_min_size(corner, vec2(tab_width, rect.height()));
         let response = ui.interact(tab, ui.scope_id().with(("tab", index)), Sense::click());
         if response.clicked() {
-            *mode = value;
+            picked = Some(value);
         }
-        let selected = *mode == value;
+        let selected = current == value;
         response.widget_info(|| WidgetInfo::selected(Role::Tab, true, selected, label));
         let color = if selected || crate::hot(ui, &response) {
             palette.ink
@@ -764,6 +806,7 @@ fn tabs(ui: &mut egui::Ui, palette: &Palette, lang: Lang, mode: &mut Mode) {
         }
         response.on_hover_cursor(egui::CursorIcon::PointingHand);
     }
+    picked
 }
 
 /// Ett brett på en temaside. Et trykk starter brettet i den valgte modusen.

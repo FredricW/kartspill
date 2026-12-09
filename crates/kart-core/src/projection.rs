@@ -8,6 +8,8 @@ use serde::{Deserialize, Serialize};
 const A: f64 = 6_378_137.0;
 const GRS80_FLATTENING: f64 = 1.0 / 298.257_222_101;
 const WGS84_FLATTENING: f64 = 1.0 / 298.257_223_563;
+/// Radien i meter til kula avstander måles på.
+const MEAN_RADIUS: f64 = 6_371_008.8;
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 pub enum Projection {
@@ -48,6 +50,17 @@ impl Projection {
             self.central_meridian() + east.to_degrees(),
             lat.to_degrees(),
         ]
+    }
+
+    /// Avstanden i meter mellom to steder på kartet, langs storsirkelen på
+    /// en kule. Kartet strekker avstander ulikt fra sted til sted, så den
+    /// måles på kloden og ikke i kartenheter.
+    pub fn distance(&self, a: [f32; 2], b: [f32; 2]) -> f64 {
+        let [lon_a, lat_a] = self.to_geo(a).map(f64::to_radians);
+        let [lon_b, lat_b] = self.to_geo(b).map(f64::to_radians);
+        let half = ((lat_b - lat_a) / 2.0).sin().powi(2)
+            + lat_a.cos() * lat_b.cos() * ((lon_b - lon_a) / 2.0).sin().powi(2);
+        2.0 * MEAN_RADIUS * half.sqrt().min(1.0).asin()
     }
 }
 
@@ -231,6 +244,24 @@ mod tests {
                 (4.6, 58.0, -113_242.517, 6_476_112.824),
             ],
         );
+    }
+
+    #[test]
+    fn distances_are_measured_on_the_globe() {
+        // Oslo og Bergen ligger 305 km fra hverandre, uansett projeksjon.
+        for projection in [
+            Projection::Utm { zone: 33 },
+            Projection::Laea {
+                lat: 53.0,
+                lon: 14.0,
+            },
+        ] {
+            let oslo = projection.to_map(10.75, 59.91);
+            let bergen = projection.to_map(5.32, 60.39);
+            let meters = projection.distance(oslo, bergen);
+            assert!((meters - 305_000.0).abs() < 2_000.0, "{meters}");
+            assert!(projection.distance(oslo, oslo) < 1.0);
+        }
     }
 
     #[test]
