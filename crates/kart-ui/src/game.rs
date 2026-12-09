@@ -10,13 +10,16 @@ use kart_core::fade::Fade;
 use kart_core::game::{Action, Clue, Effect, Mode, Phase, Session, SessionConfig};
 use kart_core::graticule::{self, Axis, Circle};
 use kart_core::map::LoadedMap;
+use kart_core::outline::{self, Ring};
 use kart_core::pack::{Pack, Section, Side};
 use kart_core::route::Route;
 use kart_core::terrain::LoadedTerrain;
-use kart_render::{Gathering, MapRenderer};
+use kart_render::{FLOODS, Flood, Gathering, MapRenderer, OutlineStyle};
 
 use crate::Layers;
 use crate::emblem::{self, Gallery, Picture, Slot};
+use crate::flood::Recolor;
+use crate::marks::{Marks, Pace, Verdict};
 use crate::minimap::{self, Minimap};
 use crate::motion::{self, ease_out, smooth};
 use crate::text::Lang;
@@ -30,7 +33,9 @@ const RING_HIT: f32 = 24.0;
 const DOT_RADIUS: f32 = 4.5;
 /// Hvor lenge et riktig svar står før neste spørsmål kommer.
 const ADVANCE_SECONDS: f64 = 0.9;
-const FLASH_SECONDS: f64 = 0.7;
+/// Sekundene mellom bildene mens strekene vandrer rundt en forekomst og
+/// ingenting annet rører seg.
+const SLOW_FRAME: f32 = 1.0 / 30.0;
 /// Sekundene kartet bruker på å samle seg når runden begynner, og på å løse
 /// seg opp igjen når den er over.
 const ENTER_SECONDS: f32 = 1.1;
@@ -124,7 +129,11 @@ pub struct Game {
     camera_target: Option<Camera>,
     touches: Touches,
     touch_panning: bool,
-    flash: Option<(u32, f64)>,
+    /// Det som beveger seg på kartet etter et trykk eller et svar.
+    marks: Marks,
+    /// Forekomsten spilleren sist trykket på, og kartpunktet trykket traff.
+    /// Fargen flaten får, brer seg derfra.
+    tapped: Option<(u32, [f32; 2])>,
     /// Flagget eller våpenet til hver forekomst på brettets nivå.
     emblems: Vec<Option<Slot>>,
     /// Hva slags emblemer nivået har.
@@ -148,8 +157,13 @@ pub struct Game {
     clear: Option<Rect>,
     colors_dirty: bool,
     map_upload: u64,
-    colors: Arc<Vec<[u8; 4]>>,
+    /// Fargene på kartet, og endringene som brer seg over det.
+    recolor: Recolor,
     colors_upload: u64,
+    /// Forekomsten omrisset er lagt rundt, og ringene i det.
+    outlined: Option<u32>,
+    outline: Arc<Vec<Ring>>,
+    outline_upload: u64,
     terrain_colors: Arc<Vec<[u8; 4]>>,
     terrain_upload: u64,
     pending_focus: Option<u32>,
@@ -355,7 +369,8 @@ impl Game {
             camera_target: None,
             touches: Touches::default(),
             touch_panning: false,
-            flash: None,
+            marks: Marks::default(),
+            tapped: None,
             emblems,
             emblem_kind,
             toast: None,
@@ -370,8 +385,11 @@ impl Game {
             clear: None,
             colors_dirty: true,
             map_upload: 0,
-            colors: Arc::default(),
+            recolor: Recolor::default(),
             colors_upload: 0,
+            outlined: None,
+            outline: Arc::default(),
+            outline_upload: 0,
             terrain_colors: Arc::default(),
             terrain_upload: 0,
             pending_focus,
@@ -505,11 +523,10 @@ impl Game {
                     self.trivia = self.trivia(lang, feature);
                     self.previous = None;
                     self.advance_at = Some(now + ADVANCE_SECONDS);
+                    self.marks.solve(feature);
                 }
                 Effect::Wrong { picked } => {
-                    if let Some(picked) = picked {
-                        self.flash = Some((picked, now + FLASH_SECONDS));
-                    }
+                    self.marks.wrong(picked);
                     let text = match (self.session.config.mode, picked) {
                         (Mode::Find, Some(picked)) => {
                             format!(
@@ -538,6 +555,7 @@ impl Game {
                     self.toast_feature = Some(feature);
                     self.trivia = self.trivia(lang, feature);
                     self.previous = None;
+                    self.marks.reveal(feature);
                 }
                 Effect::Focus { feature } => self.pending_focus = Some(feature),
                 Effect::SaveProgress => {}
@@ -553,6 +571,8 @@ impl Game {
         self.toast_feature = None;
         // Fokuset fra forrige svar hører ikke til det nye spørsmålet.
         self.focus = None;
+        self.marks.next();
+        self.tapped = None;
         self.previous = self
             .trivia
             .take()
@@ -567,9 +587,9 @@ impl Game {
 
     /// Fargen til hver minste enhet, og til slutt omgivelsene. Med `plain`
     /// får flatene bare tonen sin, uten spørsmål og svar.
-    fn colors(&self, palette: &Palette, now: f64, plain: bool) -> Vec<[u8; 4]> {
+    fn colors(&self, palette: &Palette, plain: bool) -> Vec<[u8; 4]> {
         let asked = self.asked();
-        let flashing = self.flashing(now);
+        let flashing = self.marks.flashing();
         let areas = &self.pack.levels[self.pack.area_level(self.session.level) as usize].features;
         let mut colors: Vec<[u8; 4]> = self
             .group_of_unit
@@ -636,11 +656,36 @@ impl Game {
         gallery.picture(ctx, slot)
     }
 
-    /// Forekomsten som blinker etter et galt trykk.
-    fn flashing(&self, now: f64) -> Option<u32> {
-        self.flash
-            .filter(|(_, until)| now < *until)
-            .map(|(feature, _)| feature)
+    /// Stedet fargen til flaten `area` brer seg fra når den endres, og
+    /// avstanden derfra til ytterkanten av flaten. Fargen kommer fra trykket
+    /// når spilleren trykket på flaten, og ellers fra midten av den.
+    fn flood_source(&self, area: u32) -> Option<([f32; 2], f32)> {
+        // På et stedbrett står svarene på stedene, og flatene bak har
+        // fargen sin hele runden.
+        if self.points || !self.in_board.get(area as usize).copied()? {
+            return None;
+        }
+        let origin = match self.tapped {
+            Some((tapped, at)) if tapped == area => at,
+            _ => self.anchor(area),
+        };
+        let [min_x, min_y, max_x, max_y] = self.feature_bounds[area as usize];
+        let reach = [min_x, max_x]
+            .into_iter()
+            .flat_map(|x| [min_y, max_y].map(|y| (x - origin[0]).hypot(y - origin[1])))
+            .fold(0.0, f32::max);
+        Some((origin, reach))
+    }
+
+    /// Ringene rundt flaten til `feature`, som omrisset tegnes langs.
+    fn outline_of(&self, feature: u32) -> Vec<Ring> {
+        // Et sted har ingen kant. Ringen rundt prikken gjør jobben der.
+        if self.points {
+            return Vec::new();
+        }
+        outline::rings(&self.map.arcs, |unit| {
+            self.group_of_unit.get(unit as usize) == Some(&feature)
+        })
     }
 
     fn summary(&self, lang: Lang, now: f64) -> Summary {
@@ -704,6 +749,17 @@ impl Game {
         // Tiden går fra spørsmålet kan leses.
         if self.presence >= 0.5 {
             self.started.get_or_insert(now);
+        }
+        // Det uthevede får streker rundt seg når kartet under er samlet.
+        let asked = self.asked().filter(|_| self.presence >= FOCUS_AT);
+        self.marks.ask(asked);
+        let (pace, faded) = self.marks.advance(step);
+        // Flaten som var rød etter et galt svar, får tilbake fargen sin.
+        self.colors_dirty |= faded;
+        if self.recolor.advance(step) || pace == Pace::Fast {
+            ctx.request_repaint();
+        } else if pace == Pace::Slow {
+            ctx.request_repaint_after(std::time::Duration::from_secs_f32(SLOW_FRAME));
         }
         let board_camera = self.board_camera(viewport);
         let mut camera = match self.camera {
@@ -877,6 +933,21 @@ impl Game {
             let picked = self
                 .pick(&view, local(pos))
                 .filter(|&feature| self.in_board[feature as usize]);
+            let at = view.screen_to_map(local(pos));
+            self.tapped = picked.map(|feature| (feature, at));
+            let verdict = match picked {
+                None => Verdict::Nothing,
+                Some(_) if picked == self.session.question().map(|asked| asked.feature) => {
+                    Verdict::Right
+                }
+                Some(_) => Verdict::Wrong,
+            };
+            // En forekomst med prikk eller ring svarer derfra, og en flate
+            // der fingeren traff.
+            let marked =
+                picked.filter(|&feature| self.points || self.feature_px(&view, feature) < TINY_PX);
+            self.marks
+                .ping(marked.map_or(at, |feature| self.anchor(feature)), verdict);
             finished |= self.act(Action::Tap(picked), lang, now);
         }
         if asking
@@ -894,15 +965,6 @@ impl Game {
                 ctx.request_repaint_after(std::time::Duration::from_secs_f64((at - now).max(0.0)));
             }
         }
-        if let Some((_, until)) = self.flash {
-            if now >= until {
-                self.flash = None;
-                self.colors_dirty = true;
-            } else {
-                ctx.request_repaint_after(std::time::Duration::from_secs_f64(until - now));
-            }
-        }
-
         // Kartet. Fargen til terrenglagene følger paletten og innstillingene.
         let new_map = std::mem::take(&mut self.needs_upload);
         if new_map {
@@ -918,8 +980,26 @@ impl Game {
             self.terrain_upload = next_upload();
         }
         if std::mem::take(&mut self.colors_dirty) {
-            self.colors = Arc::new(self.colors(palette, now, false));
+            let colors = self.colors(palette, false);
+            if new_map {
+                // Et nytt kart eller et nytt utseende er ingen bevegelse.
+                self.recolor.set(colors);
+            } else {
+                let mut recolor = std::mem::take(&mut self.recolor);
+                recolor.change(colors, &self.group_of_unit, |area| self.flood_source(area));
+                self.recolor = recolor;
+                ctx.request_repaint();
+            }
             self.colors_upload = next_upload();
+        }
+        // Omrisset følger forekomsten som er uthevet. Det blir liggende når
+        // ingen er det, for da tegnes det ikke.
+        if let Some((feature, ..)) = self.marks.emphasis()
+            && self.outlined != Some(feature)
+        {
+            self.outlined = Some(feature);
+            self.outline = Arc::new(self.outline_of(feature));
+            self.outline_upload = next_upload();
         }
         let clear = self.clear.map_or(rect, |clear| clear.intersect(rect));
         self.grid(ui, rect, clear, &view, palette, lang);
@@ -942,14 +1022,20 @@ impl Game {
                 palette,
                 shore: self.pack.boards[self.session.config.board].section == Section::Nature,
                 map_upload: self.map_upload,
-                colors: self.colors.clone(),
+                colors: self.recolor.colors(),
+                colors_before: self.recolor.before(),
+                colors_follow: self.recolor.follows(),
                 colors_upload: self.colors_upload,
+                floods: self.recolor.floods(),
+                outline: self.outline.clone(),
+                outline_upload: self.outline_upload,
+                outline_style: self.marks.outline(palette, self.presence),
                 terrain_colors: self.terrain_colors.clone(),
                 terrain_upload: self.terrain_upload,
             },
         ));
 
-        self.overlays(ui, rect, &view, lang, palette, now);
+        self.overlays(ui, rect, &view, lang, palette);
         let safe = ctx.content_rect().intersect(rect);
         let (quit, prompt) = self.prompt(ui, safe, lang, palette, gallery);
         if quit && self.leaving.is_none() {
@@ -983,7 +1069,7 @@ impl Game {
             palette,
         };
         let mut minimap = std::mem::replace(&mut self.minimap, Minimap::new(self.board_bounds));
-        let go_to = minimap.show(ui, &scene, || self.colors(palette, now, true));
+        let go_to = minimap.show(ui, &scene, || self.colors(palette, true));
         self.minimap = minimap;
         if let Some(center) = go_to.filter(|_| !leaving) {
             // Et trykk eller drag i minikartet flytter utsnittet dit.
@@ -1090,17 +1176,10 @@ impl Game {
 
     /// Ringer rundt små enheter, prikker på steder og navnelapper på dem som
     /// er besvart. De kommer når kartet under dem er samlet.
-    fn overlays(
-        &self,
-        ui: &egui::Ui,
-        rect: Rect,
-        camera: &Camera,
-        lang: Lang,
-        palette: &Palette,
-        now: f64,
-    ) {
+    fn overlays(&self, ui: &egui::Ui, rect: Rect, camera: &Camera, lang: Lang, palette: &Palette) {
         let mut painter = ui.painter_at(rect);
-        painter.set_opacity(smooth(0.8, 1.0, self.presence));
+        let shown = smooth(0.8, 1.0, self.presence);
+        painter.set_opacity(shown);
         if let Some(route) = &self.route {
             let line: Vec<egui::Pos2> = route
                 .points
@@ -1117,15 +1196,22 @@ impl Game {
             ));
             painter.add(egui::Shape::line(line, Stroke::new(2.5, palette.accent)));
         }
-        let (asked, flashing) = (self.asked(), self.flashing(now));
+        let place = |point: [f32; 2]| {
+            let at = camera.map_to_screen(point);
+            pos2(rect.min.x + at[0], rect.min.y + at[1])
+        };
+        let (asked, flashing) = (self.asked(), self.marks.flashing());
         let board = &self.pack.boards[self.session.config.board];
         let last = self.session.outcomes.last().map(|outcome| outcome.feature);
         for &feature in &board.features {
-            let at = camera.map_to_screen(self.anchor(feature));
-            let at = pos2(rect.min.x + at[0], rect.min.y + at[1]);
+            let at = place(self.anchor(feature));
             if !rect.expand(40.0).contains(at) {
                 continue;
             }
+            // Prikken og ringen rister etter et galt svar. Navnelappen står.
+            let mark = at + vec2(self.marks.shift(feature), 0.0);
+            // Prikken har en ring rundt seg som navnelappen må under.
+            let mut ringed = false;
             let size = self.feature_px(camera, feature);
             let state = self.states[feature as usize];
             let state_color = match state {
@@ -1140,25 +1226,39 @@ impl Game {
                     FeatureState::Open => palette.ink,
                     _ => state_color,
                 };
-                if asked == Some(feature) {
-                    painter.circle_stroke(at, RING_RADIUS, Stroke::new(2.0, palette.accent));
-                }
+                ringed = self
+                    .marks
+                    .ring(&painter, feature, mark, RING_RADIUS, palette);
                 // Kanten i kortfargen skiller prikken fra flaten under.
-                painter.circle(at, DOT_RADIUS, color, Stroke::new(1.5, palette.card));
+                let radius = DOT_RADIUS * self.marks.swell(feature);
+                painter.circle(mark, radius, color, Stroke::new(1.5, palette.card));
             } else if size < TINY_PX {
-                painter.circle_stroke(at, RING_RADIUS, Stroke::new(1.8, state_color));
+                let color = if flashing == Some(feature) {
+                    palette.bad
+                } else {
+                    state_color
+                };
+                let radius = RING_RADIUS * (0.75 + 0.25 * self.marks.swell(feature));
+                if !self.marks.ring(&painter, feature, mark, radius, palette) {
+                    painter.circle_stroke(mark, radius, Stroke::new(1.8, color));
+                }
             }
             let answered = state != FeatureState::Open;
             if answered && (size > 46.0 || last == Some(feature)) {
                 // Lappen har sin egen bakgrunn, så navnet kan leses uansett
                 // hvilken farge flaten under har.
-                let below = if self.points {
+                let below = if self.points && !ringed {
                     vec2(0.0, DOT_RADIUS + 13.0)
-                } else if size < TINY_PX {
+                } else if self.points || size < TINY_PX {
                     vec2(0.0, RING_RADIUS + 12.0)
                 } else {
                     vec2(0.0, 0.0)
                 };
+                // Lappen til det siste svaret kommer fram nedenfra.
+                let arrived = self.marks.arrived(feature);
+                let mut painter = painter.clone();
+                painter.set_opacity(shown * arrived);
+                let below = below + vec2(0.0, 6.0 * (1.0 - arrived));
                 let galley = painter.layout_no_wrap(
                     self.name(lang, feature).to_uppercase(),
                     FontId::proportional(10.5),
@@ -1175,6 +1275,7 @@ impl Game {
                 painter.galley(plate.center() - galley.size() / 2.0, galley, palette.ink);
             }
         }
+        self.marks.pings(&painter, place, palette);
     }
 
     /// Én strek per spørsmål: grønn for riktig, rød for feil, lys for det som står for tur.
@@ -1185,6 +1286,12 @@ impl Game {
             ((ui.available_width() - gap * total as f32) / total.max(1) as f32).clamp(2.0, 14.0);
         let (rect, _) =
             ui.allocate_exact_size(vec2((width + gap) * total as f32, 4.0), Sense::hover());
+        // Streken til det siste svaret vokser et øyeblikk når svaret kommer.
+        let answered = self.session.outcomes.len().checked_sub(1);
+        let swell = self
+            .marks
+            .last_answer()
+            .map_or(0.0, |age| 1.0 - ease_out(age / 0.5));
         for index in 0..total {
             let color = match self.session.outcomes.get(index) {
                 Some(outcome) if outcome.solved && outcome.misses == 0 => palette.good,
@@ -1193,8 +1300,10 @@ impl Game {
                 None => palette.card_line,
             };
             let left = rect.min.x + (width + gap) * index as f32;
+            let grow = if answered == Some(index) { swell } else { 0.0 };
             ui.painter().rect_filled(
-                Rect::from_min_size(pos2(left, rect.min.y), vec2(width, 4.0)),
+                Rect::from_min_size(pos2(left, rect.min.y), vec2(width, 4.0))
+                    .expand2(vec2(1.0, 3.0) * grow),
                 2.0,
                 color,
             );
@@ -1370,9 +1479,11 @@ impl Game {
         let mut go_next = false;
         let arrived = self.cards();
         let slide = (1.0 - arrived) * CARD_SLIDE;
+        // Kortet rister etter et galt svar og hopper etter et riktig.
+        let nudge = self.marks.nudge();
         let area = egui::Area::new(egui::Id::unique("answers"))
             .pivot(Align2::CENTER_BOTTOM)
-            .fixed_pos(pos2(safe.center().x, safe.max.y - 12.0 + slide))
+            .fixed_pos(pos2(safe.center().x, safe.max.y - 12.0 + slide) + nudge)
             .fade_in(false)
             .show(ui.ctx(), |ui| {
                 ui.multiply_opacity(arrived);
@@ -1532,6 +1643,7 @@ fn grid_label(line: &graticule::Line, lang: Lang) -> Option<String> {
 struct Uploaded {
     map: u64,
     colors: u64,
+    outline: u64,
     terrain: u64,
 }
 
@@ -1554,7 +1666,16 @@ struct MapCallback {
     shore: bool,
     map_upload: u64,
     colors: Arc<Vec<[u8; 4]>>,
+    /// Fargene før den siste endringen, og endringen hver enhet følger.
+    colors_before: Arc<Vec<[u8; 4]>>,
+    colors_follow: Arc<Vec<u8>>,
     colors_upload: u64,
+    /// Hvor langt fargeendringene er kommet.
+    floods: [Flood; FLOODS],
+    /// Ringene rundt forekomsten som er uthevet, og hvordan de tegnes.
+    outline: Arc<Vec<Ring>>,
+    outline_upload: u64,
+    outline_style: OutlineStyle,
     terrain_colors: Arc<Vec<[u8; 4]>>,
     terrain_upload: u64,
 }
@@ -1572,6 +1693,7 @@ impl egui_wgpu::CallbackTrait for MapCallback {
         resources.insert(Uploaded {
             map: self.map_upload,
             colors: self.colors_upload,
+            outline: self.outline_upload,
             terrain: self.terrain_upload,
         });
         let Some(renderer) = resources.get_mut::<MapRenderer>() else {
@@ -1595,8 +1717,19 @@ impl egui_wgpu::CallbackTrait for MapCallback {
             renderer.set_fade(device, queue, Some(&self.fade));
         }
         if new_map || uploaded.colors != self.colors_upload {
-            renderer.set_colors(queue, &self.colors);
+            renderer.set_color_change(
+                queue,
+                &self.colors,
+                &self.colors_before,
+                &self.colors_follow,
+            );
         }
+        // Et nytt kart har ikke omrisset fra det forrige.
+        if new_map || uploaded.outline != self.outline_upload {
+            renderer.set_outline(device, &self.outline);
+        }
+        renderer.set_floods(self.floods);
+        renderer.set_outline_style(self.outline_style);
         if new_map || uploaded.terrain != self.terrain_upload {
             renderer.set_terrain_colors(queue, &self.terrain_colors);
         }

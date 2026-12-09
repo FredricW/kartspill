@@ -70,6 +70,9 @@ pub struct Palette {
     pub missed: [u8; 4],
     pub wrong_flash: [u8; 4],
     pub highlight: [u8; 4],
+    /// Omrisset rundt en uthevet flate: strekene som vandrer rundt den, og
+    /// kanten som blusser opp når den er funnet.
+    pub trace: [u8; 4],
     pub border: [u8; 4],
     /// Grenser der ingen av sidene hører til brettet. De er grå, så de ikke
     /// konkurrerer med grensene på brettet.
@@ -122,6 +125,7 @@ pub static DARK: Palette = Palette {
     missed: map(0xf7768e),
     wrong_flash: map(0xff4d6a),
     highlight: map(0x7dcfff),
+    trace: map(0xffffff),
     border: map(0x8fb0f9),
     border_outside: map(0x555a66),
     coast: map(0x5873b8),
@@ -154,6 +158,7 @@ pub static LIGHT: Palette = Palette {
     missed: map(0xe0566a),
     wrong_flash: map(0xd0283f),
     highlight: map(0x1f4fbf),
+    trace: map(0x1f2a44),
     border: map(0x1f4fbf),
     border_outside: map(0xa9a8a2),
     coast: map(0x5f7fcf),

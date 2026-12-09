@@ -25,12 +25,28 @@ struct Globals {
     // Hjørnet og størrelsen til flaten ankrene i `unit_anchors` er oppgitt i.
     anchor_origin: vec2<f32>,
     anchor_size: vec2<f32>,
+    // Fargeendringene som brer seg over kartet: stedet hver av dem går ut
+    // fra, og hvor langt den er kommet, i kartenheter.
+    floods: array<vec4<f32>, 4>,
+    // Omrisset som tegnes oppå kartet. Fargen har alfa ganget inn.
+    outline_color: vec4<f32>,
+    // Bredden i skjermpunkter, og lengden av en strek og mellomrommet etter.
+    outline_width: f32,
+    outline_period: f32,
+    // Hvor mye av perioden streken fyller. 1 gir en hel linje.
+    outline_dash: f32,
+    // Hvor langt mønsteret har vandret, i perioder.
+    outline_phase: f32,
+    // Bredden på kanten av en fargeendring, i kartenheter.
+    flood_edge: f32,
 };
 
 @group(0) @binding(0) var<uniform> globals: Globals;
-// Én piksel per flate. Spilltilstanden skrives hit, geometrien røres ikke.
-// Terrenglagene tegnes med de samme skyggerne og en egen tekstur med én
-// piksel per lag. Fargene der har alfa ganget inn.
+// Tre piksler per flate, under hverandre: fargen, fargen den hadde før, og i
+// rødt hvilken av `floods` som bytter den ene med den andre. Spilltilstanden
+// skrives hit, geometrien røres ikke. Terrenglagene tegnes med de samme
+// skyggerne og en egen tekstur med tre piksler per lag. Fargene der har alfa
+// ganget inn.
 @group(0) @binding(1) var feature_colors: texture_2d<f32>;
 // Én piksel per flate: midten av brikken flaten hører til som andel av
 // `anchor_size` i rødt og grønt, og i blått om brikken flytter seg når kartet
@@ -110,12 +126,33 @@ fn inked(position: vec2<f32>) -> f32 {
     return t * t * (3.0 - 2.0 * t);
 }
 
+// En flate som bytter farge gjør det fra et punkt og utover, som maling som
+// flyter ut. `flood` er stedet endringen går ut fra og hvor langt den er
+// kommet, og `at` er stedet som tegnes. Fronten er litt lysere enn fargene
+// på hver side av den.
+const CREST: f32 = 0.22;
+
+fn flooded(color: vec4<f32>, before: vec4<f32>, flood: vec3<f32>, at: vec2<f32>) -> vec4<f32> {
+    let reached = (flood.z - distance(at, flood.xy)) / globals.flood_edge;
+    if reached >= 1.0 {
+        return color;
+    }
+    let t = clamp(reached, 0.0, 1.0);
+    let mixed = mix(before, color, t * t * (3.0 - 2.0 * t));
+    return mix(mixed, vec4<f32>(mixed.a), CREST * 4.0 * t * (1.0 - t));
+}
+
 struct FillOutput {
     @builtin(position) position: vec4<f32>,
     @location(0) @interpolate(flat) color: vec4<f32>,
     @location(1) fade: vec2<f32>,
     // Hvor mye av flaten som synes mens kartet samles.
     @location(2) shown: f32,
+    // Fargen flaten hadde før, og fargeendringen som bytter den ut.
+    @location(3) @interpolate(flat) before: vec4<f32>,
+    @location(4) @interpolate(flat) flood: vec3<f32>,
+    // Stedet på kartet, som fargeendringen måles fra.
+    @location(5) at: vec2<f32>,
 };
 
 @vertex
@@ -142,15 +179,25 @@ fn vs_fill(@location(0) position: vec2<f32>, @location(1) feature: u32) -> FillO
     var out: FillOutput;
     out.position = vec4<f32>(to_clip(placed), 0.0, 1.0);
     out.color = textureLoad(feature_colors, vec2<i32>(i32(feature), 0), 0);
-    // Styrken følger flaten, ikke stedet den ligger på underveis.
+    out.before = textureLoad(feature_colors, vec2<i32>(i32(feature), 1), 0);
+    let flood = u32(textureLoad(feature_colors, vec2<i32>(i32(feature), 2), 0).r * 255.0 + 0.5);
+    // En flate uten fargeendring har alt fått fargen sin.
+    out.flood = vec3<f32>(0.0, 0.0, 1e30);
+    if flood < 4u {
+        out.flood = globals.floods[flood].xyz;
+    }
+    // Styrken og fargeendringen følger flaten, ikke stedet den ligger på
+    // underveis.
     out.fade = to_fade(position);
+    out.at = position;
     out.shown = shown;
     return out;
 }
 
 @fragment
 fn fs_fill(in: FillOutput) -> @location(0) vec4<f32> {
-    return faded(in.color * in.shown, in.fade, in.position.xy);
+    let color = flooded(in.color, in.before, in.flood, in.at);
+    return faded(color * in.shown, in.fade, in.position.xy);
 }
 
 struct LineOutput {
@@ -160,15 +207,16 @@ struct LineOutput {
     @location(2) shown: f32,
 };
 
-// Hvert linjestykke er én instans. De seks hjørnene i firkanten regnes ut i
-// skjermrommet, så bredden er den samme på alle zoomnivåer.
-@vertex
-fn vs_line(
-    @builtin(vertex_index) corner: u32,
-    @location(0) segment: vec4<f32>,
-    @location(1) width: f32,
-    @location(2) color: vec4<f32>,
-) -> LineOutput {
+// Ett hjørne i firkanten rundt et linjestykke, og om det ligger i enden av
+// stykket eller i begynnelsen.
+struct Corner {
+    clip: vec2<f32>,
+    at_b: bool,
+};
+
+// De seks hjørnene i firkanten regnes ut i skjermrommet, så bredden er den
+// samme på alle zoomnivåer. `width` er i skjermpunkter.
+fn line_corner(corner: u32, segment: vec4<f32>, width: f32) -> Corner {
     let a = to_clip(segment.xy);
     let b = to_clip(segment.zw);
     let half_viewport = globals.viewport_px * 0.5;
@@ -186,12 +234,22 @@ fn vs_line(
     let along = select(-half_width, half_width, at_b);
     let base = select(a_px, b_px, at_b);
     let position_px = base + direction * along + normal * side * half_width;
+    return Corner(position_px / half_viewport, at_b);
+}
 
+// Hvert linjestykke er én instans.
+@vertex
+fn vs_line(
+    @builtin(vertex_index) corner: u32,
+    @location(0) segment: vec4<f32>,
+    @location(1) width: f32,
+    @location(2) color: vec4<f32>,
+) -> LineOutput {
+    let placed = line_corner(corner, segment, width);
     var out: LineOutput;
-    let clip = position_px / half_viewport;
-    out.position = vec4<f32>(clip, 0.0, 1.0);
+    out.position = vec4<f32>(placed.clip, 0.0, 1.0);
     out.color = color;
-    let end = select(segment.xy, segment.zw, at_b);
+    let end = select(segment.xy, segment.zw, placed.at_b);
     out.fade = to_fade(end);
     out.shown = inked(end);
     return out;
@@ -200,4 +258,58 @@ fn vs_line(
 @fragment
 fn fs_line(in: LineOutput) -> @location(0) vec4<f32> {
     return faded(in.color * in.shown, in.fade, in.position.xy);
+}
+
+struct OutlineOutput {
+    @builtin(position) position: vec4<f32>,
+    // Hvor langt rundt ringen stedet ligger, i perioder av strekmønsteret.
+    @location(0) along: f32,
+    // Ringen er kortere enn én periode. Den får ingen streker.
+    @location(1) @interpolate(flat) short: f32,
+};
+
+// Så tynt tegnes omrisset der kanten ligger tettest, som andel av bredden
+// langs en enslig grense.
+const THINNEST: f32 = 0.35;
+
+// Omrisset rundt en flate, med streker som vandrer rundt. Hvert linjestykke
+// er én instans. `turns` er hvor langt rundt ringen stykket begynner og
+// slutter, fra 0 til 1, `ring` er lengden av ringen i kartenheter, og
+// `weight` er hvor bredt kanten kan tegnes her, fra 0 til 1. Der kanten
+// ligger tett, som i en fjordkyst, ville en bred strek grodd igjen.
+@vertex
+fn vs_outline(
+    @builtin(vertex_index) corner: u32,
+    @location(0) segment: vec4<f32>,
+    @location(1) turns: vec2<f32>,
+    @location(2) ring: f32,
+    @location(3) weight: f32,
+) -> OutlineOutput {
+    let width = globals.outline_width * max(weight, THINNEST);
+    let placed = line_corner(corner, segment, width);
+    // Et helt antall perioder går rundt ringen, så mønsteret møter seg selv.
+    let points_per_unit =
+        globals.clip_per_unit.x * globals.viewport_px.x * 0.5 / globals.pixels_per_point;
+    let periods = ring * points_per_unit / max(globals.outline_period, 1.0);
+    var out: OutlineOutput;
+    out.position = vec4<f32>(placed.clip, 0.0, 1.0);
+    out.along = select(turns.x, turns.y, placed.at_b) * max(round(periods), 1.0);
+    out.short = select(0.0, 1.0, periods < 1.0);
+    return out;
+}
+
+@fragment
+fn fs_outline(in: OutlineOutput) -> @location(0) vec4<f32> {
+    let dash = globals.outline_dash;
+    if dash >= 1.0 {
+        return globals.outline_color;
+    }
+    if in.short > 0.5 {
+        return vec4<f32>(0.0);
+    }
+    // Endene av en strek er ett skjermpunkt myke.
+    let soft = 1.0 / max(globals.outline_period, 1.0);
+    let t = fract(in.along - globals.outline_phase);
+    let lit = smoothstep(0.0, soft, t) * (1.0 - smoothstep(dash - soft, dash, t));
+    return globals.outline_color * lit;
 }

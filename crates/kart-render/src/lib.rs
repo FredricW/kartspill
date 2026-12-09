@@ -3,12 +3,18 @@
 //! Geometrien lastes opp én gang per kart. Zoom og panorering endrer bare en
 //! liten uniform, og farge per enhet ligger i en tekstur med én piksel per enhet.
 //! Terrenglagene tegnes på samme måte, med én piksel per lag.
+//!
+//! To ting beveger seg på et ferdig kart. En enhet som bytter farge kan gjøre
+//! det fra et punkt og utover, se [`MapRenderer::set_color_change`]. Og rundt
+//! noen av enhetene kan det tegnes et omriss med streker som vandrer, se
+//! [`MapRenderer::set_outline`].
 
 use std::ops::Range;
 
 use kart_core::camera::Camera;
 use kart_core::fade::Fade;
 use kart_core::map::{CONTEXT, LoadedMap};
+use kart_core::outline::Ring;
 use kart_core::pack::Side;
 use kart_core::terrain::LoadedTerrain;
 use wgpu::util::DeviceExt as _;
@@ -38,6 +44,18 @@ struct LineInstance {
 
 #[repr(C)]
 #[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
+struct OutlineInstance {
+    segment: [f32; 4],
+    /// Hvor langt rundt ringen stykket begynner og slutter, fra 0 til 1.
+    turns: [f32; 2],
+    /// Lengden av ringen stykket hører til, i kartenheter.
+    ring: f32,
+    /// Hvor bredt kanten kan tegnes her, fra 0 til 1.
+    weight: f32,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
 struct Globals {
     center: [f32; 2],
     clip_per_unit: [f32; 2],
@@ -51,6 +69,67 @@ struct Globals {
     gathered: f32,
     anchor_origin: [f32; 2],
     anchor_size: [f32; 2],
+    floods: [[f32; 4]; FLOODS],
+    outline_color: [f32; 4],
+    outline_width: f32,
+    outline_period: f32,
+    outline_dash: f32,
+    outline_phase: f32,
+    flood_edge: f32,
+    /// Fyller ut til størrelsen skyggeren regner med.
+    padding: [f32; 3],
+}
+
+/// Så mange fargeendringer kan bre seg over kartet samtidig.
+pub const FLOODS: usize = 4;
+/// Enheten følger ingen fargeendring og har alt fargen sin.
+pub const NO_FLOOD: u8 = u8::MAX;
+/// Bredden på kanten av en fargeendring, i skjermpunkter.
+const FLOOD_EDGE: f32 = 10.0;
+
+/// En fargeendring som brer seg utover fra et punkt. Innenfor har enhetene
+/// som følger den fått den nye fargen, utenfor har de den gamle.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Flood {
+    pub origin: [f32; 2],
+    /// Hvor langt endringen er kommet, i kartenheter.
+    pub radius: f32,
+}
+
+impl Flood {
+    /// En endring som er ferdig overalt.
+    pub const DONE: Self = Self {
+        origin: [0.0; 2],
+        radius: 1e30,
+    };
+}
+
+/// Hvordan omrisset fra [`MapRenderer::set_outline`] tegnes. Streken er
+/// alltid dekkende. Linjestykkene i en tett kyst ligger oppå hverandre, så
+/// en gjennomsiktig strek ville blitt ujevn. La bredden vokse og krympe i
+/// stedet.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct OutlineStyle {
+    pub color: [u8; 4],
+    /// Bredde i skjermpunkter. Med 0 tegnes ingenting.
+    pub width: f32,
+    /// Lengden av en strek og mellomrommet etter den, i skjermpunkter.
+    pub period: f32,
+    /// Hvor mye av perioden streken fyller. 1 gir en hel linje.
+    pub dash: f32,
+    /// Hvor langt strekene har vandret, i perioder.
+    pub phase: f32,
+}
+
+impl OutlineStyle {
+    /// Ikke noe omriss.
+    pub const NONE: Self = Self {
+        color: [0; 4],
+        width: 0.0,
+        period: 1.0,
+        dash: 1.0,
+        phase: 0.0,
+    };
 }
 
 /// Hvor langt kartet er kommet i å samle seg. Brikkene glir på plass i en
@@ -77,11 +156,16 @@ impl Gathering {
 pub struct MapRenderer {
     fill_pipeline: wgpu::RenderPipeline,
     line_pipeline: wgpu::RenderPipeline,
+    outline_pipeline: wgpu::RenderPipeline,
     bind_group_layout: wgpu::BindGroupLayout,
     fade_layout: wgpu::BindGroupLayout,
     fade_sampler: wgpu::Sampler,
     fade: FadeScene,
     gathering: Gathering,
+    floods: [Flood; FLOODS],
+    /// Linjestykkene i omrisset, og hvor mange de er.
+    outline: Option<(wgpu::Buffer, u32)>,
+    outline_style: OutlineStyle,
     globals: wgpu::Buffer,
     scene: Option<Scene>,
     terrain: Option<TerrainScene>,
@@ -182,7 +266,7 @@ impl MapRenderer {
             entries: &[
                 wgpu::BindGroupLayoutEntry {
                     binding: 0,
-                    visibility: wgpu::ShaderStages::VERTEX,
+                    visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
                     ty: wgpu::BindingType::Buffer {
                         ty: wgpu::BufferBindingType::Uniform,
                         has_dynamic_offset: false,
@@ -297,6 +381,21 @@ impl MapRenderer {
                 attributes: &wgpu::vertex_attr_array![0 => Float32x4, 1 => Float32, 2 => Unorm8x4],
             })],
         );
+        let outline_pipeline = pipeline(
+            "map outline",
+            "vs_outline",
+            "fs_outline",
+            &[Some(wgpu::VertexBufferLayout {
+                array_stride: size_of::<OutlineInstance>() as u64,
+                step_mode: wgpu::VertexStepMode::Instance,
+                attributes: &wgpu::vertex_attr_array![
+                    0 => Float32x4,
+                    1 => Float32x2,
+                    2 => Float32,
+                    3 => Float32,
+                ],
+            })],
+        );
         let resolved = resolved.then(|| {
             let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
                 label: Some("map copy bind group layout"),
@@ -368,11 +467,15 @@ impl MapRenderer {
         Self {
             fill_pipeline,
             line_pipeline,
+            outline_pipeline,
             bind_group_layout,
             fade: FadeScene::new(device, &fade_layout, &fade_sampler, None),
             fade_layout,
             fade_sampler,
             gathering: Gathering::DONE,
+            floods: [Flood::DONE; FLOODS],
+            outline: None,
+            outline_style: OutlineStyle::NONE,
             globals,
             scene: None,
             terrain: None,
@@ -444,6 +547,8 @@ impl MapRenderer {
 
         let (colors, bind_group) =
             self.color_lookup(device, queue, "unit colors", color_count, Some(&anchors));
+        // Omrisset hørte til forrige kart.
+        self.outline = None;
         self.scene = Some(Scene {
             bind_group,
             vertices: buffer(
@@ -485,11 +590,66 @@ impl MapRenderer {
 
     /// Skriver farge for alle enheter. Siste farge gjelder omgivelsene.
     pub fn set_colors(&self, queue: &wgpu::Queue, colors: &[[u8; 4]]) {
+        self.set_color_change(queue, colors, colors, &[]);
+    }
+
+    /// Skriver farge for alle enheter, og fargen hver av dem hadde før.
+    /// `floods` sier for hver enhet hvilken av fargeendringene i
+    /// [`Self::set_floods`] som bytter den gamle fargen med den nye, eller
+    /// [`NO_FLOOD`]. Enheter som ikke er nevnt har alt fått fargen sin.
+    pub fn set_color_change(
+        &self,
+        queue: &wgpu::Queue,
+        colors: &[[u8; 4]],
+        before: &[[u8; 4]],
+        floods: &[u8],
+    ) {
         let Some(scene) = &self.scene else { return };
-        if colors.len() as u32 != scene.color_count {
+        if colors.len() as u32 != scene.color_count || before.len() != colors.len() {
             return;
         }
-        write_colors(queue, &scene.colors, colors);
+        write_colors(queue, &scene.colors, colors, before, floods);
+    }
+
+    /// Setter hvor langt fargeendringene er kommet. Gjelder fra neste
+    /// [`Self::set_camera`].
+    pub fn set_floods(&mut self, floods: [Flood; FLOODS]) {
+        self.floods = floods;
+    }
+
+    /// Laster opp omrisset som tegnes oppå kartet, eller fjerner det. Det
+    /// synes først når [`Self::set_outline_style`] har gitt det en bredde.
+    pub fn set_outline(&mut self, device: &wgpu::Device, rings: &[Ring]) {
+        let instances: Vec<OutlineInstance> = rings
+            .iter()
+            .flat_map(|ring| {
+                (1..ring.points.len()).map(|end| {
+                    let (from, to) = (ring.points[end - 1], ring.points[end]);
+                    OutlineInstance {
+                        segment: [from[0], from[1], to[0], to[1]],
+                        turns: [ring.turns[end - 1], ring.turns[end]],
+                        ring: ring.length,
+                        weight: ring.weight[end],
+                    }
+                })
+            })
+            .collect();
+        self.outline = (!instances.is_empty()).then(|| {
+            (
+                buffer(
+                    device,
+                    "map outline",
+                    bytemuck::cast_slice(&instances),
+                    wgpu::BufferUsages::VERTEX,
+                ),
+                instances.len() as u32,
+            )
+        });
+    }
+
+    /// Setter hvordan omrisset tegnes. Gjelder fra neste [`Self::set_camera`].
+    pub fn set_outline_style(&mut self, style: OutlineStyle) {
+        self.outline_style = style;
     }
 
     /// Setter hvor sterkt kartet tegnes på hvert sted, eller full styrke
@@ -562,13 +722,13 @@ impl MapRenderer {
         if colors.len() != terrain.visible.len() {
             return;
         }
-        write_colors(queue, &terrain.colors, colors);
+        write_colors(queue, &terrain.colors, colors, colors, &[]);
         terrain.visible = colors.iter().map(|color| color[3] > 0).collect();
     }
 
-    /// En tekstur med én piksel per farge, og bindingen skyggerne slår opp i.
-    /// `anchors` har én piksel per farge med brikken den hører til. Uten dem
-    /// er ingenting brikker.
+    /// En tekstur med tre piksler per farge, se [`write_colors`], og
+    /// bindingen skyggerne slår opp i. `anchors` har én piksel per farge med
+    /// brikken den hører til. Uten dem er ingenting brikker.
     fn color_lookup(
         &self,
         device: &wgpu::Device,
@@ -591,7 +751,13 @@ impl MapRenderer {
             usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
             view_formats: &[],
         };
-        let colors = device.create_texture(&descriptor);
+        let colors = device.create_texture(&wgpu::TextureDescriptor {
+            size: wgpu::Extent3d {
+                height: COLOR_ROWS,
+                ..descriptor.size
+            },
+            ..descriptor.clone()
+        });
         // En ny tekstur er nullet, og null betyr «ingen brikke».
         let anchors = match anchors.filter(|anchors| anchors.len() as u32 == count) {
             Some(anchors) => device.create_texture_with_data(
@@ -630,6 +796,7 @@ impl MapRenderer {
     /// Oppdaterer transformasjonen. `pixels_per_point` gjør om kameraets
     /// skjermpunkter til fysiske piksler.
     pub fn set_camera(&self, queue: &wgpu::Queue, camera: &Camera, pixels_per_point: f32) {
+        let outline = self.outline_style;
         let globals = Globals {
             center: camera.center,
             clip_per_unit: [
@@ -655,6 +822,16 @@ impl MapRenderer {
                 .scene
                 .as_ref()
                 .map_or([1.0; 2], |scene| scene.anchor_size),
+            floods: self
+                .floods
+                .map(|flood| [flood.origin[0], flood.origin[1], flood.radius, 0.0]),
+            outline_color: outline.color.map(|part| f32::from(part) / 255.0),
+            outline_width: outline.width,
+            outline_period: outline.period,
+            outline_dash: outline.dash,
+            outline_phase: outline.phase.rem_euclid(1.0),
+            flood_edge: FLOOD_EDGE / camera.scale.max(f32::MIN_POSITIVE),
+            padding: [0.0; 3],
         };
         queue.write_buffer(&self.globals, 0, bytemuck::bytes_of(&globals));
     }
@@ -791,6 +968,13 @@ impl MapRenderer {
             pass.set_vertex_buffer(0, lines.slice(..));
             pass.draw(0..6, 0..*count);
         }
+        if let Some((outline, count)) = &self.outline
+            && self.outline_style.width > 0.0
+        {
+            pass.set_pipeline(&self.outline_pipeline);
+            pass.set_vertex_buffer(0, outline.slice(..));
+            pass.draw(0..6, 0..*count);
+        }
     }
 }
 
@@ -877,8 +1061,29 @@ fn buffer(
     })
 }
 
-/// Skriver én farge per piksel i en tekstur fra [`MapRenderer::color_lookup`].
-fn write_colors(queue: &wgpu::Queue, texture: &wgpu::Texture, colors: &[[u8; 4]]) {
+/// Radene i en tekstur fra [`MapRenderer::color_lookup`].
+const COLOR_ROWS: u32 = 3;
+
+/// Skriver en tekstur fra [`MapRenderer::color_lookup`]. Den har tre rader
+/// med én piksel per farge: fargen, fargen før, og i rødt fargeendringen som
+/// bytter den ene med den andre. Farger som mangler i `floods` følger ingen.
+fn write_colors(
+    queue: &wgpu::Queue,
+    texture: &wgpu::Texture,
+    colors: &[[u8; 4]],
+    before: &[[u8; 4]],
+    floods: &[u8],
+) {
+    let follows = (0..colors.len()).map(|index| {
+        let flood = floods.get(index).copied().unwrap_or(NO_FLOOD);
+        [flood, 0, 0, 0]
+    });
+    let rows: Vec<[u8; 4]> = colors
+        .iter()
+        .chain(before)
+        .copied()
+        .chain(follows)
+        .collect();
     queue.write_texture(
         wgpu::TexelCopyTextureInfo {
             texture,
@@ -886,15 +1091,15 @@ fn write_colors(queue: &wgpu::Queue, texture: &wgpu::Texture, colors: &[[u8; 4]]
             origin: wgpu::Origin3d::ZERO,
             aspect: wgpu::TextureAspect::All,
         },
-        bytemuck::cast_slice(colors),
+        bytemuck::cast_slice(&rows),
         wgpu::TexelCopyBufferLayout {
             offset: 0,
-            bytes_per_row: None,
+            bytes_per_row: Some(4 * colors.len() as u32),
             rows_per_image: None,
         },
         wgpu::Extent3d {
             width: colors.len() as u32,
-            height: 1,
+            height: COLOR_ROWS,
             depth_or_array_layers: 1,
         },
     );
