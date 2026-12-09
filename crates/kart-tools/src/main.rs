@@ -111,6 +111,7 @@ fn main() -> Result<()> {
                 dark: true,
                 english: false,
                 steps: Vec::new(),
+                film: None,
             };
             for (name, value) in flags {
                 match name {
@@ -138,6 +139,15 @@ fn main() -> Result<()> {
                         let down = value.parse().context("scroll skal være et tall")?;
                         options.steps.push(screen::Step::Scroll(down));
                     }
+                    "wait" => {
+                        let seconds = value.parse().context("wait skal være et tall")?;
+                        options.steps.push(screen::Step::Wait(seconds));
+                    }
+                    "settle" => {
+                        let seconds = value.parse().context("settle skal være et tall")?;
+                        options.steps.push(screen::Step::Settle(seconds));
+                    }
+                    "film" => options.film = Some(value.parse().context("film skal være et tall")?),
                     other => bail!("ukjent valg --{other}"),
                 }
             }
@@ -151,7 +161,8 @@ fn main() -> Result<()> {
              [--theme light|dark] [--layers elevation,forest,urban] [--terrain <terrengfil>]\n          \
              [--zoom <tall>] [--at <x,y>]\n      \
              kart-tools screen <ut.png> [bredde høyde] [--theme light|dark] [--lang nb|en]\n          \
-             [--scale <tall>] [--tap <x,y>] [--scroll <punkter>]"
+             [--scale <tall>] [--tap <x,y>] [--scroll <punkter>] [--wait <sekunder>]\n          \
+             [--settle <sekunder>] [--film <sekunder>]"
         ),
     }
 }

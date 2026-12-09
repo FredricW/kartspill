@@ -1,10 +1,12 @@
 //! Skjermer og komponenter. Kjenner egui, men ikke eframe eller plattformen.
 
+mod brand;
 mod emblem;
 mod game;
 mod home;
 mod icon;
 mod minimap;
+mod motion;
 mod route;
 pub mod text;
 pub mod theme;
@@ -21,7 +23,9 @@ use kart_core::pack::{Pack, Section};
 use kart_core::terrain::{LayerKind, LoadedTerrain, Terrain};
 use serde::{Deserialize, Serialize};
 
+pub use brand::NAME;
 pub use kart_render::MapRenderer;
+use motion::Entrance;
 use text::Lang;
 use theme::{Appearance, Palette};
 
@@ -155,6 +159,17 @@ enum Screen {
     Result(game::Summary),
 }
 
+/// Det som skal skje når skjermen som står nå har svunnet hen.
+enum Pending {
+    Show(Screen),
+    /// En runde på kartpakke, brett, modus og hva spilleren får se.
+    Start(usize, usize, Mode, Clue),
+}
+
+/// Så mange bilder tegnes før åpningen begynner. De første bruker tid på
+/// skrift og skjermkort, og åpningen skal ikke gå mens de står.
+const WARM_FRAMES: u8 = 3;
+
 pub struct App {
     packs: Vec<Arc<Pack>>,
     terrain: Vec<Terrain>,
@@ -170,6 +185,17 @@ pub struct App {
     /// Ruteplanleggeren lages første gang veisiden vises.
     planner: Option<route::Planner>,
     planner_tried: bool,
+    /// Åpningen, til den er ferdig.
+    opening: Option<brand::Opening>,
+    /// Bildene som er tegnet, opp til [`WARM_FRAMES`].
+    frames: u8,
+    /// Åpningen ble hoppet over med et trykk, og fingeren er ikke løftet.
+    /// Forsiden tar ikke imot trykket.
+    skipping: bool,
+    /// Sekunder siden skjermen som står nå begynte å komme fram.
+    shown: f32,
+    /// Skjermen er på vei ut: det som kommer etter, og sekundene som er gått.
+    leaving: Option<(Pending, f32)>,
 }
 
 impl App {
@@ -198,6 +224,11 @@ impl App {
             came_from: None,
             planner: None,
             planner_tried: false,
+            opening: Some(brand::Opening::default()),
+            frames: 0,
+            skipping: false,
+            shown: 0.0,
+            leaving: None,
         }
     }
 
@@ -313,6 +344,60 @@ impl App {
         }
     }
 
+    /// Flytter klokkene til åpningen og skjermbyttet ett bilde fram, og sier
+    /// til sidene hvor de står.
+    fn animate(&mut self, ctx: &egui::Context) {
+        let dt = motion::dt(ctx);
+        let (pressed, down) = ctx.input(|input| {
+            let key = input
+                .events
+                .iter()
+                .any(|event| matches!(event, egui::Event::Key { pressed: true, .. }));
+            (input.pointer.any_pressed() || key, input.pointer.any_down())
+        });
+        if let Some(opening) = &mut self.opening {
+            if self.frames >= WARM_FRAMES {
+                let skip = pressed && !opening.revealing();
+                self.skipping |= skip;
+                opening.advance(dt, skip);
+            } else {
+                self.frames += 1;
+            }
+            if opening.done() {
+                self.opening = None;
+            }
+        }
+        self.skipping &= down;
+        let hidden = self.opening.is_some_and(|opening| !opening.revealing());
+        if !hidden {
+            self.shown += dt;
+        }
+        let screen = ctx.content_rect();
+        let entrance = Entrance {
+            shown: self.shown,
+            left: match &self.leaving {
+                Some((_, gone)) => 1.0 - motion::smooth(0.0, motion::OUT, *gone),
+                None => 1.0,
+            },
+            locked: hidden || self.skipping,
+            top: screen.top(),
+            height: screen.height(),
+        };
+        entrance.publish(ctx);
+        if self.opening.is_some() || entrance.moving() {
+            ctx.request_repaint();
+        }
+    }
+
+    /// Bytter skjerm med en gang.
+    fn go(&mut self, pending: Pending, now: f64) {
+        self.shown = 0.0;
+        match pending {
+            Pending::Show(screen) => self.screen = screen,
+            Pending::Start(pack, board, mode, clue) => self.start(pack, board, mode, clue, now),
+        }
+    }
+
     pub fn ui(&mut self, ui: &mut egui::Ui) {
         if !self.themed {
             theme::install(ui.ctx());
@@ -321,19 +406,22 @@ impl App {
         }
         ui.data_mut(|data| data.insert_temp(egui::Id::NULL, TextFields::default()));
         note_pointer(ui.ctx());
+        self.animate(ui.ctx());
         let lang = self.settings.lang;
         let now = ui.input(|i| i.time);
-        let mut next: Option<Screen> = None;
-        let mut start: Option<(usize, usize, Mode, Clue)> = None;
+        let mut next: Option<Pending> = None;
+        // Spillskjermen går ut selv, så det som kommer etter den byttes inn
+        // med en gang.
+        let mut after_game: Option<Pending> = None;
 
         match &mut self.screen {
             Screen::Home => match self.home(ui) {
                 Some(Choice::Play(pack, board, mode, clue)) => {
                     self.came_from = None;
-                    start = Some((pack, board, mode, clue));
+                    next = Some(Pending::Start(pack, board, mode, clue));
                 }
-                Some(Choice::Settings) => next = Some(Screen::Settings),
-                Some(Choice::Open(theme)) => next = Some(Screen::Theme(theme)),
+                Some(Choice::Settings) => next = Some(Pending::Show(Screen::Settings)),
+                Some(Choice::Open(theme)) => next = Some(Pending::Show(Screen::Theme(theme))),
                 Some(Choice::Back) | None => {}
             },
             Screen::Theme(theme) => {
@@ -341,25 +429,25 @@ impl App {
                 match self.theme_page(ui, theme) {
                     Some(Choice::Play(pack, board, mode, clue)) => {
                         self.came_from = Some(theme);
-                        start = Some((pack, board, mode, clue));
+                        next = Some(Pending::Start(pack, board, mode, clue));
                     }
-                    Some(Choice::Back) => next = Some(Screen::Home),
+                    Some(Choice::Back) => next = Some(Pending::Show(Screen::Home)),
                     Some(Choice::Settings | Choice::Open(_)) | None => {}
                 }
             }
             Screen::Settings => {
                 if self.settings_page(ui) {
-                    next = Some(Screen::Home);
+                    next = Some(Pending::Show(Screen::Home));
                 }
             }
             Screen::Game(game) => {
                 match game.ui(ui, lang, self.settings.layers, &mut self.gallery) {
                     game::Outcome::Playing => {}
                     game::Outcome::Quit => {
-                        next = Some(match self.came_from {
+                        after_game = Some(Pending::Show(match self.came_from {
                             Some(theme) => Screen::Theme(theme),
                             None => Screen::Home,
-                        });
+                        }));
                     }
                     game::Outcome::Finished(summary) => {
                         let key = best_key(&self.packs[summary.pack], &summary.config);
@@ -369,25 +457,43 @@ impl App {
                         {
                             *best = (summary.first_try, summary.total);
                         }
-                        next = Some(Screen::Result(summary));
+                        after_game = Some(Pending::Show(Screen::Result(summary)));
                     }
                 }
             }
             Screen::Result(summary) => match result(ui, summary, lang) {
                 Some(true) => {
                     let config = &summary.config;
-                    start = Some((summary.pack, config.board, config.mode, config.clue))
+                    next = Some(Pending::Start(
+                        summary.pack,
+                        config.board,
+                        config.mode,
+                        config.clue,
+                    ));
                 }
-                Some(false) => next = Some(Screen::Home),
+                Some(false) => next = Some(Pending::Show(Screen::Home)),
                 None => {}
             },
         }
 
-        if let Some(screen) = next {
-            self.screen = screen;
+        if let Some(pending) = after_game {
+            self.leaving = None;
+            self.go(pending, now);
+            ui.ctx().request_repaint();
+            return;
         }
-        if let Some((pack, board, mode, clue)) = start {
-            self.start(pack, board, mode, clue, now);
+        // Et valg som gjøres mens skjermen alt er på vei ut, teller ikke.
+        if self.leaving.is_none() {
+            self.leaving = next.map(|pending| (pending, 0.0));
+        }
+        if let Some((_, gone)) = &mut self.leaving {
+            *gone += motion::dt(ui.ctx());
+            if *gone >= motion::OUT
+                && let Some((pending, _)) = self.leaving.take()
+            {
+                self.go(pending, now);
+            }
+            ui.ctx().request_repaint();
         }
     }
 
@@ -523,8 +629,40 @@ impl App {
                     self.settings.lang = value;
                 }
             });
+
+            ui.add_space(4.0);
+            ui.label(theme::label(
+                lang.pick("Kartdata", "Map data"),
+                palette.ink_soft,
+            ));
+            theme::card(palette).show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                for line in self.sources() {
+                    ui.label(egui::RichText::new(line).small().color(palette.ink_soft));
+                }
+            });
         });
         back
+    }
+
+    /// Kildene til kartene, terrenglagene og emblemene, én linje per kilde
+    /// med navn, opphav og lisens. Flere pakker bruker samme kilde. Den
+    /// nevnes én gang.
+    fn sources(&self) -> Vec<String> {
+        let packs = self.packs.iter().flat_map(|pack| &pack.meta.sources);
+        let terrain = self.terrain.iter().flat_map(|terrain| &terrain.sources);
+        let emblems = self.gallery.files().iter().flat_map(|file| &file.sources);
+        let mut lines: Vec<String> = Vec::new();
+        for source in packs.chain(terrain).chain(emblems) {
+            let line = format!(
+                "{} · {} · {}",
+                source.name, source.attribution, source.license
+            );
+            if !lines.contains(&line) {
+                lines.push(line);
+            }
+        }
+        lines
     }
 }
 
@@ -846,6 +984,8 @@ pub(crate) struct Column {
     rect: egui::Rect,
     width: f32,
     id: egui::Id,
+    /// Hvor siden er i å komme fram eller gå ut.
+    entrance: Entrance,
 }
 
 impl Column {
@@ -860,20 +1000,25 @@ impl Column {
         ui.painter().rect_filled(full, 0.0, palette.bg);
         let safe = ui.ctx().content_rect().intersect(full);
         let width = (safe.width() - 32.0).min(560.0);
+        // En side på vei fram står litt under plassen sin.
+        let entrance = Entrance::of(ui.ctx());
+        let top = safe.min.y + 16.0 + entrance.rise();
         let rect = egui::Rect::from_min_max(
-            egui::pos2(safe.center().x - width / 2.0, safe.min.y + 16.0),
+            egui::pos2(safe.center().x - width / 2.0, top),
             egui::pos2(safe.center().x + width / 2.0, safe.max.y - 8.0),
         );
         Self {
             rect,
             width,
             id: egui::Id::unique(("column", salt)),
+            entrance,
         }
     }
 
     /// Innhold som står fast øverst. Resten av kolonnen begynner under det.
     pub(crate) fn head(&mut self, ui: &mut egui::Ui, add: impl FnOnce(&mut egui::Ui)) {
         let mut child = ui.new_child(egui::UiBuilder::new().max_rect(self.rect));
+        self.entrance.apply(&mut child, self.rect.top());
         child.set_width(self.width);
         add(&mut child);
         self.rect.min.y = child.min_rect().max.y + child.spacing().item_spacing.y;
@@ -887,6 +1032,7 @@ impl Column {
             .rect
             .with_max_x(self.rect.max.x + ui.spacing().scroll.bar_width);
         let mut child = ui.new_child(egui::UiBuilder::new().max_rect(area));
+        self.entrance.apply(&mut child, self.rect.top());
         egui::ScrollArea::vertical()
             .id_salt(self.id)
             .auto_shrink(false)
@@ -939,6 +1085,77 @@ mod tests {
             pos,
             force: None,
         }
+    }
+
+    /// Kjører appen i så mange sekunder, med `events` i første bilde.
+    fn run(
+        app: &mut App,
+        ctx: &egui::Context,
+        time: &mut f64,
+        seconds: f64,
+        events: Vec<egui::Event>,
+    ) {
+        let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, vec2(390.0, 844.0));
+        let mut events = Some(events);
+        for _ in 0..(seconds * 60.0).round() as usize {
+            *time += 1.0 / 60.0;
+            let input = egui::RawInput {
+                screen_rect: Some(screen),
+                time: Some(*time),
+                events: events.take().unwrap_or_default(),
+                ..Default::default()
+            };
+            ctx.run_ui(input, |ui| app.ui(ui)).textures_delta.clear();
+        }
+    }
+
+    #[test]
+    fn the_opening_plays_once_and_a_press_cuts_it_short() {
+        let (ctx, mut time) = (egui::Context::default(), 0.0);
+        let mut app = App::new(Vec::new(), Vec::new(), Vec::new(), None);
+        run(&mut app, &ctx, &mut time, 1.0, Vec::new());
+        assert!(app.opening.is_some());
+        run(&mut app, &ctx, &mut time, 1.5, Vec::new());
+        assert!(app.opening.is_none());
+
+        // Et trykk tidlig i åpningen går rett til slutten av den, og
+        // forsiden tar ikke imot trykket.
+        let (ctx, mut time) = (egui::Context::default(), 0.0);
+        let mut app = App::new(Vec::new(), Vec::new(), Vec::new(), None);
+        run(&mut app, &ctx, &mut time, 0.3, Vec::new());
+        let pos = egui::pos2(195.0, 400.0);
+        run(&mut app, &ctx, &mut time, 0.1, vec![button(pos, true)]);
+        assert!(app.skipping);
+        run(&mut app, &ctx, &mut time, 0.6, vec![button(pos, false)]);
+        assert!(app.opening.is_none() && !app.skipping);
+        assert!(matches!(app.screen, Screen::Home));
+    }
+
+    #[test]
+    fn a_screen_fades_out_before_the_next_one_comes() {
+        let (ctx, mut time) = (egui::Context::default(), 0.0);
+        let mut app = App::new(Vec::new(), Vec::new(), Vec::new(), None);
+        run(&mut app, &ctx, &mut time, 3.0, Vec::new());
+        app.leaving = Some((Pending::Show(Screen::Settings), 0.0));
+        run(
+            &mut app,
+            &ctx,
+            &mut time,
+            f64::from(motion::OUT) / 2.0,
+            Vec::new(),
+        );
+        assert!(matches!(app.screen, Screen::Home));
+        run(
+            &mut app,
+            &ctx,
+            &mut time,
+            f64::from(motion::OUT),
+            Vec::new(),
+        );
+        assert!(matches!(app.screen, Screen::Settings));
+        assert!(app.leaving.is_none());
+        // Den nye skjermen begynner å komme fram fra null.
+        assert!(app.shown < 0.2);
     }
 
     #[test]

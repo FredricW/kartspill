@@ -13,7 +13,7 @@ use kart_core::pack::{Board, Pack, Section};
 use crate::icon::{self, Icon};
 use crate::text::Lang;
 use crate::theme::{self, Palette};
-use crate::{App, Choice, Column, best_key, chip, switch};
+use crate::{App, Choice, Column, best_key, brand, chip, motion, switch};
 
 /// Det et brett handler om. Hvert tema har en flis på forsiden.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -341,7 +341,9 @@ impl App {
         Column::new(ui, palette, "home").scroll(ui, |ui| {
             ui.horizontal(|ui| {
                 ui.set_min_height(theme::TOUCH);
-                ui.heading(lang.pick("KARTSPILL", "MAP GAME"));
+                let (slot, response) = ui.allocate_exact_size(brand::size(ui), Sense::hover());
+                response.widget_info(|| WidgetInfo::labeled(Role::Heading, true, brand::NAME));
+                brand::show(ui, slot, palette, self.opening.as_ref());
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     let label = lang.pick("Innstillinger", "Settings");
                     if icon_button(ui, palette, &icon::SETTINGS, label) {
@@ -351,10 +353,12 @@ impl App {
             });
 
             if !recent.is_empty() {
-                ui.label(theme::label(
-                    lang.pick("Fortsett der du slapp", "Continue where you left off"),
-                    palette.ink_soft,
-                ));
+                motion::cascade(ui, |ui| {
+                    ui.label(theme::label(
+                        lang.pick("Fortsett der du slapp", "Continue where you left off"),
+                        palette.ink_soft,
+                    ));
+                });
                 egui::ScrollArea::horizontal()
                     .id_salt("recent")
                     .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden)
@@ -384,37 +388,16 @@ impl App {
                     continue;
                 }
                 ui.add_space(8.0);
-                ui.horizontal(|ui| {
-                    ui.label(egui::RichText::new(*title).size(17.0));
-                    let count = format!("{} {}", tiles.len(), lang.pick("temaer", "themes"));
-                    ui.label(egui::RichText::new(count).small().color(palette.ink_soft));
+                motion::cascade(ui, |ui| {
+                    ui.horizontal(|ui| {
+                        ui.label(egui::RichText::new(*title).size(17.0));
+                        let count = format!("{} {}", tiles.len(), lang.pick("temaer", "themes"));
+                        ui.label(egui::RichText::new(count).small().color(palette.ink_soft));
+                    });
                 });
                 if let Some(theme) = tile_grid(ui, lang, tiles) {
                     opened = Some(theme);
                 }
-            }
-
-            ui.add_space(10.0);
-            ui.label(theme::label(
-                lang.pick("Kartdata", "Map data"),
-                palette.ink_soft,
-            ));
-            let packs = self.packs.iter().flat_map(|pack| &pack.meta.sources);
-            let terrain = self.terrain.iter().flat_map(|terrain| &terrain.sources);
-            let emblems = self.gallery.files().iter().flat_map(|file| &file.sources);
-            // Flere pakker bruker samme kilde. Den nevnes én gang.
-            let mut lines: Vec<String> = Vec::new();
-            for source in packs.chain(terrain).chain(emblems) {
-                let line = format!(
-                    "{} · {} · {}",
-                    source.name, source.attribution, source.license
-                );
-                if !lines.contains(&line) {
-                    lines.push(line);
-                }
-            }
-            for line in lines {
-                ui.label(egui::RichText::new(line).small().color(palette.ink_soft));
             }
         });
 
@@ -588,10 +571,13 @@ impl App {
                     if let Some(title) = group {
                         let count = rows.iter().filter(|other| other.group == row.group).count();
                         ui.add_space(8.0);
-                        ui.horizontal(|ui| {
-                            ui.label(egui::RichText::new(title).size(15.0));
-                            let count = format!("{count} {}", lang.pick("brett", "boards"));
-                            ui.label(egui::RichText::new(count).small().color(palette.ink_soft));
+                        motion::cascade(ui, |ui| {
+                            ui.horizontal(|ui| {
+                                ui.label(egui::RichText::new(title).size(15.0));
+                                let count = format!("{count} {}", lang.pick("brett", "boards"));
+                                let count = egui::RichText::new(count).small();
+                                ui.label(count.color(palette.ink_soft));
+                            });
                         });
                     }
                 }
@@ -619,8 +605,16 @@ fn text(ui: &egui::Ui, text: &str, size: f32, color: Color32) -> Arc<egui::Galle
 }
 
 /// Flaten bak noe som kan trykkes: kortfarge, og aksentfarget ramme når
-/// pekeren er over eller det har fokus.
-fn surface(ui: &egui::Ui, palette: &Palette, rect: Rect, response: &egui::Response) {
+/// pekeren er over eller det har fokus. Gir maleren og plassen innholdet
+/// skal tegnes med, for et kort på en side som er på vei fram står litt
+/// under plassen sin.
+fn surface(
+    ui: &egui::Ui,
+    palette: &Palette,
+    rect: Rect,
+    response: &egui::Response,
+) -> (egui::Painter, Rect) {
+    let (painter, rect) = motion::card(ui, rect);
     let hot = crate::hot(ui, response);
     let fill = if hot { palette.hover } else { palette.card };
     let line = if hot {
@@ -628,13 +622,14 @@ fn surface(ui: &egui::Ui, palette: &Palette, rect: Rect, response: &egui::Respon
     } else {
         palette.card_line
     };
-    ui.painter().rect(
+    painter.rect(
         rect,
         theme::CARD_RADIUS,
         fill,
         Stroke::new(1.0, line),
         StrokeKind::Inside,
     );
+    (painter, rect)
 }
 
 /// En knapp med bare et ikon. Skjermlesere får `label`.
@@ -783,8 +778,8 @@ fn board_row(
     let (rect, response) = ui.allocate_exact_size(size, Sense::click());
     response.widget_info(|| WidgetInfo::labeled(Role::Button, true, title));
     if ui.is_rect_visible(rect) {
-        surface(ui, palette, rect, &response);
-        let painter = ui.painter().with_clip_rect(rect.shrink(1.0));
+        let (painter, rect) = surface(ui, palette, rect, &response);
+        let painter = painter.with_clip_rect(rect.shrink(1.0).intersect(ui.clip_rect()));
         let title = text(ui, title, 14.0, palette.ink);
         let note = match best {
             Some(_) => format!("{note} · "),
@@ -822,18 +817,16 @@ fn recent_button(ui: &mut egui::Ui, palette: &Palette, title: &str, mode: &str) 
     let (rect, response) = ui.allocate_exact_size(vec2(width, 48.0), Sense::click());
     response.widget_info(|| WidgetInfo::labeled(Role::Button, true, format!("{title}, {mode}")));
     if ui.is_rect_visible(rect) {
-        surface(ui, palette, rect, &response);
+        let (painter, rect) = surface(ui, palette, rect, &response);
         // Stripen følger kortets runde hjørner.
         let edge = rect.with_max_x(rect.left() + 3.0);
-        let stripe = ui.painter().with_clip_rect(edge.intersect(ui.clip_rect()));
+        let stripe = painter.with_clip_rect(edge.intersect(ui.clip_rect()));
         stripe.rect_filled(rect, theme::CARD_RADIUS, palette.accent);
         let left = rect.left() + 15.0;
         let top = rect.center().y - (title_text.size().y + 2.0 + mode_text.size().y) / 2.0;
         let below = top + title_text.size().y + 2.0;
-        ui.painter()
-            .galley(pos2(left, top), title_text, palette.ink);
-        ui.painter()
-            .galley(pos2(left, below), mode_text, palette.ink_soft);
+        painter.galley(pos2(left, top), title_text, palette.ink);
+        painter.galley(pos2(left, below), mode_text, palette.ink_soft);
     }
     response
         .on_hover_cursor(egui::CursorIcon::PointingHand)
@@ -881,8 +874,8 @@ fn tile_button(ui: &mut egui::Ui, lang: Lang, tile: &Tile, size: egui::Vec2, wid
     response
         .widget_info(|| WidgetInfo::labeled(Role::Button, true, format!("{name}, {}", tile.note)));
     if ui.is_rect_visible(rect) {
-        surface(ui, &palette, rect, &response);
-        let painter = ui.painter();
+        let (painter, rect) = surface(ui, &palette, rect, &response);
+        let painter = &painter;
         let title = text(ui, name, 16.0, palette.ink);
         let note = text(ui, &tile.note, 11.5, palette.ink_soft);
         let center = rect.center();

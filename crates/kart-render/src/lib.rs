@@ -46,6 +46,32 @@ struct Globals {
     curve: f32,
     fade_origin: [f32; 2],
     fade_per_unit: [f32; 2],
+    gather_origin: [f32; 2],
+    gather_per_unit: f32,
+    gathered: f32,
+    anchor_origin: [f32; 2],
+    anchor_size: [f32; 2],
+}
+
+/// Hvor langt kartet er kommet i å samle seg. Brikkene glir på plass i en
+/// bølge fra `origin` og utover, og grensene og terrenget tegnes inn bak dem.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Gathering {
+    /// Kartpunktet bølgen går ut fra.
+    pub origin: [f32; 2],
+    /// Avstanden fra `origin` til ytterkanten av brettet, i kartenheter.
+    pub reach: f32,
+    /// 0 er spredt og usynlig, 1 er et ferdig kart.
+    pub amount: f32,
+}
+
+impl Gathering {
+    /// Et ferdig kart.
+    pub const DONE: Self = Self {
+        origin: [0.0; 2],
+        reach: 1.0,
+        amount: 1.0,
+    };
 }
 
 pub struct MapRenderer {
@@ -55,6 +81,7 @@ pub struct MapRenderer {
     fade_layout: wgpu::BindGroupLayout,
     fade_sampler: wgpu::Sampler,
     fade: FadeScene,
+    gathering: Gathering,
     globals: wgpu::Buffer,
     scene: Option<Scene>,
     terrain: Option<TerrainScene>,
@@ -97,6 +124,9 @@ struct Scene {
     colors: wgpu::Texture,
     /// Antall piksler i fargeteksturen: én per enhet, og én til for omgivelser.
     color_count: u32,
+    /// Flaten ankrene til brikkene er oppgitt i: hjørnet og størrelsen.
+    anchor_origin: [f32; 2],
+    anchor_size: [f32; 2],
 }
 
 /// Terrenglagene som er lastet opp for kartet. Punktene bærer nummeret til
@@ -162,6 +192,16 @@ impl MapRenderer {
                 },
                 wgpu::BindGroupLayoutEntry {
                     binding: 1,
+                    visibility: wgpu::ShaderStages::VERTEX,
+                    ty: wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Float { filterable: false },
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                        multisampled: false,
+                    },
+                    count: None,
+                },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 2,
                     visibility: wgpu::ShaderStages::VERTEX,
                     ty: wgpu::BindingType::Texture {
                         sample_type: wgpu::TextureSampleType::Float { filterable: false },
@@ -332,6 +372,7 @@ impl MapRenderer {
             fade: FadeScene::new(device, &fade_layout, &fade_sampler, None),
             fade_layout,
             fade_sampler,
+            gathering: Gathering::DONE,
             globals,
             scene: None,
             terrain: None,
@@ -340,13 +381,40 @@ impl MapRenderer {
     }
 
     /// Laster opp et kart. `line_style` bestemmer hvilke grenser som tegnes og hvordan.
+    ///
+    /// `piece` gir midten av brikken en enhet hører til. Enheter i samme
+    /// brikke flytter seg sammen når kartet samles, se [`Self::set_gathering`].
+    /// En enhet uten brikke ligger stille og kommer bare til syne.
     pub fn set_map(
         &mut self,
         device: &wgpu::Device,
+        queue: &wgpu::Queue,
         map: &LoadedMap,
+        piece: impl Fn(u32) -> Option<[f32; 2]>,
         line_style: impl Fn([Side; 2]) -> Option<LineStyle>,
     ) {
         let color_count = map.unit_count + 1;
+        let [min_x, min_y, max_x, max_y] = map.bounds;
+        let anchor_origin = [min_x, min_y];
+        let anchor_size = [
+            (max_x - min_x).max(f32::MIN_POSITIVE),
+            (max_y - min_y).max(f32::MIN_POSITIVE),
+        ];
+        // Ankeret trenger ikke være nøyaktig: det styrer bare veien brikken
+        // tar, og et ferdig kart tegnes uten.
+        let share = |value: f32, axis: usize| {
+            ((value - anchor_origin[axis]) / anchor_size[axis] * 255.0)
+                .round()
+                .clamp(0.0, 255.0) as u8
+        };
+        let mut anchors: Vec<[u8; 4]> = (0..map.unit_count)
+            .map(|unit| match piece(unit) {
+                Some(anchor) => [share(anchor[0], 0), share(anchor[1], 1), 255, 255],
+                None => [0; 4],
+            })
+            .collect();
+        // Omgivelsene er ingen brikke.
+        anchors.push([0; 4]);
         let vertices: Vec<FillVertex> = map
             .positions
             .iter()
@@ -374,7 +442,8 @@ impl MapRenderer {
             }
         }
 
-        let (colors, bind_group) = self.color_lookup(device, "unit colors", color_count);
+        let (colors, bind_group) =
+            self.color_lookup(device, queue, "unit colors", color_count, Some(&anchors));
         self.scene = Some(Scene {
             bind_group,
             vertices: buffer(
@@ -403,7 +472,15 @@ impl MapRenderer {
             }),
             colors,
             color_count,
+            anchor_origin,
+            anchor_size,
         });
+    }
+
+    /// Setter hvor langt kartet er kommet i å samle seg. Gjelder fra neste
+    /// [`Self::set_camera`].
+    pub fn set_gathering(&mut self, gathering: Gathering) {
+        self.gathering = gathering;
     }
 
     /// Skriver farge for alle enheter. Siste farge gjelder omgivelsene.
@@ -428,7 +505,12 @@ impl MapRenderer {
 
     /// Laster opp terrenglagene som tegnes oppå flatene og under grensene,
     /// eller fjerner dem. Lagene synes først når de har fått farge.
-    pub fn set_terrain(&mut self, device: &wgpu::Device, terrain: Option<&LoadedTerrain>) {
+    pub fn set_terrain(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        terrain: Option<&LoadedTerrain>,
+    ) {
         self.terrain = terrain
             .filter(|terrain| !terrain.layers.is_empty() && !terrain.indices.is_empty())
             .map(|terrain| {
@@ -442,8 +524,10 @@ impl MapRenderer {
                     })
                     .collect();
                 let count = terrain.layers.len();
+                // Terrenglagene er ikke brikker. De tegnes inn når kartet
+                // under dem er samlet.
                 let (colors, bind_group) =
-                    self.color_lookup(device, "terrain colors", count as u32);
+                    self.color_lookup(device, queue, "terrain colors", count as u32, None);
                 TerrainScene {
                     bind_group,
                     vertices: buffer(
@@ -483,13 +567,17 @@ impl MapRenderer {
     }
 
     /// En tekstur med én piksel per farge, og bindingen skyggerne slår opp i.
+    /// `anchors` har én piksel per farge med brikken den hører til. Uten dem
+    /// er ingenting brikker.
     fn color_lookup(
         &self,
         device: &wgpu::Device,
+        queue: &wgpu::Queue,
         label: &str,
         count: u32,
+        anchors: Option<&[[u8; 4]]>,
     ) -> (wgpu::Texture, wgpu::BindGroup) {
-        let colors = device.create_texture(&wgpu::TextureDescriptor {
+        let descriptor = wgpu::TextureDescriptor {
             label: Some(label),
             size: wgpu::Extent3d {
                 width: count,
@@ -502,7 +590,18 @@ impl MapRenderer {
             format: wgpu::TextureFormat::Rgba8Unorm,
             usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
             view_formats: &[],
-        });
+        };
+        let colors = device.create_texture(&descriptor);
+        // En ny tekstur er nullet, og null betyr «ingen brikke».
+        let anchors = match anchors.filter(|anchors| anchors.len() as u32 == count) {
+            Some(anchors) => device.create_texture_with_data(
+                queue,
+                &descriptor,
+                wgpu::util::TextureDataOrder::LayerMajor,
+                bytemuck::cast_slice(anchors),
+            ),
+            None => device.create_texture(&descriptor),
+        };
         let bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some(label),
             layout: &self.bind_group_layout,
@@ -515,6 +614,12 @@ impl MapRenderer {
                     binding: 1,
                     resource: wgpu::BindingResource::TextureView(
                         &colors.create_view(&wgpu::TextureViewDescriptor::default()),
+                    ),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 2,
+                    resource: wgpu::BindingResource::TextureView(
+                        &anchors.create_view(&wgpu::TextureViewDescriptor::default()),
                     ),
                 },
             ],
@@ -539,6 +644,17 @@ impl MapRenderer {
             curve: camera.curvature(),
             fade_origin: self.fade.origin,
             fade_per_unit: self.fade.per_unit,
+            gather_origin: self.gathering.origin,
+            gather_per_unit: 1.0 / self.gathering.reach.max(f32::MIN_POSITIVE),
+            gathered: self.gathering.amount.clamp(0.0, 1.0),
+            anchor_origin: self
+                .scene
+                .as_ref()
+                .map_or([0.0; 2], |scene| scene.anchor_origin),
+            anchor_size: self
+                .scene
+                .as_ref()
+                .map_or([1.0; 2], |scene| scene.anchor_size),
         };
         queue.write_buffer(&self.globals, 0, bytemuck::bytes_of(&globals));
     }

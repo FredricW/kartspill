@@ -13,11 +13,12 @@ use kart_core::map::LoadedMap;
 use kart_core::pack::{Pack, Section, Side};
 use kart_core::route::Route;
 use kart_core::terrain::LoadedTerrain;
-use kart_render::MapRenderer;
+use kart_render::{Gathering, MapRenderer};
 
 use crate::Layers;
 use crate::emblem::{self, Gallery, Picture, Slot};
 use crate::minimap::{self, Minimap};
+use crate::motion::{self, ease_out, smooth};
 use crate::text::Lang;
 use crate::theme::{self, Palette};
 use crate::touch::Touches;
@@ -30,6 +31,20 @@ const DOT_RADIUS: f32 = 4.5;
 /// Hvor lenge et riktig svar står før neste spørsmål kommer.
 const ADVANCE_SECONDS: f64 = 0.9;
 const FLASH_SECONDS: f64 = 0.7;
+/// Sekundene kartet bruker på å samle seg når runden begynner, og på å løse
+/// seg opp igjen når den er over.
+const ENTER_SECONDS: f32 = 1.1;
+const LEAVE_SECONDS: f32 = 0.45;
+/// Før kartet er samlet ses det litt lenger unna, og kloden det ligger på
+/// krummer mer. Målestokken ganges med det første, og krumningen øker med
+/// det andre.
+const PULLED_BACK: f32 = 0.84;
+const EXTRA_CURVE: f32 = 1.2;
+/// Så langt utenfor plassen sin står kortene før de glir inn.
+const CARD_SLIDE: f32 = 70.0;
+/// Hvor langt kartet må være samlet før kameraet går til det spørsmålet
+/// gjelder. Spilleren skal se kartet bli til først.
+const FOCUS_AT: f32 = 0.8;
 
 /// Nummererer det som sendes til skjermkortet. Rendereren laster opp når
 /// nummeret er nytt, så en opplasting ikke går tapt om egui forkaster et bilde.
@@ -82,6 +97,18 @@ pub struct Game {
     points: bool,
     /// Flatene som hører til brettet og derfor får farge.
     area_in_board: Arc<Vec<bool>>,
+    /// Midten av brikken hver minste enhet hører til når kartet samles:
+    /// flaten den ligger i. Enheter utenfor brettet er ikke brikker.
+    pieces: Arc<Vec<Option<[f32; 2]>>>,
+    /// Der kartet samles fra, og avstanden derfra til ytterkanten av brettet.
+    gather: ([f32; 2], f32),
+    /// Hvor mye av skjermen som er kommet fram: 0 er tom, 1 er et ferdig
+    /// kart med kortene på plass.
+    presence: f32,
+    /// Første bilde er tegnet. Det laster kartet opp, så klokken venter på det.
+    warm: bool,
+    /// Runden er over, og skjermen er på vei ut. Dette er det som kommer etter.
+    leaving: Option<Outcome>,
     /// Hvor sterkt kartet tegnes rundt brettet.
     fade: Arc<Fade>,
     /// Paletten kartet sist ble lastet opp med.
@@ -247,6 +274,36 @@ impl Game {
             ];
         }
 
+        // Kartet samles av flatene på brettet. Enhetene i en flate flytter
+        // seg sammen, om midten av flaten.
+        let mut area_bounds = vec![[f32::MAX, f32::MAX, f32::MIN, f32::MIN]; area_count];
+        for (unit, &area) in group_of_unit.iter().enumerate() {
+            if let Some(bounds) = area_bounds.get_mut(area as usize) {
+                let unit_bounds = map.unit_bounds[unit];
+                *bounds = [
+                    bounds[0].min(unit_bounds[0]),
+                    bounds[1].min(unit_bounds[1]),
+                    bounds[2].max(unit_bounds[2]),
+                    bounds[3].max(unit_bounds[3]),
+                ];
+            }
+        }
+        let pieces: Vec<Option<[f32; 2]>> = group_of_unit
+            .iter()
+            .map(|&area| {
+                let [min_x, min_y, max_x, max_y] = *area_bounds.get(area as usize)?;
+                area_in_board[area as usize]
+                    .then_some([(min_x + max_x) / 2.0, (min_y + max_y) / 2.0])
+            })
+            .collect();
+        let gather = (
+            [
+                (board_bounds[0] + board_bounds[2]) / 2.0,
+                (board_bounds[1] + board_bounds[3]) / 2.0,
+            ],
+            (board_bounds[2] - board_bounds[0]).hypot(board_bounds[3] - board_bounds[1]) / 2.0,
+        );
+
         let neighbors = map.arcs.iter().filter_map(|arc| match arc.sides {
             [Side::Unit(a), Side::Unit(b)] => Some((
                 *group_of_unit.get(a as usize)?,
@@ -280,6 +337,11 @@ impl Game {
             route: None,
             points,
             area_in_board: Arc::new(area_in_board),
+            pieces: Arc::new(pieces),
+            gather,
+            presence: 0.0,
+            warm: false,
+            leaving: None,
             fade: Arc::new(fade),
             uploaded_with: None,
             in_board,
@@ -321,6 +383,16 @@ impl Game {
 
     pub fn show_route(&mut self, route: Arc<Route>) {
         self.route = Some(route);
+    }
+
+    /// Hvor langt kortene med spørsmålet og svarene er glidd inn fra kanten.
+    /// De kommer mens kartet samles, og går først ut.
+    fn cards(&self) -> f32 {
+        if self.leaving.is_some() {
+            smooth(0.5, 1.0, self.presence)
+        } else {
+            ease_out((self.presence - 0.3) / 0.35)
+        }
     }
 
     fn name(&self, lang: Lang, feature: u32) -> &str {
@@ -611,8 +683,28 @@ impl Game {
         let response = ui.allocate_rect(rect, Sense::click_and_drag());
         let viewport = [rect.width().max(1.0), rect.height().max(1.0)];
         let (now, dt) = ctx.input(|i| (i.time, i.stable_dt.min(0.1)));
-        self.started.get_or_insert(now);
 
+        // Skjermen kommer fram når runden begynner, og går ut når den er over.
+        let leaving = self.leaving.is_some();
+        let step = motion::dt(&ctx);
+        if leaving {
+            self.presence = (self.presence - step / LEAVE_SECONDS).max(0.0);
+            if self.presence <= 0.0
+                && let Some(outcome) = self.leaving.take()
+            {
+                return outcome;
+            }
+        } else if self.warm {
+            self.presence = (self.presence + step / ENTER_SECONDS).min(1.0);
+        }
+        self.warm = true;
+        if self.presence < 1.0 {
+            ctx.request_repaint();
+        }
+        // Tiden går fra spørsmålet kan leses.
+        if self.presence >= 0.5 {
+            self.started.get_or_insert(now);
+        }
         let board_camera = self.board_camera(viewport);
         let mut camera = match self.camera {
             Some(mut camera) => {
@@ -648,8 +740,13 @@ impl Game {
         // fingrene er løftet. eframe slipper pekeren når en av flere fingre
         // løftes, så `dragged()` sier ikke lenger noe om fingeren som er igjen.
         let was_touch_panning = self.touch_panning;
-        self.touch_panning =
-            self.touches.any() && (self.touch_panning || response.dragged() || touch.is_some());
+        self.touch_panning = !leaving
+            && self.touches.any()
+            && (self.touch_panning || response.dragged() || touch.is_some());
+        // Et kart på vei ut lar seg ikke flytte.
+        let touch = touch.filter(|_| !leaving);
+        let zoom = if leaving { 1.0 } else { zoom };
+        let wheel = if leaving { Vec::new() } else { wheel };
         let mut moved = false;
         if let Some(touch) = touch {
             camera.pan([touch.translation_delta.x, touch.translation_delta.y]);
@@ -666,7 +763,7 @@ impl Game {
             if self.touch_panning {
                 camera.pan([finger.x, finger.y]);
                 moved = true;
-            } else if response.dragged() && !self.touches.any() {
+            } else if response.dragged() && !self.touches.any() && !leaving {
                 let delta = response.drag_delta();
                 camera.pan([delta.x, delta.y]);
                 moved = true;
@@ -700,7 +797,9 @@ impl Game {
         }
 
         // Et nytt spørsmål i «Hva heter dette?» flytter kameraet til området.
-        if let Some(feature) = self.pending_focus.take() {
+        if self.presence >= FOCUS_AT
+            && let Some(feature) = self.pending_focus.take()
+        {
             self.focus = Some(feature);
             self.camera_target = Some(self.focus_camera(feature, &board_camera));
         }
@@ -722,6 +821,14 @@ impl Game {
             }
         }
         self.camera = Some(camera);
+        // Det som tegnes: før kartet er samlet ses det litt lenger unna, på
+        // en klode som krummer mer.
+        let settled = smooth(0.0, 1.0, self.presence);
+        let view = Camera {
+            scale: camera.scale * egui::lerp(PULLED_BACK..=1.0, settled),
+            curve: camera.curve * (1.0 + EXTRA_CURVE * (1.0 - settled)),
+            ..camera
+        };
         // Spilleren har gått bort fra forekomsten når den ligger et stykke
         // fra midten eller utsnittet er mye større eller mindre.
         let home = self
@@ -754,12 +861,12 @@ impl Game {
                 digit,
             )
         });
-        if escape {
-            return Outcome::Quit;
+        if escape && !leaving {
+            self.leaving = Some(Outcome::Quit);
         }
 
         let mut finished = false;
-        let asking = self.session.phase == Phase::Asking;
+        let asking = self.session.phase == Phase::Asking && !leaving;
         if asking
             && self.session.config.mode == Mode::Find
             && response.clicked()
@@ -768,7 +875,7 @@ impl Game {
             && let Some(pos) = response.interact_pointer_pos()
         {
             let picked = self
-                .pick(&camera, local(pos))
+                .pick(&view, local(pos))
                 .filter(|&feature| self.in_board[feature as usize]);
             finished |= self.act(Action::Tap(picked), lang, now);
         }
@@ -779,7 +886,7 @@ impl Game {
         {
             finished |= self.act(Action::Choose(index), lang, now);
         }
-        if matches!(self.session.phase, Phase::Answered { .. }) {
+        if matches!(self.session.phase, Phase::Answered { .. }) && !leaving {
             let due = self.advance_at.is_some_and(|at| now >= at);
             if due || (enter && !typing_now) || (enter && self.advance_at.is_none()) {
                 finished |= self.next(lang, now);
@@ -815,11 +922,18 @@ impl Game {
             self.colors_upload = next_upload();
         }
         let clear = self.clear.map_or(rect, |clear| clear.intersect(rect));
-        self.grid(ui, rect, clear, &camera, palette, lang);
+        self.grid(ui, rect, clear, &view, palette, lang);
+        let (origin, reach) = self.gather;
         ui.painter().add(egui_wgpu::Callback::new_paint_callback(
             rect,
             MapCallback {
-                camera,
+                camera: view,
+                gathering: Gathering {
+                    origin,
+                    reach,
+                    amount: self.presence,
+                },
+                pieces: self.pieces.clone(),
                 map: self.map.clone(),
                 terrain: self.terrain.clone(),
                 fade: self.fade.clone(),
@@ -835,11 +949,11 @@ impl Game {
             },
         ));
 
-        self.overlays(ui, rect, &camera, lang, palette, now);
+        self.overlays(ui, rect, &view, lang, palette, now);
         let safe = ctx.content_rect().intersect(rect);
         let (quit, prompt) = self.prompt(ui, safe, lang, palette, gallery);
-        if quit {
-            return Outcome::Quit;
+        if quit && self.leaving.is_none() {
+            self.leaving = Some(Outcome::Quit);
         }
         let (done, answers) = self.answers(ui, safe, lang, now, palette, gallery);
         finished |= done;
@@ -847,7 +961,7 @@ impl Game {
             pos2(safe.left(), prompt.bottom()),
             pos2(safe.right(), answers.top()),
         ));
-        if strayed && self.recenter(ui, answers, lang, palette) {
+        if strayed && !leaving && self.recenter(ui, answers, lang, palette) {
             self.camera_target = home;
             ctx.request_repaint();
         }
@@ -859,31 +973,36 @@ impl Game {
             answers,
             map: &self.map,
             route: self.route.as_ref().map(|route| route.points.as_slice()),
-            camera: &camera,
-            zoom: camera.scale / board_camera.scale,
+            camera: &view,
+            // Minikartet følger ikke med ut.
+            zoom: if leaving {
+                0.0
+            } else {
+                camera.scale / board_camera.scale
+            },
             palette,
         };
         let mut minimap = std::mem::replace(&mut self.minimap, Minimap::new(self.board_bounds));
         let go_to = minimap.show(ui, &scene, || self.colors(palette, now, true));
         self.minimap = minimap;
-        if let Some(center) = go_to {
+        if let Some(center) = go_to.filter(|_| !leaving) {
             // Et trykk eller drag i minikartet flytter utsnittet dit.
             self.camera = Some(Camera { center, ..camera });
             self.camera_target = None;
             ctx.request_repaint();
         }
 
-        if finished {
-            Outcome::Finished(self.summary(lang, now))
-        } else {
-            Outcome::Playing
+        if finished && self.leaving.is_none() {
+            self.leaving = Some(Outcome::Finished(self.summary(lang, now)));
         }
+        Outcome::Playing
     }
 
     /// Bakgrunnen bak kartet: et svakt gradnett av lengde- og breddegrader, som
     /// følger kartet når det flyttes og zoomes. Hovedstrekene får gradtallet der
     /// de krysser venstre og nedre kant av `clear`, feltet kortene ikke dekker.
-    /// Et gradtall som land ville dekket deler av, tegnes ikke.
+    /// Et gradtall som land ville dekket deler av, tegnes ikke. Gradnettet
+    /// kommer først når skjermen kommer fram, og går sist ut.
     fn grid(
         &self,
         ui: &egui::Ui,
@@ -895,8 +1014,9 @@ impl Game {
     ) {
         /// Avstanden fra kanten av feltet til gradtallene.
         const EDGE: f32 = 8.0;
-        let painter = ui.painter_at(rect);
+        let mut painter = ui.painter_at(rect);
         painter.rect_filled(rect, 0.0, palette.bg);
+        painter.set_opacity(smooth(0.0, 0.3, self.presence));
         let mut lines = graticule::lines(camera, &self.map.projection, theme::GRID);
         // De svake strekene tegnes først, så de tydelige ligger hele oppå.
         lines.sort_by(|a, b| a.level.total_cmp(&b.level));
@@ -969,7 +1089,7 @@ impl Game {
     }
 
     /// Ringer rundt små enheter, prikker på steder og navnelapper på dem som
-    /// er besvart.
+    /// er besvart. De kommer når kartet under dem er samlet.
     fn overlays(
         &self,
         ui: &egui::Ui,
@@ -979,7 +1099,8 @@ impl Game {
         palette: &Palette,
         now: f64,
     ) {
-        let painter = ui.painter_at(rect);
+        let mut painter = ui.painter_at(rect);
+        painter.set_opacity(smooth(0.8, 1.0, self.presence));
         if let Some(route) = &self.route {
             let line: Vec<egui::Pos2> = route
                 .points
@@ -1101,9 +1222,16 @@ impl Game {
             .question()
             .filter(|_| self.session.config.clue == Clue::Emblem)
             .and_then(|question| self.picture(ui.ctx(), gallery, question.feature));
+        let arrived = self.cards();
+        let slide = (1.0 - arrived) * CARD_SLIDE;
         let area = egui::Area::new(egui::Id::unique("prompt"))
-            .fixed_pos(pos2(safe.center().x - width / 2.0, safe.min.y + 10.0))
+            .fixed_pos(pos2(
+                safe.center().x - width / 2.0,
+                safe.min.y + 10.0 - slide,
+            ))
+            .fade_in(false)
             .show(ui.ctx(), |ui| {
+                ui.multiply_opacity(arrived);
                 theme::card(palette).show(ui, |ui| {
                     ui.set_width(width - 28.0);
                     ui.horizontal(|ui| {
@@ -1240,10 +1368,14 @@ impl Game {
         let width = (safe.width() - 24.0).min(520.0);
         let mut action = None;
         let mut go_next = false;
+        let arrived = self.cards();
+        let slide = (1.0 - arrived) * CARD_SLIDE;
         let area = egui::Area::new(egui::Id::unique("answers"))
             .pivot(Align2::CENTER_BOTTOM)
-            .fixed_pos(pos2(safe.center().x, safe.max.y - 12.0))
+            .fixed_pos(pos2(safe.center().x, safe.max.y - 12.0 + slide))
+            .fade_in(false)
             .show(ui.ctx(), |ui| {
+                ui.multiply_opacity(arrived);
                 theme::card(palette).show(ui, |ui| {
                     ui.set_width(width - 28.0);
                     if let Some((text, good)) = &self.toast {
@@ -1347,6 +1479,10 @@ impl Game {
                     }
                 });
             });
+        // En runde på vei ut tar ikke imot flere svar.
+        if self.leaving.is_some() {
+            return (false, area.response.rect);
+        }
         if let Some(action) = action {
             finished |= self.act(action, lang, now);
         }
@@ -1401,6 +1537,10 @@ struct Uploaded {
 
 struct MapCallback {
     camera: Camera,
+    /// Hvor langt kartet er kommet i å samle seg.
+    gathering: Gathering,
+    /// Midten av brikken hver enhet hører til.
+    pieces: Arc<Vec<Option<[f32; 2]>>>,
     map: Arc<LoadedMap>,
     terrain: Option<Arc<LoadedTerrain>>,
     fade: Arc<Fade>,
@@ -1445,12 +1585,13 @@ impl egui_wgpu::CallbackTrait for MapCallback {
                     .and_then(|area| self.area_in_board.get(area as usize))
                     .is_some_and(|&in_board| in_board)
             };
-            renderer.set_map(device, &self.map, |sides| {
+            let piece = |unit: u32| self.pieces.get(unit as usize).copied().flatten();
+            renderer.set_map(device, queue, &self.map, piece, |sides| {
                 theme::line_style(self.palette, sides, group, in_board, self.shore)
             });
             // Rendereren deles av rundene, så et kart uten terrenglag må
             // fjerne dem forrige kart hadde.
-            renderer.set_terrain(device, self.terrain.as_deref());
+            renderer.set_terrain(device, queue, self.terrain.as_deref());
             renderer.set_fade(device, queue, Some(&self.fade));
         }
         if new_map || uploaded.colors != self.colors_upload {
@@ -1459,6 +1600,7 @@ impl egui_wgpu::CallbackTrait for MapCallback {
         if new_map || uploaded.terrain != self.terrain_upload {
             renderer.set_terrain_colors(queue, &self.terrain_colors);
         }
+        renderer.set_gathering(self.gathering);
         renderer.set_camera(queue, &self.camera, screen.pixels_per_point);
         let size = self
             .camera

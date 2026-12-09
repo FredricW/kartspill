@@ -13,3 +13,8 @@ egui-wgpu.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 png.workspace = true
+
+[dev-dependencies]
+# Skriften følger med appen gjennom eframe. Testene som kjører skjermene må
+# be om den selv.
+egui = { workspace = true, features = ["default_fonts"] }
