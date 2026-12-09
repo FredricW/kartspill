@@ -8,7 +8,7 @@ publish.workspace = true
 [dependencies]
 kart-core = { path = "../kart-core" }
 kart-ui = { path = "../kart-ui" }
-eframe = { workspace = true, features = ["wgpu", "wayland", "x11", "default_fonts", "persistence"] }
+eframe = { workspace = true, features = ["wgpu", "wayland", "x11", "default_fonts", "persistence", "links"] }
 egui.workspace = true
 egui-wgpu.workspace = true
 log.workspace = true

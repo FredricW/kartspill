@@ -1,6 +1,6 @@
 //! Tekstene i grensesnittet, på bokmål og engelsk.
 
-use kart_core::pack::Names;
+use kart_core::pack::{Names, Text};
 use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -18,6 +18,13 @@ impl Lang {
             Self::En => &names.en,
         };
         full.split(" - ").next().unwrap_or(full)
+    }
+
+    pub fn text(self, text: &Text) -> &str {
+        match self {
+            Self::Nb => &text.nb,
+            Self::En => &text.en,
+        }
     }
 
     pub fn pick<'a>(self, nb: &'a str, en: &'a str) -> &'a str {

@@ -24,7 +24,7 @@
       "url": "https://www.naturalearthdata.com/"
     },
     {
-      "name": "Sentralt stedsnavnregister (stedet til byene)",
+      "name": "Sentralt stedsnavnregister (stedet til byene og hendelsene)",
       "license": "CC BY 4.0",
       "attribution": "© Kartverket",
       "url": "https://www.kartverket.no/api-og-data/stedsnavndata"
@@ -34,6 +34,18 @@
       "license": "NLOD 2.0",
       "attribution": "© Statistisk sentralbyrå",
       "url": "https://www.ssb.no/statbank"
+    },
+    {
+      "name": "Wikipedia og Wikidata (stedet til hendelser)",
+      "license": "CC BY-SA 4.0 og CC0",
+      "attribution": "Bidragsyterne til Wikipedia",
+      "url": "https://www.wikidata.org/"
+    },
+    {
+      "name": "OpenStreetMap (stedet til hendelser)",
+      "license": "ODbL 1.0",
+      "attribution": "© OpenStreetMap-bidragsyterne",
+      "url": "https://www.openstreetmap.org/copyright"
     }
   ],
   "unit_level": {
@@ -137,6 +149,33 @@
       "section": "natur"
     },
     {
+      "id": "hendelser-popkultur",
+      "name": {
+        "nb": "Hvor var du da Brå brakk staven?",
+        "en": "Sport and pop culture"
+      },
+      "level": "hendelse",
+      "theme": "popkultur"
+    },
+    {
+      "id": "hendelser-film",
+      "name": {
+        "nb": "Innspilt i Norge",
+        "en": "Filmed in Norway"
+      },
+      "level": "hendelse",
+      "theme": "film"
+    },
+    {
+      "id": "hendelser-historie",
+      "name": {
+        "nb": "Norge blir til",
+        "en": "Norway takes shape"
+      },
+      "level": "hendelse",
+      "theme": "historie"
+    },
+    {
       "id": "kommuner-i",
       "name": {
         "nb": "Kommuner i {}",
@@ -182,6 +221,17 @@
       "backdrop": 0,
       "points": {
         "norge": ".cache/work/norge-steder.geojson"
+      }
+    },
+    {
+      "id": "hendelse",
+      "name": {
+        "nb": "Hendelser",
+        "en": "Events"
+      },
+      "backdrop": 1,
+      "events": {
+        "norge": "data/events/norge.json"
       }
     }
   ],
