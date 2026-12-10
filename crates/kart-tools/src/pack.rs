@@ -836,7 +836,14 @@ fn build_map(
             }
             let mut indices = earcutr::earcut(&flat, &holes, 2)
                 .map_err(|error| anyhow::anyhow!("triangulering feilet: {error:?}"))?;
-            crate::mesh::refine(&points, &mut indices);
+            let odd = crate::mesh::refine(&points, &mut indices);
+            // En slik trekant vrenges når kartet krummer, og gir en strek
+            // tvers over halvgjennomsiktige flater.
+            ensure!(
+                odd == 0,
+                "{odd} trekanter er uten flate eller ligger feil vei i {}",
+                properties["code"]
+            );
             let ring_area = polygon_area(&points, &holes);
             let triangle_area: f64 = indices
                 .as_chunks::<3>()

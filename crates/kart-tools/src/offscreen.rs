@@ -27,7 +27,9 @@ pub struct Options {
     pub zoom: f32,
     /// Midten av bildet som andel av brettet, fra øverst til venstre.
     pub at: [f32; 2],
-    /// Legg brettet på kloden spillet bruker, så det krummer mot kantene.
+    /// Legg brettet på en klode med samme radius som i spillet, så det
+    /// krummer mot kantene. Spillet gir brettet litt mindre plass, så
+    /// krumningen er ikke helt den samme. Tidsmålingen bruker et flatt kart.
     pub globe: bool,
 }
 

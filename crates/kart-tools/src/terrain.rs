@@ -173,7 +173,14 @@ fn build_layers(collection: &Value, unit: f32) -> Result<Vec<(Layer, LayerStats)
                 .collect();
             let mut triangles = earcutr::earcut(&flat, &holes, 2)
                 .map_err(|error| anyhow::anyhow!("triangulering feilet: {error:?}"))?;
-            crate::mesh::refine(&points, &mut triangles);
+            let odd = crate::mesh::refine(&points, &mut triangles);
+            // En slik trekant vrenges når kartet krummer, og gir en strek
+            // tvers over halvgjennomsiktige flater.
+            ensure!(
+                odd == 0,
+                "{odd} trekanter er uten flate eller ligger feil vei i {kind:?} ved {:?}",
+                points[0]
+            );
             let ring_area = polygon_area(&points, &holes);
             let covered: f64 = triangles
                 .as_chunks::<3>()

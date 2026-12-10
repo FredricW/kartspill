@@ -18,11 +18,13 @@ use std::collections::HashMap;
 const MARGIN: f64 = 1e-9;
 
 /// Bytter diagonaler i `triangles`, tre indekser i `points` per trekant, til
-/// ingen trekant er uten flate og ingen diagonal kan byttes til en bedre.
-pub fn refine(points: &[[f32; 2]], triangles: &mut [usize]) {
+/// ingen diagonal kan byttes til en bedre. Svaret er hvor mange trekanter som
+/// fortsatt er uten flate eller ligger feil vei. De står der flaten berører
+/// eller krysser seg selv, og der er det ingen diagonal å bytte.
+pub fn refine(points: &[[f32; 2]], triangles: &mut [usize]) -> usize {
     let at = |index: usize| [points[index][0] as f64, points[index][1] as f64];
-    // Dobbelt flate med fortegn. Forskjellen mellom to f32 er nøyaktig i f64,
-    // så fortegnet er riktig.
+    // Dobbelt flate med fortegn. Punktene ligger på et rutenett, så
+    // forskjellene er små heltall ganger ruten, og fortegnet blir riktig.
     let area = |a: usize, b: usize, c: usize| {
         let (a, b, c) = (at(a), at(b), at(c));
         (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])
@@ -86,7 +88,14 @@ pub fn refine(points: &[[f32; 2]], triangles: &mut [usize]) {
         if area(u, s, r) * sign <= 0.0 || area(s, v, r) * sign <= 0.0 {
             continue;
         }
-        let flat = area(u, v, r) * sign <= 0.0 || area(v, u, s) * sign <= 0.0;
+        let (one, two) = (area(u, v, r) * sign, area(v, u, s) * sign);
+        // En trekant som ligger feil vei kommer av en flate som krysser seg
+        // selv. Den dekker ikke det samme som et bytte ville gitt, og får
+        // stå.
+        if one < 0.0 || two < 0.0 {
+            continue;
+        }
+        let flat = one == 0.0 || two == 0.0;
         if !flat && angle(u, v, r) + angle(u, v, s) <= std::f64::consts::PI + MARGIN {
             continue;
         }
@@ -105,6 +114,10 @@ pub fn refine(points: &[[f32; 2]], triangles: &mut [usize]) {
         }
         queue.extend([(u, s), (s, v), (v, r), (r, u)]);
     }
+    corners
+        .iter()
+        .filter(|t| area(t[0], t[1], t[2]) * sign <= 0.0)
+        .count()
 }
 
 #[cfg(test)]
@@ -149,6 +162,15 @@ mod tests {
         let (corners, _) = triangles.as_chunks::<3>();
         assert!(corners.iter().all(|t| t.contains(&1) && t.contains(&3)));
         assert!(areas(&points, &triangles).iter().all(|&area| area > 0.0));
+    }
+
+    #[test]
+    fn a_reversed_triangle_is_left_alone() {
+        // Den andre trekanten ligger feil vei, inni den første.
+        let points = [[0.0, 0.0], [20.0, 0.0], [10.0, 20.0], [10.0, 5.0]];
+        let mut triangles = vec![0, 1, 2, 1, 0, 3];
+        assert_eq!(refine(&points, &mut triangles), 1);
+        assert_eq!(triangles, [0, 1, 2, 1, 0, 3]);
     }
 
     #[test]
