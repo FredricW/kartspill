@@ -14,7 +14,7 @@ use kart_core::outline::{self, Ring};
 use kart_core::pack::{Pack, Precision, Section, Side, Story};
 use kart_core::route::Route;
 use kart_core::terrain::LoadedTerrain;
-use kart_render::{FLOODS, Flood, Gathering, MapRenderer, OutlineStyle};
+use kart_render::{FLOODS, Flood, Gathering, Glint, MapRenderer, OutlineStyle};
 
 use crate::Layers;
 use crate::emblem::{self, Gallery, Picture, Slot};
@@ -53,12 +53,19 @@ const LEAVE_SECONDS: f32 = 0.45;
 /// det andre.
 const PULLED_BACK: f32 = 0.84;
 const EXTRA_CURVE: f32 = 1.2;
-/// Når runden er ferdig, går en lysning over brettet fra midten og utover, og
-/// så tilbake til fargene. Hver av dem bruker så mange sekunder, flatene
-/// lysner så mye mot hvitt, og prikkene spretter så lenge når den når dem.
-const CHEER_SECONDS: f32 = 0.8;
-const CHEER_LIGHT: f32 = 0.5;
+/// Når runden er ferdig, går en lysning over brettet fra midten og utover.
+/// Den bruker så mange sekunder, lyset rekker så langt bak fronten som andel
+/// av veien til ytterkanten, det er så sterkt, og prikkene spretter så lenge
+/// når det når dem.
+const CHEER_SECONDS: f32 = 1.3;
+const CHEER_WIDTH: f32 = 0.55;
+const CHEER_LIGHT: f32 = 0.8;
 const CHEER_POP: f32 = 0.45;
+/// Så langt bak fronten er lyset sterkest, som andel av bredden. Samme tall
+/// som `GLINT_PEAK` i skyggeren.
+const CHEER_PEAK: f32 = 0.18;
+/// Fronten bremser litt mot slutten. 1 er jevn fart, 2 stanser helt.
+const CHEER_SLOWING: f32 = 1.5;
 /// Så langt utenfor plassen sin står kortene før de glir inn.
 const CARD_SLIDE: f32 = 70.0;
 /// Hvor langt kartet må være samlet før kameraet går til det spørsmålet
@@ -862,17 +869,21 @@ impl Game {
         colors
     }
 
-    /// Fargene når lysningen etter runden ligger over brettet.
-    fn lit(&self, palette: &Palette) -> Vec<[u8; 4]> {
-        let mut colors = self.colors(palette, false);
-        for (color, &area) in colors.iter_mut().zip(self.group_of_unit.iter()) {
-            if self.area_in_board.get(area as usize) == Some(&true) {
-                let [r, g, b, a] = *color;
-                let lighter = |channel: u8| egui::lerp(f32::from(channel)..=255.0, CHEER_LIGHT);
-                *color = [lighter(r) as u8, lighter(g) as u8, lighter(b) as u8, a];
-            }
+    /// Lysningen etter runden, slik rendereren vil ha den.
+    fn glint(&self) -> Glint {
+        let Some(age) = self.cheer else {
+            return Glint::NONE;
+        };
+        let (origin, reach) = self.gather;
+        let width = reach * CHEER_WIDTH;
+        let left = 1.0 - (age / CHEER_SECONDS).clamp(0.0, 1.0);
+        Glint {
+            origin,
+            // Fronten går forbi ytterkanten, så hele lyset kommer ut.
+            radius: (reach + width) * (1.0 - left.powf(CHEER_SLOWING)),
+            width,
+            strength: CHEER_LIGHT,
         }
-        colors
     }
 
     /// Hvor mye større prikken eller ringen til `feature` er mens lysningen
@@ -883,8 +894,12 @@ impl Game {
         };
         let (origin, reach) = self.gather;
         let [x, y] = self.anchor(feature);
-        let away = (x - origin[0]).hypot(y - origin[1]);
-        let since = age - crate::flood::arrival(away, reach, CHEER_SECONDS);
+        // Prikken spretter når lyset er sterkest der den står.
+        let width = reach * CHEER_WIDTH;
+        let away = (x - origin[0]).hypot(y - origin[1]) + width * CHEER_PEAK;
+        let part = (away / (reach + width)).clamp(0.0, 1.0);
+        let arrival = CHEER_SECONDS * (1.0 - (1.0 - part).powf(1.0 / CHEER_SLOWING));
+        let since = age - arrival;
         if (0.0..CHEER_POP).contains(&since) {
             1.0 + 0.8 * (std::f32::consts::PI * since / CHEER_POP).sin()
         } else {
@@ -1082,13 +1097,11 @@ impl Game {
             dropping = *age < PIN_DROP;
             *age += step;
         }
-        // Lysningen etter runden går ut, og så kommer fargene tilbake.
-        let mut settle = false;
+        // Lysningen etter runden går over brettet. Prikkene ytterst spretter
+        // ferdig etter at den er ute.
         if let Some(age) = &mut self.cheer {
-            let before = *age;
             *age += step;
-            settle = before < CHEER_SECONDS && *age >= CHEER_SECONDS;
-            if *age >= 2.0 * CHEER_SECONDS {
+            if *age >= CHEER_SECONDS + CHEER_POP {
                 self.cheer = None;
             }
             ctx.request_repaint();
@@ -1410,13 +1423,6 @@ impl Game {
             self.terrain_colors = Arc::new(theme::terrain_colors(palette, layers, terrain));
             self.terrain_upload = next_upload();
         }
-        if settle && !new_map {
-            let (origin, reach) = self.gather;
-            self.recolor
-                .sweep(self.colors(palette, false), origin, reach, CHEER_SECONDS);
-            self.colors_upload = next_upload();
-            self.colors_dirty = false;
-        }
         if std::mem::take(&mut self.colors_dirty) {
             let colors = self.colors(palette, false);
             if new_map {
@@ -1465,6 +1471,7 @@ impl Game {
                 colors_follow: self.recolor.follows(),
                 colors_upload: self.colors_upload,
                 floods: self.recolor.floods(),
+                glint: self.glint(),
                 outline: self.outline.clone(),
                 outline_upload: self.outline_upload,
                 outline_style: self.marks.outline(palette, self.presence),
@@ -1530,12 +1537,7 @@ impl Game {
 
         if finished && self.done.is_none() {
             let summary = self.finish(lang, now);
-            let (origin, reach) = self.gather;
             self.cheer = Some(0.0);
-            self.recolor
-                .sweep(self.lit(palette), origin, reach, CHEER_SECONDS);
-            self.colors_upload = next_upload();
-            self.colors_dirty = false;
             ctx.request_repaint();
             return Outcome::Finished(summary);
         }
@@ -2406,6 +2408,7 @@ struct MapCallback {
     colors_upload: u64,
     /// Hvor langt fargeendringene er kommet.
     floods: [Flood; FLOODS],
+    glint: Glint,
     /// Ringene rundt forekomsten som er uthevet, og hvordan de tegnes.
     outline: Arc<Vec<Ring>>,
     outline_upload: u64,
@@ -2449,6 +2452,8 @@ impl egui_wgpu::CallbackTrait for MapCallback {
             // fjerne dem forrige kart hadde.
             renderer.set_terrain(device, queue, self.terrain.as_deref());
             renderer.set_fade(device, queue, Some(&self.fade));
+            // Lysningen etter runden faller bare på brettet.
+            renderer.set_lit((0..self.group_of_unit.len() as u32).map(in_board).collect());
         }
         if new_map || uploaded.colors != self.colors_upload {
             renderer.set_color_change(
@@ -2463,6 +2468,7 @@ impl egui_wgpu::CallbackTrait for MapCallback {
             renderer.set_outline(device, &self.outline);
         }
         renderer.set_floods(self.floods);
+        renderer.set_glint(self.glint);
         renderer.set_outline_style(self.outline_style);
         if new_map || uploaded.terrain != self.terrain_upload {
             renderer.set_terrain_colors(queue, &self.terrain_colors);

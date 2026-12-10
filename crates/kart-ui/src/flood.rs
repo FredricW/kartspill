@@ -21,22 +21,6 @@ struct Wave {
     /// Avstanden fra `origin` til ytterkanten av flaten.
     reach: f32,
     age: f32,
-    /// Sekundene endringen bruker på å nå ytterkanten.
-    seconds: f32,
-}
-
-/// Hvor langt fronten er kommet etter `age` sekunder, som del av veien til
-/// ytterkanten. Den går fort ut og bremser mot kanten.
-fn front(age: f32, seconds: f32) -> f32 {
-    let left = 1.0 - (age / seconds).clamp(0.0, 1.0);
-    PAST * (1.0 - left * left)
-}
-
-/// Sekundene en endring som bruker `seconds` på å nå `reach`, bruker på å nå
-/// et sted `distance` unna der den går ut fra.
-pub(crate) fn arrival(distance: f32, reach: f32, seconds: f32) -> f32 {
-    let part = (distance / (reach.max(f32::MIN_POSITIVE) * PAST)).clamp(0.0, 1.0);
-    seconds * (1.0 - (1.0 - part).sqrt())
 }
 
 /// Fargene på kartet, og endringene som brer seg over det.
@@ -97,7 +81,6 @@ impl Recolor {
                     origin,
                     reach,
                     age: 0.0,
-                    seconds: SECONDS,
                 });
                 slot as u8
             });
@@ -117,35 +100,12 @@ impl Recolor {
         self.colors = Arc::new(colors);
     }
 
-    /// Bytter til `colors` med én endring som går over hele kartet fra
-    /// `origin` og når `reach` på `seconds` sekunder. Endringene som var på
-    /// vei, er ferdige med en gang.
-    pub fn sweep(&mut self, colors: Vec<[u8; 4]>, origin: [f32; 2], reach: f32, seconds: f32) {
-        if colors.len() != self.colors.len() {
-            return self.set(colors);
-        }
-        let follows = colors
-            .iter()
-            .zip(self.colors.iter())
-            .map(|(new, old)| if new == old { NO_FLOOD } else { 0 })
-            .collect();
-        self.before = std::mem::replace(&mut self.colors, Arc::new(colors));
-        self.follows = Arc::new(follows);
-        self.waves = [None; FLOODS];
-        self.waves[0] = Some(Wave {
-            origin,
-            reach,
-            age: 0.0,
-            seconds,
-        });
-    }
-
     /// Lar `seconds` gå. Gir `true` så lenge noe er i bevegelse.
     pub fn advance(&mut self, seconds: f32) -> bool {
         for slot in &mut self.waves {
             if let Some(wave) = slot {
                 wave.age += seconds;
-                if wave.age >= wave.seconds {
+                if wave.age >= SECONDS {
                     *slot = None;
                 }
             }
@@ -168,10 +128,14 @@ impl Recolor {
     /// Hvor langt hver endring er kommet, slik rendereren vil ha dem.
     pub fn floods(&self) -> [Flood; FLOODS] {
         self.waves.map(|wave| match wave {
-            Some(wave) => Flood {
-                origin: wave.origin,
-                radius: wave.reach * front(wave.age, wave.seconds),
-            },
+            Some(wave) => {
+                // Fronten går fort ut og bremser mot kanten.
+                let left = 1.0 - (wave.age / SECONDS).clamp(0.0, 1.0);
+                Flood {
+                    origin: wave.origin,
+                    radius: wave.reach * PAST * (1.0 - left * left),
+                }
+            }
             None => Flood::DONE,
         })
     }
@@ -196,23 +160,6 @@ mod tests {
 
     fn from(origin: [f32; 2]) -> impl Fn(u32) -> Option<([f32; 2], f32)> {
         move |_| Some((origin, 10.0))
-    }
-
-    #[test]
-    fn a_sweep_takes_every_changed_unit_with_it() {
-        let mut recolor = recolor();
-        recolor.change(vec![GREEN, GREEN, GREY, GREY], &AREAS, from([3.0, 4.0]));
-        recolor.sweep(vec![RED, RED, RED, GREY], [1.0, 2.0], 10.0, 2.0);
-        assert_eq!(*recolor.follows(), [0, 0, 0, NO_FLOOD]);
-        assert_eq!(*recolor.before(), [GREEN, GREEN, GREY, GREY]);
-        let floods = recolor.floods();
-        assert_eq!(floods[0].origin, [1.0, 2.0]);
-        assert_eq!(floods[1..], [Flood::DONE; FLOODS - 1]);
-        // Fronten er framme på et sted når tiden dit er gått.
-        let there = arrival(6.0, 10.0, 2.0);
-        assert!(recolor.advance(there));
-        assert!((recolor.floods()[0].radius - 6.0).abs() < 1e-3);
-        assert!(!recolor.advance(2.0));
     }
 
     #[test]
