@@ -171,8 +171,9 @@ fn build_layers(collection: &Value, unit: f32) -> Result<Vec<(Layer, LayerStats)
                 .iter()
                 .flat_map(|p| [p[0] as f64, p[1] as f64])
                 .collect();
-            let triangles = earcutr::earcut(&flat, &holes, 2)
+            let mut triangles = earcutr::earcut(&flat, &holes, 2)
                 .map_err(|error| anyhow::anyhow!("triangulering feilet: {error:?}"))?;
+            crate::mesh::refine(&points, &mut triangles);
             let ring_area = polygon_area(&points, &holes);
             let covered: f64 = triangles
                 .as_chunks::<3>()

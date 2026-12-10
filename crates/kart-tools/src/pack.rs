@@ -834,8 +834,9 @@ fn build_map(
             if points.len() < 3 {
                 continue;
             }
-            let indices = earcutr::earcut(&flat, &holes, 2)
+            let mut indices = earcutr::earcut(&flat, &holes, 2)
                 .map_err(|error| anyhow::anyhow!("triangulering feilet: {error:?}"))?;
+            crate::mesh::refine(&points, &mut indices);
             let ring_area = polygon_area(&points, &holes);
             let triangle_area: f64 = indices
                 .as_chunks::<3>()
