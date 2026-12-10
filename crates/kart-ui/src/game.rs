@@ -38,6 +38,9 @@ const PIN_DROP: f32 = 0.18;
 const PIN_LINE: f32 = 0.4;
 /// Hvor lenge et riktig svar står før neste spørsmål kommer.
 const ADVANCE_SECONDS: f64 = 0.9;
+/// Hvor mye kart som må synes på hver side av svarkortet før lengdegradene
+/// flytter ned til skjermkanten bak det.
+const BESIDE_ANSWERS: f32 = 120.0;
 /// Sekundene mellom bildene mens strekene vandrer rundt en forekomst og
 /// ingenting annet rører seg.
 const SLOW_FRAME: f32 = 1.0 / 30.0;
@@ -190,8 +193,9 @@ pub struct Game {
     typing: bool,
     started: Option<f64>,
     needs_upload: bool,
-    /// Feltet mellom kortene øverst og nederst i forrige bilde. Gradtallene
-    /// i gradnettet holder seg innenfor det.
+    /// Feltet mellom kortet øverst og kortet nederst i forrige bilde, eller
+    /// ned til skjermkanten når svarkortet ikke fyller bredden. Gradtallene i
+    /// gradnettet holder seg innenfor det.
     clear: Option<Rect>,
     colors_dirty: bool,
     map_upload: u64,
@@ -1261,9 +1265,16 @@ impl Game {
         }
         let (done, answers) = self.answers(ui, safe, lang, now, palette, gallery);
         finished |= done;
+        // På en bred skjerm ses kartet på begge sider av svarkortet. Da står
+        // lengdegradene langs skjermens nedre kant og går bak kortet, i stedet
+        // for å flyte over det.
+        let beside = safe.width() - answers.width() >= 2.0 * BESIDE_ANSWERS;
         self.clear = Some(Rect::from_min_max(
             pos2(safe.left(), prompt.bottom()),
-            pos2(safe.right(), answers.top()),
+            pos2(
+                safe.right(),
+                if beside { safe.bottom() } else { answers.top() },
+            ),
         ));
         if strayed && !leaving && self.recenter(ui, answers, lang, palette) {
             self.camera_target = home;
