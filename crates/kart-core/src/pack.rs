@@ -10,7 +10,7 @@ use serde::{Deserialize, Serialize};
 use crate::projection::Projection;
 
 pub const MAGIC: &[u8; 8] = b"KARTPACK";
-pub const FORMAT_VERSION: u16 = 7;
+pub const FORMAT_VERSION: u16 = 8;
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Pack {
@@ -87,6 +87,49 @@ pub struct Facts {
     /// Områdene forekomsten ligger i, for eksempel fylker. Det den har mest
     /// av seg i, står først.
     pub within: Vec<String>,
+    /// Satt når forekomsten er en hendelse og ikke et sted med eget navn.
+    pub story: Option<Story>,
+}
+
+/// En hendelse som skjedde et sted. Navnet til forekomsten er en kort
+/// tittel på hendelsen, som «Brå brakk staven», og røper ikke stedet.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Story {
+    /// Spørsmålet spilleren får i stedet for navnet.
+    pub question: Text,
+    /// Stedet det skjedde, som «Holmenkollen, Oslo».
+    pub place: Text,
+    pub year: Option<i16>,
+    /// En setning eller to om hendelsen, vist når svaret er gitt.
+    pub text: Text,
+    pub source: Citation,
+    pub precision: Precision,
+}
+
+/// En tekst på bokmål og engelsk.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Text {
+    pub nb: String,
+    pub en: String,
+}
+
+/// Siden opplysningene om en hendelse er hentet fra.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Citation {
+    pub name: String,
+    pub url: String,
+}
+
+/// Hvor godt punktet på kartet treffer stedet der hendelsen skjedde.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Precision {
+    /// Bygningen, anlegget eller minnesmerket selv.
+    #[default]
+    Exact,
+    /// Riktig bygd, bukt eller dalside, innen et par kilometer.
+    Near,
+    /// Stedet er ukjent, omstridt eller et større område. Punktet står for det.
+    Rough,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

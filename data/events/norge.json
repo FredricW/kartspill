@@ -1,0 +1,1864 @@
+{
+  "events": [
+    {
+      "code": "braa-staven",
+      "theme": "popkultur",
+      "at": [
+        10.666,
+        59.9636
+      ],
+      "title": {
+        "nb": "Brå brakk staven",
+        "en": "Brå broke his ski pole"
+      },
+      "question": {
+        "nb": "Hvor brakk Oddvar Brå staven?",
+        "en": "Where did Oddvar Brå break his ski pole?"
+      },
+      "place": {
+        "nb": "Holmenkollen, Oslo",
+        "en": "Holmenkollen, Oslo"
+      },
+      "year": 1982,
+      "text": {
+        "nb": "På siste etappe i VM-stafetten brakk Brå den høyre staven med under én kilometer igjen. Norge og Sovjetunionen kunne ikke skilles på målstreken og delte gullet.",
+        "en": "On the last leg of the World Championship relay, Brå broke his right pole with less than a kilometre to go. Norway and the Soviet Union could not be separated at the line and shared the gold."
+      },
+      "source": {
+        "name": "Store norske leksikon",
+        "url": "https://snl.no/Oddvar_Br%C3%A5"
+      },
+      "precision": "near",
+      "note": "The pole broke on the course less than a kilometre before the finish; the point is the ski stadium where the race ended. Koordinater: OpenStreetMap Nominatim: Holmenkollen nasjonalanlegg, skistadion"
+    },
+    {
+      "code": "hell-of-a-beating",
+      "theme": "popkultur",
+      "at": [
+        10.7343,
+        59.949
+      ],
+      "title": {
+        "nb": "Norge slo England 2–1",
+        "en": "Norway beat England 2–1"
+      },
+      "question": {
+        "nb": "Hvor fikk «your boys» «a hell of a beating»?",
+        "en": "Where did \"your boys\" take \"a hell of a beating\"?"
+      },
+      "place": {
+        "nb": "Ullevaal stadion, Oslo",
+        "en": "Ullevaal Stadium, Oslo"
+      },
+      "year": 1981,
+      "text": {
+        "nb": "Etter VM-kvalifiseringskampen 9. september 1981 ropte Bjørge Lillelien til blant andre Lord Nelson, Winston Churchill og Maggie Thatcher. I 2002 kåret The Observer det til tidenes beste kommentatorinnslag.",
+        "en": "After the World Cup qualifier on 9 September 1981, Bjørge Lillelien called out to Lord Nelson, Winston Churchill and Maggie Thatcher, among others. In 2002 The Observer named it the best commentary ever."
+      },
+      "source": {
+        "name": "Wikipedia",
+        "url": "https://no.wikipedia.org/wiki/Bj%C3%B8rge_Lillelien"
+      },
+      "precision": "exact",
+      "note": "The point is the stadium where the match was played. Koordinater: no.wikipedia.org: Ullevaal Stadion"
+    },
+    {
+      "code": "brunost-brannen",
+      "theme": "popkultur",
+      "at": [
+        16.4695,
+        68.1599
+      ],
+      "title": {
+        "nb": "Brunosten tok fyr i tunnelen",
+        "en": "The brown cheese fire"
+      },
+      "question": {
+        "nb": "Hvor tok et vogntog med brunost fyr og stengte en tunnel?",
+        "en": "Where did a lorry load of brown cheese catch fire in a tunnel?"
+      },
+      "place": {
+        "nb": "Brattlitunnelen, Tysfjord (Narvik)",
+        "en": "Brattli Tunnel, Tysfjord (Narvik)"
+      },
+      "year": 2013,
+      "text": {
+        "nb": "Vogntoget hadde 27 tonn brunost om bord da det tok fyr 17. januar 2013. Det tok fire dager å slokke brannen, og tunnelen åpnet ikke igjen før 22. februar.",
+        "en": "The lorry was carrying 27 tonnes of brown cheese when it caught fire on 17 January 2013. The fire took four days to put out, and the tunnel did not reopen until 22 February."
+      },
+      "source": {
+        "name": "Wikipedia",
+        "url": "https://no.wikipedia.org/wiki/Brattlitunnelen"
+      },
+      "precision": "near",
+      "note": "The point is Kartverket's point for the 3.6 km tunnel; where inside the tunnel the lorry burned is not known. Koordinater: Kartverket stedsnavn: Brattlitunnelen (tunnel, Narvik)"
+    },
+    {
+      "code": "hvaldimir",
+      "theme": "popkultur",
+      "at": [
+        23.9088,
+        71.005
+      ],
+      "title": {
+        "nb": "Hvithval med sele dukket opp",
+        "en": "A beluga in a harness turned up"
+      },
+      "question": {
+        "nb": "Hvor dukket hvithvalen Hvaldimir opp med sele?",
+        "en": "Where did the beluga Hvaldimir turn up in a harness?"
+      },
+      "place": {
+        "nb": "Ved Ingøya og Tufjord, Finnmark",
+        "en": "Off Ingøya and Tufjord, Finnmark"
+      },
+      "year": 2019,
+      "text": {
+        "nb": "Hvalen kom bort til fiskebåter 26. april 2019 med en trang sele merket «Equipment St. Petersburg». Fiskeren Joar Hesten hoppet i sjøen i overlevelsesdrakt for å løsne spennene.",
+        "en": "The whale approached fishing boats on 26 April 2019 in a tight harness marked \"Equipment St. Petersburg\". Fisherman Joar Hesten jumped in wearing a survival suit to loosen the buckles."
+      },
+      "source": {
+        "name": "Wikipedia",
+        "url": "https://en.wikipedia.org/wiki/Hvaldimir"
+      },
+      "precision": "rough",
+      "note": "The whale was met at sea between Ingøya and Rolvsøya; the point is the village of Tufjord on Rolvsøya, the nearest named place in the source. Koordinater: Kartverket stedsnavn: Tufjord (bygd, Måsøy)"
+    },
+    {
+      "code": "freya-hvalrossen",
+      "theme": "popkultur",
+      "at": [
+        10.6932,
+        59.9138
+      ],
+      "title": {
+        "nb": "Hvalrossen Freya hvilte i småbåter",
+        "en": "Freya the walrus napped in boats"
+      },
+      "question": {
+        "nb": "Hvor lå hvalrossen Freya og hvilte i småbåter?",
+        "en": "Where did Freya the walrus nap in small boats?"
+      },
+      "place": {
+        "nb": "Frognerkilen, Oslo",
+        "en": "Frognerkilen, Oslo"
+      },
+      "year": 2022,
+      "text": {
+        "nb": "Freya brukte småbåter som hvileplass, først i Kragerø og senere her. Hun ble avlivet i august 2022, og året etter ble en statue av henne avduket på moloen i Kongen marina.",
+        "en": "Freya used small boats as a resting place, first in Kragerø and later here. She was put down in August 2022, and a statue of her was unveiled on the pier at Kongen marina the year after."
+      },
+      "source": {
+        "name": "Wikipedia",
+        "url": "https://no.wikipedia.org/wiki/Freya_(hvalross)"
+      },
+      "precision": "near",
+      "note": "She moved between boats around the bay; the point is Kartverket's point for the bay itself. Koordinater: Kartverket stedsnavn: Frognerkilen (vik i sjø, Oslo)"
+    },
+    {
+      "code": "keiko",
+      "theme": "popkultur",
+      "at": [
+        8.3305,
+        63.1478
+      ],
+      "title": {
+        "nb": "Keikos siste hjem",
+        "en": "Keiko's last home"
+      },
+      "question": {
+        "nb": "Hvor levde spekkhoggeren Keiko den siste tiden?",
+        "en": "Where did Keiko the orca live at the end of his life?"
+      },
+      "place": {
+        "nb": "Taknesbukta, Heim",
+        "en": "Taknes Bay, Heim"
+      },
+      "year": 2003,
+      "text": {
+        "nb": "Spekkhoggeren fra «Free Willy» svømte rundt 1500 kilometer fra Island til Norge i 2002. I bukta kunne han svømme fritt, men røktere fôret og passet ham til han døde av lungebetennelse i desember 2003.",
+        "en": "The orca from \"Free Willy\" swam about 1,500 kilometres from Iceland to Norway in 2002. In the bay he was free to roam, but keepers fed and looked after him until he died of pneumonia in December 2003."
+      },
+      "source": {
+        "name": "Wikipedia",
+        "url": "https://en.wikipedia.org/wiki/Keiko_(orca)"
+      },
+      "precision": "near",
+      "note": "The point is the hamlet of Taknes by the bay; Kartverket has no entry for the bay itself, so the exact spot on the shore is not marked. Koordinater: OpenStreetMap Nominatim: Taknes (hamlet, Heim)"
+    },
+    {
+      "code": "flaaklypa",
+      "theme": "popkultur",
+      "at": [
+        8.4457,
+        61.7944
+      ],
+      "title": {
+        "nb": "Det virkelige Flåklypa",
+        "en": "The real Flåklypa"
+      },
+      "question": {
+        "nb": "Hvor ligger stedet som ga Flåklypa navnet?",
+        "en": "Where is the place that gave Flåklypa its name?"
+      },
+      "place": {
+        "nb": "Flåklypa, Bøverdalen (Lom)",
+        "en": "Flåklypa, Bøverdalen (Lom)"
+      },
+      "year": null,
+      "text": {
+        "nb": "Kjell Aukrust lånte navnet fra et trangt elvegjel som han kunne se fra onkelens gård som barn. Der skal bønder ha kjørt seg fast med høylassene på isen. Filmen kom i 1975.",
+        "en": "Kjell Aukrust borrowed the name from a narrow river gorge he could see from his uncle's farm as a child. Farmers are said to have got stuck there with their hay loads on the ice. The film came out in 1975."
+      },
+      "source": {
+        "name": "Wikipedia",
+        "url": "https://no.wikipedia.org/wiki/Fl%C3%A5klypa"
+      },
+      "precision": "exact",
+      "note": "The point is Kartverket's registered place name Flåklypa in Lom; the fictional village itself has no location. Koordinater: Kartverket stedsnavn: Flåklypa (annen terrengdetalj, Lom)"
+    },
+    {
+      "code": "kardemomme-by",
+      "theme": "popkultur",
+      "at": [
+        8.1402,
+        58.1873
+      ],
+      "title": {
+        "nb": "Kardemomme by ble bygd",
+        "en": "Cardamom Town was built"
+      },
+      "question": {
+        "nb": "Hvor kan du gå i gatene i Kardemomme by?",
+        "en": "Where can you walk the streets of Cardamom Town?"
+      },
+      "place": {
+        "nb": "Dyreparken, Kristiansand",
+        "en": "Kristiansand Zoo"
+      },
+      "year": 1991,
+      "text": {
+        "nb": "Thorbjørn Egners «Folk og røvere i Kardemomme by» kom ut i 1955. I 1991 åpnet en modell av byen som en del av dyreparken.",
+        "en": "Thorbjørn Egner's \"When the Robbers Came to Cardamom Town\" was published in 1955. In 1991 a model of the town opened as part of the zoo."
+      },
+      "source": {
+        "name": "Store norske leksikon",
+        "url": "https://snl.no/Kardemomme_by"
+      },
+      "precision": "exact",
+      "note": "The point is Kardemomme by inside the zoo. Koordinater: OpenStreetMap Nominatim: Kardemomme by, Kristiansand"
+    },
+    {
+      "code": "kjerringa-med-staven",
+      "theme": "popkultur",
+      "at": [
+        10.824,
+        60.1215
+      ],
+      "title": {
+        "nb": "Kjerringa med staven",
+        "en": "The old woman with the staff"
+      },
+      "question": {
+        "nb": "Hvilken dal var kjerringa med staven høyt oppe i, ifølge barnesangen?",
+        "en": "Which valley was the old woman with the staff high up in, in the song?"
+      },
+      "place": {
+        "nb": "Hakadal, Nittedal",
+        "en": "Hakadal, Nittedal"
+      },
+      "year": null,
+      "text": {
+        "nb": "Teksten ble skrevet ned første gang av Ludvig Mathias Lindeman på midten av 1800-tallet. Ifølge sagnet var kjerringa budeie på en seter nord i bygda. Melodien er en gammel vandremelodi.",
+        "en": "The words were first written down by Ludvig Mathias Lindeman in the mid-1800s. Legend has it that the old woman was a dairymaid at a summer farm north in the valley. The tune is an old travelling melody."
+      },
+      "source": {
+        "name": "Wikipedia",
+        "url": "https://no.wikipedia.org/wiki/Kjerringa_med_staven"
+      },
+      "precision": "rough",
+      "note": "The song only names the valley; the point is Kartverket's point for the village of Hakadal. Koordinater: Kartverket stedsnavn: Hakadal (bygd, Nittedal)"
+    },
+    {
+      "code": "skrik-tyveriet",
+      "theme": "popkultur",
+      "at": [
+        10.7376,
+        59.9162
+      ],
+      "title": {
+        "nb": "«Skrik» ble stjålet på OL-dagen",
+        "en": "\"The Scream\" was stolen"
+      },
+      "question": {
+        "nb": "Hvor ble «Skrik» stjålet samme dag som OL åpnet i 1994?",
+        "en": "Where was \"The Scream\" stolen on the day the 1994 Olympics opened?"
+      },
+      "place": {
+        "nb": "Nasjonalgalleriet, Oslo",
+        "en": "The National Gallery, Oslo"
+      },
+      "year": 1994,
+      "text": {
+        "nb": "Maleriet forsvant 12. februar 1994, samme dag som åpningsseremonien på Lillehammer. Det kom til rette i Åsgårdstrand i mai samme år.",
+        "en": "The painting disappeared on 12 February 1994, the same day as the opening ceremony in Lillehammer. It was recovered in Åsgårdstrand in May that year."
+      },
+      "source": {
+        "name": "Wikipedia",
+        "url": "https://no.wikipedia.org/wiki/Skrik"
+      },
+      "precision": "exact",
+      "note": "The point is the old National Gallery building in Universitetsgata 13, not today's Nasjonalmuseet. Koordinater: Wikidata Q3330707 (Nasjonalgalleriet, Universitetsgata 13)"
+    },
+    {
+      "code": "solspeilet",
+      "theme": "popkultur",
+      "at": [
+        8.5942,
+        59.8786
+      ],
+      "title": {
+        "nb": "Speil ga torget vintersol",
+        "en": "Mirrors gave the square winter sun"
+      },
+      "question": {
+        "nb": "Hvor sender speil i fjellsida sol ned på torget?",
+        "en": "Where do mirrors on the hillside send sunlight to the square?"
+      },
+      "place": {
+        "nb": "Rjukan torg, Tinn",
+        "en": "Rjukan town square, Tinn"
+      },
+      "year": 2013,
+      "text": {
+        "nb": "Høye fjell i sør gjør at byen ikke har sol fra oktober til mars. Siden 2013 har tre speil oppe i fjellsida kastet sollys ned på torget ved rådhuset.",
+        "en": "High mountains to the south leave the town without sun from October to March. Since 2013, three mirrors up on the hillside have reflected sunlight down onto the square by the town hall."
+      },
+      "source": {
+        "name": "Store norske leksikon",
+        "url": "https://snl.no/Rjukan"
+      },
+      "precision": "exact",
+      "note": "The point is the square that the mirrors light; the mirrors themselves stand on the hillside about 700 m to the north. Koordinater: OpenStreetMap Nominatim: Rjukan torg"
+    },
+    {
+      "code": "ol-aapningen-1994",
+      "theme": "popkultur",
+      "at": [
+        10.4887,
+        61.1257
+      ],
+      "title": {
+        "nb": "OL-fakkelen kom i et skihopp",
+        "en": "The Olympic torch came by ski jump"
+      },
+      "question": {
+        "nb": "Hvor ble OL-fakkelen båret inn med et skihopp i 1994?",
+        "en": "Where was the Olympic torch carried in by ski jump in 1994?"
+      },
+      "place": {
+        "nb": "Lysgårdsbakkene, Lillehammer",
+        "en": "Lysgårdsbakkene, Lillehammer"
+      },
+      "year": 1994,
+      "text": {
+        "nb": "Stein Gruben hoppet rundt 70 meter med fakkelen i hånda. Han var reserve og måtte tre inn da Ole Gunnar Fidjestøl falt og skadet seg på trening to dager før åpningen.",
+        "en": "Stein Gruben jumped about 70 metres with the torch in his hand. He was the reserve and had to step in when Ole Gunnar Fidjestøl fell and was injured in training two days before the opening."
+      },
+      "source": {
+        "name": "Wikipedia",
+        "url": "https://no.wikipedia.org/wiki/Stein_Gruben"
+      },
+      "precision": "exact",
+      "note": "The point is the ski jumping arena where the opening ceremony was held. Koordinater: Kartverket stedsnavn: Lysgårdsbakkene (idrettsanlegg, Lillehammer)"
+    },
+    {
+      "code": "eurovision-1986",
+      "theme": "popkultur",
+      "at": [
+        5.3282,
+        60.3889
+      ],
+      "title": {
+        "nb": "Eurovision Song Contest 1986",
+        "en": "Eurovision Song Contest 1986"
+      },
+      "question": {
+        "nb": "Hvor ble Eurovision Song Contest arrangert i 1986?",
+        "en": "Where was the Eurovision Song Contest held in 1986?"
+      },
+      "place": {
+        "nb": "Grieghallen, Bergen",
+        "en": "Grieghallen, Bergen"
+      },
+      "year": 1986,
+      "text": {
+        "nb": "Bobbysocks' seier året før gjorde Norge til vertsland for første gang. Åse Kleveland ledet sendingen, og Sandra Kim fra Belgia vant som 13-åring.",
+        "en": "Bobbysocks' win the year before made Norway the host for the first time. Åse Kleveland presented the show, and Sandra Kim of Belgium won at the age of 13."
+      },
+      "source": {
+        "name": "Wikipedia",
+        "url": "https://no.wikipedia.org/wiki/Eurovision_Song_Contest_1986"
+      },
+      "precision": "exact",
+      "note": "The point is the concert hall. Koordinater: no.wikipedia.org: Grieghallen"
+    },
+    {
+      "code": "hell-gods-expedition",
+      "theme": "popkultur",
+      "at": [
+        10.8986,
+        63.4461
+      ],
+      "title": {
+        "nb": "Skiltet «Gods-expedition»",
+        "en": "The \"Gods-expedition\" sign"
+      },
+      "question": {
+        "nb": "Hvor fotograferer turister skiltet «Gods-expedition»?",
+        "en": "Where do tourists photograph the \"Gods-expedition\" sign?"
+      },
+      "place": {
+        "nb": "Hell stasjon, Stjørdal",
+        "en": "Hell station, Stjørdal"
+      },
+      "year": null,
+      "text": {
+        "nb": "Skiltet på godshuset har gammel skrivemåte for godsekspedisjon, og engelsktalende leser det som «Guds ekspedisjon». Stasjonen ble åpnet i 1881 og ligger der Meråkerbanen og Nordlandsbanen møtes.",
+        "en": "The sign on the freight house uses an old spelling of the Norwegian for freight office, which English speakers read as \"God's expedition\". The station opened in 1881 and lies where the Meråker and Nordland lines meet."
+      },
+      "source": {
+        "name": "Wikipedia",
+        "url": "https://no.wikipedia.org/wiki/Hell_stasjon"
+      },
+      "precision": "exact",
+      "note": "The point is the railway station, where the sign hangs on the freight building. Koordinater: no.wikipedia.org: Hell stasjon"
+    },
+    {
+      "code": "vikersund-rekorden",
+      "theme": "popkultur",
+      "at": [
+        10.0061,
+        59.9383
+      ],
+      "title": {
+        "nb": "Kraft hoppet 253,5 meter",
+        "en": "Kraft jumped 253.5 metres"
+      },
+      "question": {
+        "nb": "Hvor hoppet Stefan Kraft 253,5 meter på ski i 2017?",
+        "en": "Where did Stefan Kraft ski-jump 253.5 metres in 2017?"
+      },
+      "place": {
+        "nb": "Vikersundbakken, Modum",
+        "en": "Vikersundbakken, Modum"
+      },
+      "year": 2017,
+      "text": {
+        "nb": "Østerrikeren Stefan Kraft satte bakkerekorden 18. mars 2017, og den sto som verdensrekord til 2025. Den første bakken her ble bygd i 1936.",
+        "en": "Austria's Stefan Kraft set the hill record on 18 March 2017, and it stood as the world record until 2025. The first hill here was built in 1936."
+      },
+      "source": {
+        "name": "Wikipedia",
+        "url": "https://no.wikipedia.org/wiki/Vikersundbakken"
+      },
+      "precision": "exact",
+      "note": "The point is the ski flying hill. Koordinater: no.wikipedia.org: Vikersundbakken"
+    },
+    {
+      "code": "roma-seks-en",
+      "theme": "popkultur",
+      "at": [
+        14.3842,
+        67.2775
+      ],
+      "title": {
+        "nb": "Mourinhos Roma tapte 6–1",
+        "en": "Mourinho's Roma lost 6–1"
+      },
+      "question": {
+        "nb": "Hvor tapte José Mourinhos Roma 6–1 i 2021?",
+        "en": "Where did José Mourinho's Roma lose 6–1 in 2021?"
+      },
+      "place": {
+        "nb": "Aspmyra stadion, Bodø",
+        "en": "Aspmyra Stadium, Bodø"
+      },
+      "year": 2021,
+      "text": {
+        "nb": "Bodø/Glimt slo Roma 6–1 i Conference League i oktober 2021. Det var første gang et lag ledet av Mourinho slapp inn seks mål, i en trenerkarriere på over tusen kamper.",
+        "en": "Bodø/Glimt beat Roma 6–1 in the Conference League in October 2021. It was the first time a Mourinho side had conceded six goals, in a managerial career of more than a thousand games."
+      },
+      "source": {
+        "name": "Sky Sports",
+        "url": "https://www.skysports.com/football/news/11861/12440615/bodo-glimt-6-1-roma-jose-mourinho-ships-six-goals-for-first-time-in-managerial-career"
+      },
+      "precision": "exact",
+      "note": "The point is the stadium where the match was played. Koordinater: no.wikipedia.org: Aspmyra stadion"
+    },
+    {
+      "code": "chelsea-i-snoestorm",
+      "theme": "popkultur",
+      "at": [
+        18.935,
+        69.6489
+      ],
+      "title": {
+        "nb": "Chelsea tapte 3–2 i snøstorm",
+        "en": "Chelsea lost 3–2 in a snowstorm"
+      },
+      "question": {
+        "nb": "Hvor tapte Chelsea 3–2 i en snøstorm i 1997?",
+        "en": "Where did Chelsea lose 3–2 in a snowstorm in 1997?"
+      },
+      "place": {
+        "nb": "Alfheim stadion, Tromsø",
+        "en": "Alfheim Stadium, Tromsø"
+      },
+      "year": 1997,
+      "text": {
+        "nb": "Chelsea ba om å få kampen avlyst, men fikk nei, og Tromsø vant 3–2 i tett snøvær. Londonlaget vant returkampen 7–1 og endte med å vinne hele cupvinnercupen.",
+        "en": "Chelsea asked for the match to be called off but were refused, and Tromsø won 3–2 in heavy snow. The London side won the return leg 7–1 and went on to win the whole Cup Winners' Cup."
+      },
+      "source": {
+        "name": "UEFA",
+        "url": "https://www.uefa.com/news-media/news/0250-0c50f0a399fa-d40486df7cf6-1000--1997-98-sub-zola-inspires-chelsea/"
+      },
+      "precision": "exact",
+      "note": "The point is the stadium where the match was played; Wikipedia now lists it under the name Romssa Arena. Koordinater: no.wikipedia.org: Romssa Arena (Alfheim stadion)"
+    },
+    {
+      "code": "veslemannen",
+      "theme": "popkultur",
+      "at": [
+        7.7719,
+        62.4556
+      ],
+      "title": {
+        "nb": "Veslemannen raste til slutt",
+        "en": "Veslemannen finally came down"
+      },
+      "question": {
+        "nb": "Hvor raste fjellpartiet Veslemannen etter mange evakueringer?",
+        "en": "Where did the rock face Veslemannen fall after many evacuations?"
+      },
+      "place": {
+        "nb": "Mannen, Romsdalen (Rauma)",
+        "en": "Mannen, Romsdalen (Rauma)"
+      },
+      "year": 2019,
+      "text": {
+        "nb": "Fjellpartiet raste i 21-tiden 5. september 2019. Da hadde folk under fjellet blitt evakuert gang på gang; i oktober 2018 var det for tiende gang.",
+        "en": "The rock face came down at around 9 pm on 5 September 2019. By then the people living below had been evacuated again and again; October 2018 was the tenth time."
+      },
+      "source": {
+        "name": "Wikipedia",
+        "url": "https://no.wikipedia.org/wiki/Mannen_(fjell_i_Romsdal)"
+      },
+      "precision": "near",
+      "note": "The point is Wikipedia's coordinate for the mountain Mannen; Veslemannen was a smaller part of the same mountainside. Koordinater: no.wikipedia.org: Mannen (fjell i Romsdal)"
+    },
+    {
+      "code": "star-wars-hoth",
+      "theme": "film",
+      "at": [
+        7.50318,
+        60.60175
+      ],
+      "title": {
+        "nb": "Isplaneten Hoth i Star Wars",
+        "en": "The ice planet Hoth in Star Wars"
+      },
+      "question": {
+        "nb": "Hvor ble isplaneten Hoth i Star Wars spilt inn?",
+        "en": "Where was the ice planet Hoth in Star Wars filmed?"
+      },
+      "place": {
+        "nb": "Finse, Ulvik",
+        "en": "Finse, Ulvik"
+      },
+      "year": 1980,
+      "text": {
+        "nb": "Opptakene til Imperiet slår tilbake ble gjort i 1979. Filmfolkene bodde på hotellet Finse 1222, og scenen der Luke har sluppet unna wampaen, ble spilt inn like bak hotellet.",
+        "en": "The Empire Strikes Back was shot here in 1979. The crew stayed at the Finse 1222 hotel, and the scene where Luke has escaped the wampa was filmed just behind it."
+      },
+      "source": {
+        "name": "Visit Norway",
+        "url": "https://www.visitnorway.com/places-to-go/discover-norway-through-10-films/"
+      },
+      "precision": "near",
+      "note": "The point is the hotel Finse 1222, where the crew stayed and one scene was shot just behind; other Hoth scenes were shot nearby towards Hardangerjøkulen. Koordinater: OpenStreetMap Nominatim: Hotel Finse 1222"
+    },
+    {
+      "code": "mission-impossible-fallout",
+      "theme": "film",
+      "at": [
+        6.18849,
+        58.98643
+      ],
+      "title": {
+        "nb": "Sluttkampen i M:I – Fallout",
+        "en": "The final fight in M:I – Fallout"
+      },
+      "question": {
+        "nb": "Hvor ble sluttkampen i Mission: Impossible – Fallout spilt inn?",
+        "en": "Where was the final fight in Mission: Impossible – Fallout filmed?"
+      },
+      "place": {
+        "nb": "Preikestolen, Strand",
+        "en": "Preikestolen (Pulpit Rock), Strand"
+      },
+      "year": 2018,
+      "text": {
+        "nb": "Preikestolen ble stengt for publikum 7.–9. november 2017. Opptakene skulle egentlig gjøres i september, men ble utsatt fordi Tom Cruise skadet foten under innspillingen i London.",
+        "en": "Pulpit Rock was closed to the public on 7–9 November 2017. The shoot was first planned for September, but was delayed because Tom Cruise injured his foot while filming in London."
+      },
+      "source": {
+        "name": "Views and News from Norway",
+        "url": "https://www.newsinenglish.no/2017/11/01/preikestolen-closed-for-filming/"
+      },
+      "precision": "exact",
+      "note": "The point is the Preikestolen plateau itself, which several fetched sources name as the location of the cliff fight. Koordinater: no.wikipedia.org: Preikestolen (agrees with Kartverket stedsnavn 58.98666, 6.18748)"
+    },
+    {
+      "code": "bond-no-time-to-die",
+      "theme": "film",
+      "at": [
+        7.35299,
+        63.01663
+      ],
+      "title": {
+        "nb": "Biljakten i No Time to Die",
+        "en": "The car chase in No Time to Die"
+      },
+      "question": {
+        "nb": "Hvor ble biljakten i Bond-filmen No Time to Die spilt inn?",
+        "en": "Where was the car chase in the Bond film No Time to Die filmed?"
+      },
+      "place": {
+        "nb": "Atlanterhavsveien, Averøy",
+        "en": "The Atlantic Road, Averøy"
+      },
+      "year": 2021,
+      "text": {
+        "nb": "Bilscenene ble spilt inn i juni 2019. I papirene om norsk filmstøtte gikk Bond-filmen under kodenavnet «B25», og den fikk tilsagn om opptil 47 millioner kroner.",
+        "en": "The car scenes were shot in June 2019. In the paperwork for Norway's film incentive the Bond film went by the code name \"B25\", and it was granted up to NOK 47 million."
+      },
+      "source": {
+        "name": "Views and News from Norway",
+        "url": "https://www.newsinenglish.no/2021/10/01/norway-plays-a-role-in-no-time-to-die/"
+      },
+      "precision": "near",
+      "note": "The point is Storseisundbrua, the road's best-known bridge; the sources only say the scenes were shot on Atlanterhavsveien, and Fjord Norway's page confirms it was the car chase. Koordinater: Kartverket stedsnavn: Storseisundbrua (bru, Averøy/Hustadvika)"
+    },
+    {
+      "code": "dune-caladan",
+      "theme": "film",
+      "at": [
+        5.25559,
+        62.09488
+      ],
+      "title": {
+        "nb": "Planeten Caladan i Dune",
+        "en": "The planet Caladan in Dune"
+      },
+      "question": {
+        "nb": "Hvor ble strandscenene på planeten Caladan i Dune spilt inn?",
+        "en": "Where were the beach scenes on the planet Caladan in Dune filmed?"
+      },
+      "place": {
+        "nb": "Drage, Stad",
+        "en": "Drage, Stadlandet"
+      },
+      "year": 2021,
+      "text": {
+        "nb": "Opptakene ble gjort i august 2019. Fra denne stranda skal vikingene ha dratt skipene over land for å slippe de farlige strømmene rundt halvøya.",
+        "en": "The scenes were shot in August 2019. Vikings are said to have dragged their ships overland from this beach to avoid the dangerous currents around the peninsula."
+      },
+      "source": {
+        "name": "European Film Commissions Network",
+        "url": "https://eufcn.com/eufcn-location-award-2021-finalist-stadlandet/"
+      },
+      "precision": "near",
+      "note": "The point is Myresanden, the beach just south of the hamlet of Drage on the west side of Stadlandet, where the beach scenes were shot. Koordinater: Kartverket stedsnavn: Myresanden (strand, Stad)"
+    },
+    {
+      "code": "ex-machina-house",
+      "theme": "film",
+      "at": [
+        7.47046,
+        62.33301
+      ],
+      "title": {
+        "nb": "Huset i Ex Machina",
+        "en": "The house in Ex Machina"
+      },
+      "question": {
+        "nb": "Hvor ligger hotellet som er huset til Nathan i Ex Machina?",
+        "en": "Where is the hotel that plays Nathan's house in Ex Machina?"
+      },
+      "place": {
+        "nb": "Juvet landskapshotell, Valldal",
+        "en": "Juvet Landscape Hotel, Valldal"
+      },
+      "year": 2014,
+      "text": {
+        "nb": "I filmen ligger huset i Alaska, men det er et hotell tegnet av arkitektene Jensen & Skodvin. Enga der helikopteret setter av Caleb, ligger en kort spasertur unna.",
+        "en": "The film places the house in Alaska, but it is a hotel designed by the architects Jensen & Skodvin. The meadow where the helicopter drops Caleb off is a short walk away."
+      },
+      "source": {
+        "name": "Visit Norway",
+        "url": "https://www.visitnorway.com/places-to-go/discover-norway-through-10-films/"
+      },
+      "precision": "exact",
+      "note": "The point is the hotel itself; interiors were partly shot at Pinewood Studios, but the hotel is the confirmed Norwegian location. Koordinater: OpenStreetMap Nominatim: Juvet Landskapshotell (next to Kartverket's Gudbrandsjuvet 62.33132, 7.46715)"
+    },
+    {
+      "code": "tenet-roof",
+      "theme": "film",
+      "at": [
+        10.75268,
+        59.90752
+      ],
+      "title": {
+        "nb": "Samtalen på taket i Tenet",
+        "en": "The rooftop talk in Tenet"
+      },
+      "question": {
+        "nb": "Hvilket tak står hovedpersonen og Neil på i Tenet?",
+        "en": "Which roof do the Protagonist and Neil stand on in Tenet?"
+      },
+      "place": {
+        "nb": "Operahuset, Oslo",
+        "en": "Oslo Opera House"
+      },
+      "year": 2020,
+      "text": {
+        "nb": "Scenene i Oslo ble spilt inn i 2019. Frihavnen «Oslo Freeport» i filmen finnes ikke, og de scenene ble filmet i Estland og USA.",
+        "en": "The Oslo scenes were shot in 2019. The film's \"Oslo Freeport\" does not exist, and those scenes were filmed in Estonia and the USA."
+      },
+      "source": {
+        "name": "Dagbladet",
+        "url": "https://www.dagbladet.no/kultur/derfor-valgte-de-oslo/72780648"
+      },
+      "precision": "exact",
+      "note": "The point is the opera house, whose roof is the confirmed location. Koordinater: OpenStreetMap Nominatim: Operahuset i Oslo (no.wikipedia.org gives 59.9075, 10.7522)"
+    },
+    {
+      "code": "skam-school",
+      "theme": "film",
+      "at": [
+        10.71679,
+        59.91854
+      ],
+      "title": {
+        "nb": "Skolen i Skam",
+        "en": "The school in Skam"
+      },
+      "question": {
+        "nb": "Hvor ligger skolen der NRK-serien Skam ble spilt inn?",
+        "en": "Where is the school where the NRK series Skam was filmed?"
+      },
+      "place": {
+        "nb": "Hartvig Nissens skole, Oslo",
+        "en": "Hartvig Nissen School, Oslo"
+      },
+      "year": 2015,
+      "text": {
+        "nb": "Etter at serien begynte, ble søkertallet til skolen doblet. I januar 2017 måtte skolen innføre ekstra sikring fordi fans, særlig fra Danmark, vandret rundt i gangene.",
+        "en": "Applications to the school doubled after the series began. In January 2017 it had to add extra security because fans, especially Danes, were wandering its corridors."
+      },
+      "source": {
+        "name": "Lokalhistoriewiki",
+        "url": "https://lokalhistoriewiki.no/wiki/SKAM"
+      },
+      "precision": "exact",
+      "note": "The point is the school building in Niels Juels gate; the cited page says the series takes place at the school, and en.wikipedia.org lists it as a filming location. Koordinater: OpenStreetMap Nominatim: Hartvig Nissens skole (en.wikipedia.org gives 59.918613, 10.716729)"
+    },
+    {
+      "code": "bolgen-wave",
+      "theme": "film",
+      "at": [
+        7.20723,
+        62.10121
+      ],
+      "title": {
+        "nb": "Flodbølgen i Bølgen",
+        "en": "The tsunami in The Wave"
+      },
+      "question": {
+        "nb": "Hvor ble katastrofefilmen Bølgen spilt inn?",
+        "en": "Where was the disaster film The Wave filmed?"
+      },
+      "place": {
+        "nb": "Geiranger, Stranda",
+        "en": "Geiranger, Stranda"
+      },
+      "year": 2015,
+      "text": {
+        "nb": "Filmen er inspirert av fjellskredet og flodbølgen i Tafjord i 1934. Sprekken i fjellet Åkerneset over fjorden blir overvåket, og hotellet i filmen finnes på ordentlig.",
+        "en": "The film was inspired by the 1934 rockslide and tsunami in Tafjord. The crevice in the Åkerneset mountain above the fjord is monitored, and the hotel in the film is a real one."
+      },
+      "source": {
+        "name": "Visit Norway",
+        "url": "https://www.visitnorway.com/places-to-go/discover-norway-through-10-films/"
+      },
+      "precision": "near",
+      "note": "The point is Havila Hotel Geiranger in the village centre, which Visit Norway names as a key location; the film was shot around the village. Koordinater: OpenStreetMap Nominatim: Havila Hotel Geiranger (Kartverket's Geiranger tettsted is 62.10186, 7.20719)"
+    },
+    {
+      "code": "troll-awakens",
+      "theme": "film",
+      "at": [
+        9.25556,
+        61.9875
+      ],
+      "title": {
+        "nb": "Trollet våkner i Troll",
+        "en": "The troll awakens in Troll"
+      },
+      "question": {
+        "nb": "Hvor ble scenene der trollet våkner i Netflix-filmen Troll spilt inn?",
+        "en": "Where were the scenes of the troll awakening in Netflix's Troll shot?"
+      },
+      "place": {
+        "nb": "Dovre",
+        "en": "Dovre"
+      },
+      "year": 2022,
+      "text": {
+        "nb": "Filmen ble spilt inn på tolv steder over 50 dager med et mannskap på 130, og scenene ble filmet i den rekkefølgen de har i filmen.",
+        "en": "The film was shot at twelve locations over 50 days with a crew of 130, and the scenes were filmed in the order they appear in the film."
+      },
+      "source": {
+        "name": "Norwegian Film Commission",
+        "url": "https://norwegianfilm.com/news/revealing-norways-landscapes-through-troll"
+      },
+      "precision": "rough",
+      "note": "The point is the village of Dovre; the source only says the awakening was filmed at the foot of the Dovre mountains, so the exact spot is unknown. Koordinater: Kartverket stedsnavn: Dovre (tettsted, Dovre kommune)"
+    },
+    {
+      "code": "black-widow-hideout",
+      "theme": "film",
+      "at": [
+        6.47588,
+        62.20758
+      ],
+      "title": {
+        "nb": "Skjulestedet til Black Widow",
+        "en": "Black Widow's hideout"
+      },
+      "question": {
+        "nb": "Hvor ble scenene fra skjulestedet til Natasha i Black Widow spilt inn?",
+        "en": "Where were the scenes at Natasha's hideout in Black Widow filmed?"
+      },
+      "place": {
+        "nb": "Sæbø, Ørsta",
+        "en": "Sæbø, Ørsta"
+      },
+      "year": 2021,
+      "text": {
+        "nb": "Bygda var full av filmfolk i 2019. Butikken der Natasha handler, finnes på ordentlig, og en mor og en sønn skal ha kjørt sju timer for å ta bilde av den.",
+        "en": "The village was full of film people in 2019. The shop where Natasha buys supplies is a real one, and a mother and son reportedly drove seven hours to photograph it."
+      },
+      "source": {
+        "name": "Fjord Norway",
+        "url": "https://www.fjordnorway.com/en/inspiration/mission-fjords-and-mountains"
+      },
+      "precision": "near",
+      "note": "The point is the village of Sæbø on Hjørundfjorden, where the shop and ferry scenes were shot; the exact buildings are not pinned. Koordinater: Kartverket stedsnavn: Sæbø (tettbebyggelse, Ørsta); en.wikipedia.org gives the same"
+    },
+    {
+      "code": "harry-potter-express",
+      "theme": "film",
+      "at": [
+        8.2015,
+        62.25856
+      ],
+      "title": {
+        "nb": "Galtvortekspressen i snø",
+        "en": "The Hogwarts Express in snow"
+      },
+      "question": {
+        "nb": "Hvor kjører Galtvortekspressen gjennom snøen i Halvblodsprinsen?",
+        "en": "Where does the Hogwarts Express run through snow in Half-Blood Prince?"
+      },
+      "place": {
+        "nb": "Bjorli, Lesja",
+        "en": "Bjorli, Lesja"
+      },
+      "year": 2009,
+      "text": {
+        "nb": "Samtalen mellom Harry og Ronny ble spilt inn i et museumstog som Norsk Jernbaneklubb eier. Filmfolkene bodde på Bjorligard hotell, som siden er lagt ned.",
+        "en": "Harry and Ron's conversation was shot inside a museum train owned by the Norwegian Railway Club. The crew stayed at the Bjorligard hotel, which has since closed."
+      },
+      "source": {
+        "name": "Visit Norway",
+        "url": "https://www.visitnorway.com/places-to-go/discover-norway-through-10-films/"
+      },
+      "precision": "near",
+      "note": "The point is Bjorli station on Raumabanen; the sources say the scene was shot on the line near Bjorli without naming the exact stretch. Koordinater: Kartverket stedsnavn: Bjorli stasjon (Lesja); en.wikipedia.org gives 62.258, 8.2019"
+    },
+    {
+      "code": "ragnarok-edda",
+      "theme": "film",
+      "at": [
+        6.54564,
+        60.06912
+      ],
+      "title": {
+        "nb": "Byen Edda i Ragnarok",
+        "en": "The town of Edda in Ragnarok"
+      },
+      "question": {
+        "nb": "Hvilken by spiller Edda i Netflix-serien Ragnarok?",
+        "en": "Which town plays Edda in the Netflix series Ragnarok?"
+      },
+      "place": {
+        "nb": "Odda, Ullensvang",
+        "en": "Odda, Ullensvang"
+      },
+      "year": 2020,
+      "text": {
+        "nb": "Byen Edda finnes ikke. Serien flytter norrøn mytologi til vår tid, og fjellene, fjorden og industrien rundt byen gir den et jordnært preg.",
+        "en": "The town of Edda does not exist. The series moves Norse mythology to the present day, and the mountains, fjord and industry around the town give it a grounded look."
+      },
+      "source": {
+        "name": "Norwegian Film Commission",
+        "url": "https://www.norwegianfilm.com/filmography/ragnarok"
+      },
+      "precision": "near",
+      "note": "The point is the centre of Odda; the series was shot around the town, and the first season premiered on 31 January 2020 although the cited page is headed 2023. Koordinater: Kartverket stedsnavn: Odda (by, Ullensvang); no.wikipedia.org gives 60.0689, 6.5456"
+    },
+    {
+      "code": "lilyhammer-mafia",
+      "theme": "film",
+      "at": [
+        10.46743,
+        61.11464
+      ],
+      "title": {
+        "nb": "Mafiaserien med Steven Van Zandt",
+        "en": "Steven Van Zandt's mob series"
+      },
+      "question": {
+        "nb": "Hvor starter mafiamannen Frank Tagliano et nytt liv i Norge?",
+        "en": "Where does the mobster Frank Tagliano start a new life in Norway?"
+      },
+      "place": {
+        "nb": "Lillehammer",
+        "en": "Lillehammer"
+      },
+      "year": 2012,
+      "text": {
+        "nb": "I Lilyhammer velger Frank byen fordi han så TV-bilder fra vinter-OL i 1994. Første episode ble sett av 998 000, som var rekord.",
+        "en": "In Lilyhammer, Frank picks the town because he saw TV pictures from the 1994 Winter Olympics. The first episode drew a record 998,000 viewers."
+      },
+      "source": {
+        "name": "Wikipedia",
+        "url": "https://no.wikipedia.org/wiki/Lilyhammer"
+      },
+      "precision": "near",
+      "note": "The point is Lillehammer town centre; the series was mainly shot in and around the town, with some scenes elsewhere. Koordinater: no.wikipedia.org: Lillehammer"
+    },
+    {
+      "code": "hjem-til-jul",
+      "theme": "film",
+      "at": [
+        11.38306,
+        62.57417
+      ],
+      "title": {
+        "nb": "Byen i Hjem til jul",
+        "en": "The town in Home for Christmas"
+      },
+      "question": {
+        "nb": "Hvilken by er den snødekte kulissen i Netflix-serien Hjem til jul?",
+        "en": "Which town is the snowy backdrop in Netflix's Home for Christmas?"
+      },
+      "place": {
+        "nb": "Røros",
+        "en": "Røros"
+      },
+      "year": 2019,
+      "text": {
+        "nb": "Ikke alt er filmet her. Huset til Johanne med den rosa porten ligger på Kampen i Oslo, og skøytebanen ligger i Kirkeparken i Moss.",
+        "en": "Not everything was filmed here. Johanne's home with the pink gate is in Oslo's Kampen district, and the ice rink is in Kirkeparken in Moss."
+      },
+      "source": {
+        "name": "Visit Norway",
+        "url": "https://www.visitnorway.com/places-to-go/discover-norway-through-10-films/"
+      },
+      "precision": "near",
+      "note": "The point is the centre of Røros by the main street Kjerkgata; no.wikipedia.org says most of the series was shot in Oslo and some outdoor scenes in Røros. Koordinater: no.wikipedia.org: Røros"
+    },
+    {
+      "code": "succession-summit",
+      "theme": "film",
+      "at": [
+        7.71656,
+        62.56061
+      ],
+      "title": {
+        "nb": "Fjelltoppen i Succession",
+        "en": "The mountaintop in Succession"
+      },
+      "question": {
+        "nb": "Hvor ble scenene på fjelltoppen i Succession spilt inn?",
+        "en": "Where were the mountaintop scenes in Succession filmed?"
+      },
+      "place": {
+        "nb": "Nesaksla, Åndalsnes",
+        "en": "Nesaksla, Åndalsnes"
+      },
+      "year": 2023,
+      "text": {
+        "nb": "Restauranten Eggen på toppen ligger 708 meter over havet og er godt synlig i serien. Gondolen opp fra fjorden er 1679 meter lang.",
+        "en": "The Eggen restaurant at the summit sits 708 metres above sea level and features prominently in the series. The gondola up from the fjord is 1,679 metres long."
+      },
+      "source": {
+        "name": "Fjord Norway",
+        "url": "https://www.fjordnorway.com/en/inspiration/mission-fjords-and-mountains"
+      },
+      "precision": "exact",
+      "note": "The point is the Eggen restaurant at the top of Romsdalsgondolen; year is the first season, while the Norway scenes are in season four, which premiered in 2023. Koordinater: OpenStreetMap Nominatim: Eggen restaurant (Kartverket's Nesaksla is 62.56052, 7.7176)"
+    },
+    {
+      "code": "mission-impossible-bike-jump",
+      "theme": "film",
+      "at": [
+        6.96656,
+        62.05774
+      ],
+      "title": {
+        "nb": "Motorsykkelhoppet til Tom Cruise",
+        "en": "Tom Cruise's motorcycle jump"
+      },
+      "question": {
+        "nb": "Hvor kjørte Tom Cruise utfor et stup på motorsykkel?",
+        "en": "Where did Tom Cruise ride a motorcycle off a cliff?"
+      },
+      "place": {
+        "nb": "Helsetkopen, Hellesylt",
+        "en": "Helsetkopen, Hellesylt"
+      },
+      "year": 2023,
+      "text": {
+        "nb": "Hoppet er med i Mission: Impossible – Dead Reckoning Part One. Tom Cruise kjørte selv utfor det 1246 meter høye fjellet, og han gjorde det seks ganger på én dag.",
+        "en": "The jump is in Mission: Impossible – Dead Reckoning Part One. Tom Cruise himself rode off the 1,246-metre mountain, and he did it six times in one day."
+      },
+      "source": {
+        "name": "Visit Norway",
+        "url": "https://www.visitnorway.com/places-to-go/mission-impossible-locations"
+      },
+      "precision": "near",
+      "note": "The point is Kartverket's position for Helsetkopen above Hellesylt; the ramp stood on the mountain, but its exact position is not pinned. Koordinater: Kartverket stedsnavn: Helsetkopen (Stranda)"
+    },
+    {
+      "code": "himmelbla-island",
+      "theme": "film",
+      "at": [
+        12.15956,
+        65.62492
+      ],
+      "title": {
+        "nb": "Øya i Himmelblå",
+        "en": "The island in Himmelblå"
+      },
+      "question": {
+        "nb": "På hvilken øy ble NRK-serien Himmelblå spilt inn?",
+        "en": "On which island was the NRK series Himmelblå filmed?"
+      },
+      "place": {
+        "nb": "Ylvingen, Vega",
+        "en": "Ylvingen, Vega"
+      },
+      "year": 2008,
+      "text": {
+        "nb": "Episoden som ble sendt 22. mars 2009, ble sett av 1 309 000. Himmelblå var den mest sette dramaserien på norsk TV helt til Kampen om tungtvannet gikk forbi i januar 2015.",
+        "en": "The episode aired on 22 March 2009 drew 1,309,000 viewers. Himmelblå was the most-watched drama series on Norwegian TV until The Heavy Water War overtook it in January 2015."
+      },
+      "source": {
+        "name": "Wikipedia",
+        "url": "https://no.wikipedia.org/wiki/Himmelblå"
+      },
+      "precision": "near",
+      "note": "The point is the middle of the small island Ylvingen, where most of the series was shot; some scenes were shot in Brønnøysund. Koordinater: Kartverket stedsnavn: Ylvingen (øy i sjø, Vega); en.wikipedia.org gives 65.6249, 12.1596"
+    },
+    {
+      "code": "downsizing-fjord",
+      "theme": "film",
+      "at": [
+        14.93608,
+        68.36275
+      ],
+      "title": {
+        "nb": "Matt Damon i Downsizing",
+        "en": "Matt Damon in Downsizing"
+      },
+      "question": {
+        "nb": "Hvor i Nord-Norge ble deler av Downsizing med Matt Damon spilt inn?",
+        "en": "Where in Northern Norway was part of Downsizing with Matt Damon shot?"
+      },
+      "place": {
+        "nb": "Trollfjorden, Hadsel",
+        "en": "Trollfjorden, Hadsel"
+      },
+      "year": 2017,
+      "text": {
+        "nb": "Opptakene ble gjort i 2016. Fjorden er omtrent 2,5 kilometer lang og bare rundt 100 meter bred i munningen.",
+        "en": "The scenes were shot in 2016. The fjord is about 2.5 kilometres long and only around 100 metres wide at its mouth."
+      },
+      "source": {
+        "name": "Visit Lofoten",
+        "url": "https://visitlofoten.com/en/destination/trollfjorden/"
+      },
+      "precision": "near",
+      "note": "The point is the middle of the 2.5 km long Trollfjorden; the source says parts of the film were shot in the fjord without naming scenes. Koordinater: Kartverket stedsnavn: Trollfjorden (fjord, Hadsel); en.wikipedia.org gives 68.3628, 14.9361"
+    },
+    {
+      "code": "den-12-mann",
+      "theme": "film",
+      "at": [
+        20.21677,
+        69.57555
+      ],
+      "title": {
+        "nb": "Flukten i Den 12. mann",
+        "en": "The escape in The 12th Man"
+      },
+      "question": {
+        "nb": "Hvor ble krigsfilmen Den 12. mann om Jan Baalsrud spilt inn?",
+        "en": "Where was the war film The 12th Man about Jan Baalsrud shot?"
+      },
+      "place": {
+        "nb": "Lyngseidet, Lyngen",
+        "en": "Lyngseidet, Lyngen"
+      },
+      "year": 2017,
+      "text": {
+        "nb": "Opptakene ble gjort i mars 2016, blant annet ved Lyngen kirke, og folk i bygda stilte opp som statister. Historien ble også filmet i 1957 som Ni liv, og den filmen ble nominert til Oscar.",
+        "en": "It was shot in March 2016, at Lyngen Church among other places, with locals as extras. The story was also filmed in 1957 as Nine Lives, which was nominated for an Oscar."
+      },
+      "source": {
+        "name": "Visit Lyngenfjord",
+        "url": "https://visit-lyngenfjord.com/attractions/culture-and-museum/12th-man-film-about-jan-baalsrud"
+      },
+      "precision": "near",
+      "note": "The point is Lyngen Church in Lyngseidet, one of several named locations in Lyngen municipality; other scenes were shot at Tyttebærvika and Rasteby. Koordinater: OpenStreetMap Nominatim: Lyngen kirke (en.wikipedia.org gives 69.57555, 20.216774)"
+    },
+    {
+      "code": "vikingane-norheim",
+      "theme": "film",
+      "at": [
+        5.28324,
+        59.35392
+      ],
+      "title": {
+        "nb": "Landsbyen Norheim i Vikingane",
+        "en": "The village of Norheim in Norsemen"
+      },
+      "question": {
+        "nb": "Hvor ble de to første sesongene av komiserien Vikingane spilt inn?",
+        "en": "Where were the first two seasons of the comedy Norsemen filmed?"
+      },
+      "place": {
+        "nb": "Avaldsnes, Karmøy",
+        "en": "Avaldsnes, Karmøy"
+      },
+      "year": 2016,
+      "text": {
+        "nb": "Serien ble spilt inn i både norsk og engelsk utgave, og den engelske heter Norsemen. Tredje sesong ble filmet på Midgard vikingsenter i Horten.",
+        "en": "The series was shot in both a Norwegian and an English version, the latter called Norsemen. The third season was filmed at Midgard Viking Centre in Horten."
+      },
+      "source": {
+        "name": "Wikipedia",
+        "url": "https://no.wikipedia.org/wiki/Vikingane"
+      },
+      "precision": "near",
+      "note": "The point is Avaldsnes; the set is reported to be the reconstructed Viking farm on Bukkøya about 1 km to the east (59.3534, 5.3035), but no fetched page confirmed that. Koordinater: Kartverket stedsnavn: Avaldsnes (tettbebyggelse, Karmøy); en.wikipedia.org gives the same"
+    },
+    {
+      "code": "hafrsfjord",
+      "theme": "historie",
+      "at": [
+        5.67193,
+        58.94141
+      ],
+      "title": {
+        "nb": "Slaget som skal ha samlet Norge",
+        "en": "The battle said to unite Norway"
+      },
+      "question": {
+        "nb": "Hvor vant Harald Hårfagre slaget som skal ha samlet Norge?",
+        "en": "Where did Harald Fairhair win the battle said to have united Norway?"
+      },
+      "place": {
+        "nb": "Hafrsfjord, Stavanger",
+        "en": "Hafrsfjord, Stavanger"
+      },
+      "year": 872,
+      "text": {
+        "nb": "Are Frode tidfestet slaget til 872, men historikere har ment at det sto på 880-tallet eller nærmere 900. Harald ble først omtalt som rikssamler på 1100-tallet, rundt 300 år senere.",
+        "en": "Ari the Wise dated the battle to 872, but historians have placed it in the 880s or closer to 900. Harald was first described as the unifier of Norway in the 1100s, some 300 years later."
+      },
+      "source": {
+        "name": "Store norske leksikon",
+        "url": "https://snl.no/slaget_i_Hafrsfjord"
+      },
+      "precision": "rough",
+      "note": "The battle was fought somewhere in the fjord and both its date and importance are uncertain; the point is the Sverd i fjell monument at Møllebukta. Koordinater: Wikidata Q2735094 (Sverd i fjell), via no.wikipedia.org"
+    },
+    {
+      "code": "gulatinget",
+      "theme": "historie",
+      "at": [
+        5.12062,
+        60.97126
+      ],
+      "title": {
+        "nb": "Vestlandets bønder møttes til ting",
+        "en": "Western farmers met for assembly"
+      },
+      "question": {
+        "nb": "Hvor møttes bøndene på Vestlandet til felles ting i vikingtiden?",
+        "en": "Where did Western Norway's farmers hold their Viking Age assembly?"
+      },
+      "place": {
+        "nb": "Flolid, Gulen",
+        "en": "Flolid, Gulen"
+      },
+      "year": 930,
+      "text": {
+        "nb": "Gulatinget ble trolig opprettet før år 930. Ifølge den eldste lovteksten møtte rundt 400 bønder hvert år. Tinget ble flyttet til Bergen, kanskje allerede før 1300.",
+        "en": "The Gulating was probably founded before 930. According to the oldest law text, around 400 farmers attended each year. The assembly later moved to Bergen, perhaps even before 1300."
+      },
+      "source": {
+        "name": "Store norske leksikon",
+        "url": "https://snl.no/Gulating"
+      },
+      "precision": "rough",
+      "note": "The assembly met in Gulen parish, but the exact site is not known; the point is the farm Flolid, which may have been the site and where the millennium monument stands. Koordinater: Kartverket stedsnavn: Floli (gard), Gulen"
+    },
+    {
+      "code": "mostratinget",
+      "theme": "historie",
+      "at": [
+        5.3817,
+        59.7011
+      ],
+      "title": {
+        "nb": "Kristenretten ble vedtatt",
+        "en": "The Christian law was adopted"
+      },
+      "question": {
+        "nb": "Hvor fikk Olav Haraldsson vedtatt kristenretten på tinget?",
+        "en": "Where did Olav Haraldsson have the Christian law adopted?"
+      },
+      "place": {
+        "nb": "Moster gamle kirke, Bømlo",
+        "en": "Moster Old Church, Bømlo"
+      },
+      "year": 1024,
+      "text": {
+        "nb": "Tinget ble holdt en gang i 1020-årene, muligens i 1024. Kongen og biskop Grimkjell fikk laget kristne lover for hele riket, men de eldste kildene til lovteksten er over hundre år yngre.",
+        "en": "The assembly was held in the 1020s, possibly in 1024. The king and Bishop Grimkjell had Christian laws drawn up for the whole realm, but the oldest sources for the text are over a century younger."
+      },
+      "source": {
+        "name": "Store norske leksikon",
+        "url": "https://snl.no/Mostertinget"
+      },
+      "precision": "near",
+      "note": "The assembly is placed by Moster church; the point is the old stone church, and the exact spot and year of the assembly are not certain. Koordinater: Wikidata Q4582982 (Moster gamle kirke), via no.wikipedia.org"
+    },
+    {
+      "code": "stiklestad",
+      "theme": "historie",
+      "at": [
+        11.56,
+        63.7969
+      ],
+      "title": {
+        "nb": "Olav den hellige falt i slag",
+        "en": "St. Olav fell in battle"
+      },
+      "question": {
+        "nb": "Hvor falt kong Olav Haraldsson i slag mot en bondehær?",
+        "en": "Where did King Olav Haraldsson fall in battle against a farmers' army?"
+      },
+      "place": {
+        "nb": "Stiklestad, Verdal",
+        "en": "Stiklestad, Verdal"
+      },
+      "year": 1030,
+      "text": {
+        "nb": "Slaget sto 29. juli, sannsynligvis i 1030. Snorre lar over 7000 bønder møte 3600 kongsmenn, men tallene er trolig altfor høye. Kongens hær kan ha talt bare noen hundre mann.",
+        "en": "The battle was fought on 29 July, probably in 1030. Snorri has over 7,000 farmers facing 3,600 king's men, but the numbers are likely far too high. The king's army may have counted only a few hundred."
+      },
+      "source": {
+        "name": "Store norske leksikon",
+        "url": "https://snl.no/Slaget_p%C3%A5_Stiklestad"
+      },
+      "precision": "near",
+      "note": "The point is Stiklestad church, which holds the stone the king is said to have leaned on; the battle site rests on the sagas rather than on archaeological finds. Koordinater: Wikidata Q4577363 (Stiklestad kirke), via no.wikipedia.org"
+    },
+    {
+      "code": "svartedauden",
+      "theme": "historie",
+      "at": [
+        5.31528,
+        60.39833
+      ],
+      "title": {
+        "nb": "Svartedauden kom i land",
+        "en": "The Black Death came ashore"
+      },
+      "question": {
+        "nb": "Hvor kom svartedauden i land med et skip i 1349?",
+        "en": "Where did the Black Death come ashore from a ship in 1349?"
+      },
+      "place": {
+        "nb": "Vågen, Bergen",
+        "en": "Vågen harbour, Bergen"
+      },
+      "year": 1349,
+      "text": {
+        "nb": "En islandsk prest skrev at pesten kom med et skip fra England som la til i Vågen. En senere kilde forteller at 80 lik kom til én kirke på en dag. Folk kalte pesten «den store mannedauden».",
+        "en": "An Icelandic priest wrote that the plague came on a ship from England that put in at Vågen. A later source tells of 80 bodies arriving at one church in a day. People called it \"the great death\"."
+      },
+      "source": {
+        "name": "Store norske leksikon",
+        "url": "https://snl.no/svartedauden"
+      },
+      "precision": "near",
+      "note": "The point is in Vågen, the harbour bay where the ship is said to have put in; where it lay is not known, and a disputed theory has the plague reaching Eastern Norway first. Koordinater: Wikidata Q2415618 (Vågen, Bergen), via no.wikipedia.org"
+    },
+    {
+      "code": "steinvikholm",
+      "theme": "historie",
+      "at": [
+        10.81321,
+        63.54378
+      ],
+      "title": {
+        "nb": "Erkebiskopens borg overga seg",
+        "en": "The archbishop's castle surrendered"
+      },
+      "question": {
+        "nb": "Hvor lå borgen erkebiskopen forlot da han rømte landet i 1537?",
+        "en": "Where was the castle the archbishop left when he fled Norway in 1537?"
+      },
+      "place": {
+        "nb": "Steinvikholm slott, Stjørdal",
+        "en": "Steinvikholm Castle, Stjørdal"
+      },
+      "year": 1537,
+      "text": {
+        "nb": "Erkebiskop Olav Engelbrektsson bygde borgen på en holme i fjorden og tok med seg Hellig Olavs skrin dit fra Nidarosdomen. Han rømte landet i 1537, og mennene han lot bli igjen, overga borgen samme år.",
+        "en": "Archbishop Olav Engelbrektsson built the castle on an islet in the fjord and brought St. Olav's shrine there from Nidaros Cathedral. He fled Norway in 1537, and the garrison he left behind gave it up the same year."
+      },
+      "source": {
+        "name": "Store norske leksikon",
+        "url": "https://snl.no/Steinvikholm"
+      },
+      "precision": "exact",
+      "note": "The point is on the castle ruin; note that the archbishop himself sailed from Trondheim, while the castle was his stronghold and the garrison's last stand. Koordinater: Wikidata Q1974677 (Steinvikholm slott), via no.wikipedia.org"
+    },
+    {
+      "code": "kringen",
+      "theme": "historie",
+      "at": [
+        9.54898,
+        61.7587
+      ],
+      "title": {
+        "nb": "Skotske leiesoldater ble stanset",
+        "en": "Scottish mercenaries were stopped"
+      },
+      "question": {
+        "nb": "Hvor gikk bøndene til angrep på de skotske leiesoldatene i 1612?",
+        "en": "Where did farmers attack the Scottish mercenaries in 1612?"
+      },
+      "place": {
+        "nb": "Kringen, Sel",
+        "en": "Kringen, Sel"
+      },
+      "year": 1612,
+      "text": {
+        "nb": "300–400 skotter var på vei til svensk tjeneste i Kalmarkrigen. Folketradisjonen har gjort George Sinclair til leder, men det var Alexander Ramsay, som ble sendt som fange til København.",
+        "en": "Some 300–400 Scots were on their way to fight for Sweden in the Kalmar War. Folk tradition made George Sinclair their leader, but it was Alexander Ramsay, who was sent to Copenhagen as a prisoner."
+      },
+      "source": {
+        "name": "Store norske leksikon",
+        "url": "https://snl.no/Skottetoget"
+      },
+      "precision": "near",
+      "note": "The ambush took place in the pass at Kringen in Sel; the point is Kartverket's place name Kringen, not a surveyed battlefield. Koordinater: Kartverket stedsnavn: Kringen (navnegard), Sel"
+    },
+    {
+      "code": "kongsberg",
+      "theme": "historie",
+      "at": [
+        9.59322,
+        59.65133
+      ],
+      "title": {
+        "nb": "Sølv ble funnet i fjellet",
+        "en": "Silver was found in the hills"
+      },
+      "question": {
+        "nb": "Hvor fant to gjeterbarn sølv i 1623?",
+        "en": "Where did two herding children find silver in 1623?"
+      },
+      "place": {
+        "nb": "Kongens gruve, Kongsberg",
+        "en": "The King's Mine, Kongsberg"
+      },
+      "year": 1623,
+      "text": {
+        "nb": "Christian 4. besøkte funnstedet våren 1624 og grunnla en bergstad. I 1770 hadde sølvverket 4075 ansatte, og driften varte helt til 1958.",
+        "en": "Christian IV visited the site in the spring of 1624 and founded a mining town. By 1770 the silver works employed 4,075 people, and mining went on until 1958."
+      },
+      "source": {
+        "name": "Store norske leksikon",
+        "url": "https://snl.no/Kongsberg_S%C3%B8lvverk"
+      },
+      "precision": "rough",
+      "note": "The point is Kongens gruve, the main mine of the silver works; the exact spot of the 1623 find was not verified. Koordinater: Kartverket stedsnavn: Kongens gruve, Kongsberg"
+    },
+    {
+      "code": "trolldomsprosessene",
+      "theme": "historie",
+      "at": [
+        31.09179,
+        70.36953
+      ],
+      "title": {
+        "nb": "Dømt til døden for trolldom",
+        "en": "Sentenced to death for witchcraft"
+      },
+      "question": {
+        "nb": "Hvor står minnestedet over ofrene for hekseprosessene i Finnmark?",
+        "en": "Where is the memorial to the victims of the Finnmark witch trials?"
+      },
+      "place": {
+        "nb": "Steilneset, Vardø",
+        "en": "Steilneset, Vardø"
+      },
+      "year": 1600,
+      "text": {
+        "nb": "Mellom 1600 og 1692 ble 91 mennesker dømt til døden for trolldom i Finnmark, 77 kvinner og 14 menn. Minnestedet ligger der henrettelsene trolig fant sted, og har én minnetavle for hver av dem. Det ble åpnet i 2011.",
+        "en": "Between 1600 and 1692, 91 people were sentenced to death for witchcraft in Finnmark: 77 women and 14 men. The memorial stands where the executions probably took place, with one plaque for each. It opened in 2011."
+      },
+      "source": {
+        "name": "Store norske leksikon",
+        "url": "https://snl.no/Steilneset_minnested"
+      },
+      "precision": "near",
+      "note": "The point is the Steilneset memorial, which stands where the executions probably took place; the trials themselves ran across Finnmark from 1600 to 1692. Koordinater: Wikidata Q1260955 (Steilneset minnested), via no.wikipedia.org"
+    },
+    {
+      "code": "karl-xii",
+      "theme": "historie",
+      "at": [
+        11.40254,
+        59.12089
+      ],
+      "title": {
+        "nb": "Sveriges krigerkonge ble skutt",
+        "en": "Sweden's warrior king was shot"
+      },
+      "question": {
+        "nb": "Hvor ble svenskekongen Karl 12. skutt under en beleiring i 1718?",
+        "en": "Where was King Charles XII of Sweden shot during a siege in 1718?"
+      },
+      "place": {
+        "nb": "Fredriksten festning, Halden",
+        "en": "Fredriksten Fortress, Halden"
+      },
+      "year": 1718,
+      "text": {
+        "nb": "Karl 12. hadde gått inn i Norge med rundt 40 000 mann da en kule traff ham 11. desember 1718. Ingen har klart å slå fast om skuddet kom fra festningen eller fra svenskenes egne rekker.",
+        "en": "Charles XII had invaded Norway with about 40,000 men when a bullet struck him on 11 December 1718. No one has been able to settle whether the shot came from the fortress or from the Swedish lines."
+      },
+      "source": {
+        "name": "Store norske leksikon",
+        "url": "https://snl.no/Karl_12."
+      },
+      "precision": "near",
+      "note": "He was hit in a Swedish siege trench outside the fortress; the point is the memorial to him beside the fortress, and the exact spot was not verified. Koordinater: OpenStreetMap Nominatim: Minnesmerke over Karl XII, Generalveien, Fredriksten, Halden"
+    },
+    {
+      "code": "lofthusreisingen",
+      "theme": "historie",
+      "at": [
+        8.37147,
+        58.25479
+      ],
+      "title": {
+        "nb": "Det store bondeopprøret begynte",
+        "en": "The great farmers' revolt began"
+      },
+      "question": {
+        "nb": "Hvor bodde bondelederen bak det store opprøret i 1786?",
+        "en": "Where did the leader of the great farmers' revolt of 1786 live?"
+      },
+      "place": {
+        "nb": "Lofthus, Lillesand",
+        "en": "Lofthus farm, Lillesand"
+      },
+      "year": 1786,
+      "text": {
+        "nb": "Christian Lofthuus klaget til kronprinsen i København to ganger i 1786. Han ble arrestert året etter og døde i lenker på Akershus i 1797. Høyesterett stadfestet dommen to år etter at han var død.",
+        "en": "Christian Lofthuus took his complaints to the crown prince in Copenhagen twice in 1786. Arrested the next year, he died in irons at Akershus in 1797. The Supreme Court upheld his sentence two years later."
+      },
+      "source": {
+        "name": "Store norske leksikon",
+        "url": "https://snl.no/Christian_Jensen_Lofthuus"
+      },
+      "precision": "near",
+      "note": "The revolt spread across Agder and Telemark; the point is the leader's farm Lofthus just outside Lillesand, where a memorial stone stands. Koordinater: Kartverket stedsnavn: Lofthus (gard), Lillesand"
+    },
+    {
+      "code": "grunnloven",
+      "theme": "historie",
+      "at": [
+        11.17083,
+        60.30083
+      ],
+      "title": {
+        "nb": "Grunnloven ble skrevet",
+        "en": "The Constitution was written"
+      },
+      "question": {
+        "nb": "Hvor ble Grunnloven skrevet?",
+        "en": "Where was the Norwegian Constitution written?"
+      },
+      "place": {
+        "nb": "Eidsvollsbygningen, Eidsvoll",
+        "en": "Eidsvoll Manor, Eidsvoll"
+      },
+      "year": 1814,
+      "text": {
+        "nb": "112 menn møttes fra 10. april 1814. Nord-Norge var ikke representert, for avstandene var for store og tiden for knapp. Grunnloven ble vedtatt 16. mai og datert og underskrevet dagen etter.",
+        "en": "112 men met from 10 April 1814. Northern Norway was not represented: the distances were too great and time too short. The Constitution was adopted on 16 May and dated and signed the day after."
+      },
+      "source": {
+        "name": "Store norske leksikon",
+        "url": "https://snl.no/Riksforsamlingen"
+      },
+      "precision": "exact",
+      "note": "The point is on Eidsvollsbygningen, the manor where the assembly met. Koordinater: Wikidata Q4584720 (Eidsvollsbygningen)"
+    },
+    {
+      "code": "mossekonvensjonen",
+      "theme": "historie",
+      "at": [
+        10.66944,
+        59.43944
+      ],
+      "title": {
+        "nb": "Avtalen med Sverige ble forhandlet",
+        "en": "The deal with Sweden was negotiated"
+      },
+      "question": {
+        "nb": "Hvor ble avtalen med Sverige forhandlet fram i august 1814?",
+        "en": "Where was the agreement with Sweden negotiated in August 1814?"
+      },
+      "place": {
+        "nb": "Konvensjonsgården, Moss",
+        "en": "Konvensjonsgården, Moss"
+      },
+      "year": 1814,
+      "text": {
+        "nb": "Christian Frederik lovet å abdisere og forlate landet, mens Norge fikk beholde Grunnloven i unionen. Hele avtalen er skrevet på fransk, så Karl Johan undertegnet som «Charles Jean».",
+        "en": "Christian Frederik promised to abdicate and leave the country, while Norway kept its Constitution within the union. The whole agreement is in French, so Karl Johan signed as \"Charles Jean\"."
+      },
+      "source": {
+        "name": "Store norske leksikon",
+        "url": "https://snl.no/Mossekonvensjonen"
+      },
+      "precision": "exact",
+      "note": "The point is on the main building of Moss Jernverk, where the Norwegian side negotiated and signed on 14 August; Karl Johan signed for Sweden in Fredrikstad. Koordinater: Wikidata Q145662 (Konvensjonsgården); Kartverket gives the same point"
+    },
+    {
+      "code": "kautokeino-opproret",
+      "theme": "historie",
+      "at": [
+        23.04555,
+        69.00333
+      ],
+      "title": {
+        "nb": "Samisk opprør mot øvrigheten",
+        "en": "Sami uprising against authority"
+      },
+      "question": {
+        "nb": "Hvor gikk en gruppe samer til angrep på handelsmann og lensmann i 1852?",
+        "en": "Where did a group of Sami attack the merchant and the sheriff in 1852?"
+      },
+      "place": {
+        "nb": "Kautokeino",
+        "en": "Kautokeino"
+      },
+      "year": 1852,
+      "text": {
+        "nb": "Handelsmannen og lensmannen ble drept 8. november 1852. To av lederne ble halshugget i Alta i 1854, og hodeskallene ble sendt til forskning. Først i 1997 ble de gitt tilbake og gravlagt.",
+        "en": "The merchant and the sheriff were killed on 8 November 1852. Two of the leaders were beheaded in Alta in 1854 and their skulls sent off for research. Only in 1997 were they returned and buried."
+      },
+      "source": {
+        "name": "Store norske leksikon",
+        "url": "https://snl.no/Kautokeino-oppr%C3%B8ret"
+      },
+      "precision": "near",
+      "note": "The attack was on the merchant's house and the parsonage in Kautokeino village; the point is today's church in the village, not the exact buildings. Koordinater: Wikidata Q1784073 (Kautokeino kirke), via no.wikipedia.org"
+    },
+    {
+      "code": "trollfjordslaget",
+      "theme": "historie",
+      "at": [
+        14.93608,
+        68.36275
+      ],
+      "title": {
+        "nb": "Fiskerne sloss mot dampskipene",
+        "en": "Fishermen fought the steamships"
+      },
+      "question": {
+        "nb": "Hvor brøt tusenvis av fiskere gjennom dampskipenes sperring i 1890?",
+        "en": "Where did thousands of fishermen break the steamship blockade in 1890?"
+      },
+      "place": {
+        "nb": "Trollfjorden, Hadsel",
+        "en": "Trollfjorden, Hadsel"
+      },
+      "year": 1890,
+      "text": {
+        "nb": "Dampskipsredere stengte fjorden med en stor not for å holde skreien for seg selv. 6. mars 1890 brøt flere tusen fiskere seg gjennom, og noen ble skåldet av varmt vann fra skipenes slanger.",
+        "en": "Steamship owners closed off the fjord with a huge net to keep the cod for themselves. On 6 March 1890 several thousand fishermen broke through, and some were scalded by hot water from the ships' hoses."
+      },
+      "source": {
+        "name": "Store norske leksikon",
+        "url": "https://snl.no/Trollfjordslaget"
+      },
+      "precision": "near",
+      "note": "The clash took place on the water in the fjord; the point is Kartverket's point for the fjord itself. Koordinater: Kartverket stedsnavn: Trollfjorden (fjord), Hadsel"
+    },
+    {
+      "code": "unionsopplosningen",
+      "theme": "historie",
+      "at": [
+        10.74,
+        59.91306
+      ],
+      "title": {
+        "nb": "Unionen med Sverige ble oppløst",
+        "en": "The union with Sweden was dissolved"
+      },
+      "question": {
+        "nb": "Hvor ble unionen med Sverige erklært oppløst 7. juni 1905?",
+        "en": "Where was the union with Sweden declared dissolved on 7 June 1905?"
+      },
+      "place": {
+        "nb": "Stortinget, Oslo",
+        "en": "The Storting building, Oslo"
+      },
+      "year": 1905,
+      "text": {
+        "nb": "Stortinget vedtok 7. juni 1905 å oppløse unionen, som hadde vart siden 1814. I folkeavstemningen 13. august stemte 368 208 ja og bare 184 nei. Over 85 prosent av dem som hadde stemmerett, deltok.",
+        "en": "On 7 June 1905 the Storting resolved to dissolve the union, which had lasted since 1814. In the referendum on 13 August, 368,208 voted yes and only 184 no. Turnout was over 85 per cent."
+      },
+      "source": {
+        "name": "Store norske leksikon",
+        "url": "https://snl.no/folkeavstemningen_om_unionsoppl%C3%B8sning_i_1905"
+      },
+      "precision": "exact",
+      "note": "The point is on the Storting building, the parliament's home since 1866, where the resolution was passed. Koordinater: Wikidata Q6515317 (Stortingsbygningen), via no.wikipedia.org"
+    },
+    {
+      "code": "hydro-notodden",
+      "theme": "historie",
+      "at": [
+        9.26081,
+        59.55644
+      ],
+      "title": {
+        "nb": "Gjødsel laget av luft",
+        "en": "Fertiliser made from air"
+      },
+      "question": {
+        "nb": "Hvor begynte Norsk Hydro å lage gjødsel av nitrogen fra luften i 1905?",
+        "en": "Where did Norsk Hydro start making fertiliser from nitrogen in the air in 1905?"
+      },
+      "place": {
+        "nb": "Hydroparken, Notodden",
+        "en": "Hydroparken, Notodden"
+      },
+      "year": 1905,
+      "text": {
+        "nb": "Fabrikken laget gjødsel av nitrogen fra luften ved hjelp av store mengder elektrisk kraft. Sam Eyde stiftet Norsk Hydro 2. desember 1905 med svensk, fransk og noe norsk kapital.",
+        "en": "The factory made fertiliser from nitrogen in the air, using huge amounts of electric power. Sam Eyde founded Norsk Hydro on 2 December 1905 with Swedish, French and some Norwegian capital."
+      },
+      "source": {
+        "name": "Store norske leksikon",
+        "url": "https://snl.no/Norsk_Hydro"
+      },
+      "precision": "near",
+      "note": "The point is Hydroparken, Hydro's old industrial site in Notodden; the position of the very first 1905 plant within the town was not verified. Koordinater: Kartverket stedsnavn: Hydroparken (industriområde), Notodden"
+    },
+    {
+      "code": "kroningen-1906",
+      "theme": "historie",
+      "at": [
+        10.3969,
+        63.4269
+      ],
+      "title": {
+        "nb": "Den siste kroningen i Norge",
+        "en": "Norway's last coronation"
+      },
+      "question": {
+        "nb": "Hvor ble kong Haakon 7. og dronning Maud kronet i 1906?",
+        "en": "Where were King Haakon VII and Queen Maud crowned in 1906?"
+      },
+      "place": {
+        "nb": "Nidarosdomen, Trondheim",
+        "en": "Nidaros Cathedral, Trondheim"
+      },
+      "year": 1906,
+      "text": {
+        "nb": "Statsminister Christian Michelsen og biskopen satte kronen på kongens hode sammen 22. juni 1906. To år senere strøk Stortinget kroningen fra Grunnloven, og ingen norsk konge er kronet siden.",
+        "en": "Prime Minister Christian Michelsen and the bishop placed the crown on the king's head together on 22 June 1906. Two years later the Storting removed coronation from the Constitution; no king has been crowned since."
+      },
+      "source": {
+        "name": "Store norske leksikon",
+        "url": "https://snl.no/kroning_-_Norge"
+      },
+      "precision": "exact",
+      "note": "The point is on Nidaros Cathedral, where the coronation took place. Koordinater: Wikidata Q215023 (Nidarosdomen), via no.wikipedia.org"
+    },
+    {
+      "code": "menstadslaget",
+      "theme": "historie",
+      "at": [
+        9.64066,
+        59.17224
+      ],
+      "title": {
+        "nb": "Arbeidere jaget statspolitiet",
+        "en": "Workers drove off the state police"
+      },
+      "question": {
+        "nb": "Hvor jaget 2000 arbeidere statspolitiet under lockouten i 1931?",
+        "en": "Where did 2,000 workers drive off the state police in 1931?"
+      },
+      "place": {
+        "nb": "Menstad, Skien",
+        "en": "Menstad, Skien"
+      },
+      "year": 1931,
+      "text": {
+        "nb": "Rundt 2000 demonstranter jaget 100 politifolk fra Hydros lasteplass 8. juni 1931. Regjeringen svarte med et gardekompani og fire marinefartøyer. Forsvarsministeren het Vidkun Quisling.",
+        "en": "About 2,000 demonstrators drove 100 policemen from Hydro's loading dock on 8 June 1931. The government answered with a company of the Royal Guard and four navy vessels. The defence minister was Vidkun Quisling."
+      },
+      "source": {
+        "name": "Store norske leksikon",
+        "url": "https://snl.no/Menstadslaget"
+      },
+      "precision": "near",
+      "note": "The clash was at Hydro's loading dock at Menstad; the point is Kartverket's point for the Menstad industrial area. Koordinater: Kartverket stedsnavn: Menstad (industriområde), Skien"
+    },
+    {
+      "code": "alta-aksjonen",
+      "theme": "historie",
+      "at": [
+        23.62028,
+        69.87333
+      ],
+      "title": {
+        "nb": "Lenket seg fast for å redde elva",
+        "en": "Chained up to save the river"
+      },
+      "question": {
+        "nb": "Hvor lenket demonstranter seg fast for å stanse kraftutbyggingen?",
+        "en": "Where did protesters chain themselves to stop the hydropower project?"
+      },
+      "place": {
+        "nb": "Stilla, Alta",
+        "en": "Stilla, Alta"
+      },
+      "year": 1979,
+      "text": {
+        "nb": "Anleggsveien ble blokkert første gang 5. juli 1979. Da leiren ble ryddet 14. januar 1981, måtte 600 politifolk til, og 532 demonstranter ble arrestert. Politiet hadde øvd på å kutte kjettinger.",
+        "en": "The construction road was first blocked on 5 July 1979. Clearing the camp on 14 January 1981 took 600 police officers, and 532 protesters were arrested. The police had practised cutting chains beforehand."
+      },
+      "source": {
+        "name": "Wikipedia",
+        "url": "https://no.wikipedia.org/wiki/Alta-saken"
+      },
+      "precision": "near",
+      "note": "The protest camp and blockade were at Stilla, where the construction road towards the dam site began; the point is the place name Stilla, not the exact barricade. Koordinater: Wikidata Q27971720 (Stilla, Alta); Kartverket stedsnavn gives the same point"
+    },
+    {
+      "code": "sametinget",
+      "theme": "historie",
+      "at": [
+        25.49611,
+        69.47083
+      ],
+      "title": {
+        "nb": "Sametinget ble åpnet",
+        "en": "The Sami Parliament was opened"
+      },
+      "question": {
+        "nb": "Hvor åpnet kong Olav det første Sametinget i 1989?",
+        "en": "Where did King Olav open the first Sami Parliament in 1989?"
+      },
+      "place": {
+        "nb": "Karasjok",
+        "en": "Karasjok"
+      },
+      "year": 1989,
+      "text": {
+        "nb": "Kong Olav åpnet Sametinget 9. oktober 1989, og tingets egen joik ble fremført for første gang. Rundt 5500 sto i valgmanntallet det året. Før valget i 2025 var tallet 25 676.",
+        "en": "King Olav opened the Sami Parliament on 9 October 1989, and its own joik was performed for the first time. About 5,500 people were on the electoral roll that year. Before the 2025 election there were 25,676."
+      },
+      "source": {
+        "name": "Store norske leksikon",
+        "url": "https://snl.no/Sametinget"
+      },
+      "precision": "near",
+      "note": "The opening was in Karasjok, but the parliament building the point marks was only opened in 2000; the 1989 venue in the village was not verified. Koordinater: Wikidata Q11999241 (Sametingsbygningen)"
+    },
+    {
+      "code": "osebergskipet",
+      "theme": "historie",
+      "at": [
+        10.44677,
+        59.3077
+      ],
+      "title": {
+        "nb": "Vikingskip med to kvinner gravd ut",
+        "en": "Viking ship with two women dug out"
+      },
+      "question": {
+        "nb": "Hvor ble vikingskipet med de to kvinnene gravd ut i 1904?",
+        "en": "Where was the Viking ship with the two women excavated in 1904?"
+      },
+      "place": {
+        "nb": "Oseberghaugen, Tønsberg",
+        "en": "The Oseberg mound, Tønsberg"
+      },
+      "year": 1904,
+      "text": {
+        "nb": "Skipet ble funnet i 1903 og gravd ut året etter. Det er rundt 22 meter langt, ble bygd omkring år 820 og ble gravlagt i 834 med to kvinner om bord. Gravrøvere hadde vært i haugen lenge før arkeologene.",
+        "en": "The ship was found in 1903 and excavated the next year. About 22 metres long, it was built around 820 and buried in 834 with two women on board. Grave robbers had been in the mound long before the archaeologists."
+      },
+      "source": {
+        "name": "Store norske leksikon",
+        "url": "https://snl.no/Osebergfunnet"
+      },
+      "precision": "exact",
+      "note": "The point is Kartverket's point for the burial mound on the Oseberg farm where the ship was excavated; Wikipedia's coordinates for the mound lie about 400 m away. Koordinater: Kartverket stedsnavn: Oseberghaugen (severdighet), Tønsberg"
+    }
+  ]
+}

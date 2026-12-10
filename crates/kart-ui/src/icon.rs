@@ -468,6 +468,20 @@ pub(crate) static ROUTE: Icon = Icon::new(
     ],
 );
 
+/// Et kalenderblad med en merket dag.
+pub(crate) static EVENTS: Icon = Icon::new(
+    BOX,
+    &[
+        Part::Area("M12 16h40v38h-40z"),
+        Part::Line("M12 27h40M22 10v10M42 10v10"),
+        Part::Dot(32.0, 41.0, 5.5),
+        Part::Speck(21.0, 36.0, 1.2),
+        Part::Speck(43.0, 36.0, 1.2),
+        Part::Speck(21.0, 46.0, 1.2),
+        Part::Speck(43.0, 46.0, 1.2),
+    ],
+);
+
 /// Veien i bredformat, til flisen som går over to kolonner.
 pub(crate) static ROUTE_WIDE: Icon = Icon::new(
     [300.0, 60.0],
