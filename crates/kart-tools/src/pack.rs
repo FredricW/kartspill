@@ -3,8 +3,9 @@
 
 use anyhow::{Context, Result, bail, ensure};
 use kart_core::pack::{
-    Arc, Board, Facts, Feature, Level, Lod, MapGeometry, Names, Pack, PackMeta, RoadCategory,
-    RoadKind, RoadLink, Roads, Section, Shape, Side, Source, encode_points,
+    Arc, Board, Citation, Facts, Feature, Level, Lod, MapGeometry, Names, Pack, PackMeta,
+    Precision, RoadCategory, RoadKind, RoadLink, Roads, Section, Shape, Side, Source, Story, Text,
+    encode_points,
 };
 use kart_core::projection::Projection;
 use serde_json::Value;
@@ -334,6 +335,9 @@ pub fn build(definition_path: &str, out_path: &str) -> Result<()> {
         }
     }
 
+    // Hendelser har også et `theme`, så et brett kan ta dem som hører sammen.
+    let mut themes: BTreeMap<(usize, String), String> = BTreeMap::new();
+
     // Punktnivåer: steder med navn, lagt oppå et flatenivå.
     let mut point_total = 0;
     for point_level in definition["point_levels"].as_array().into_iter().flatten() {
@@ -385,6 +389,39 @@ pub fn build(definition_path: &str, out_path: &str) -> Result<()> {
                 });
             }
         }
+        // Hendelser: steder med et spørsmål og en fortelling. Stedet står som
+        // lengde- og breddegrad i filen, og legges på kartet her.
+        let mut stories: BTreeMap<String, Story> = BTreeMap::new();
+        for (map_id, path) in point_level["events"].as_object().into_iter().flatten() {
+            let map = maps
+                .iter()
+                .position(|map| &map.id == map_id)
+                .with_context(|| format!("punktnivået {id} viser til ukjent kart {map_id}"))?;
+            let path = path.as_str().context("hendelsesfil uten sti")?;
+            let file: Value = serde_json::from_str(
+                &std::fs::read_to_string(path).with_context(|| path.to_string())?,
+            )?;
+            let events = file["events"]
+                .as_array()
+                .with_context(|| format!("{path} mangler events"))?;
+            for event in events {
+                let event = event_from(event)?;
+                let code = event.code;
+                let at = maps[map].projection.to_map(event.at[0], event.at[1]);
+                let [min_x, min_y, max_x, max_y] = maps[map].bounds;
+                ensure!(
+                    (min_x..=max_x).contains(&at[0]) && (min_y..=max_y).contains(&at[1]),
+                    "hendelsen {code} ligger utenfor kartet {map_id}"
+                );
+                ensure!(
+                    per_map[map].insert(code.clone(), at).is_none(),
+                    "to punkter har koden {code} på kartet {map_id}"
+                );
+                themes.insert((levels.len(), code.clone()), event.theme);
+                features.entry(code.clone()).or_insert(event.names);
+                stories.insert(code, event.story);
+            }
+        }
         ensure!(!features.is_empty(), "punktnivået {id} er tomt");
         let level = levels.len();
         for (map, positions) in per_map.iter().enumerate() {
@@ -411,7 +448,10 @@ pub fn build(definition_path: &str, out_path: &str) -> Result<()> {
                 .map(|(code, names)| {
                     Ok(Feature {
                         entity: registry.id(id, &code),
-                        facts: facts_of(&facts, id, &code)?,
+                        facts: Facts {
+                            story: stories.remove(&code),
+                            ..facts_of(&facts, id, &code)?
+                        },
                         code,
                         names,
                         parent: None,
@@ -466,14 +506,19 @@ pub fn build(definition_path: &str, out_path: &str) -> Result<()> {
         let mut all: Vec<u32> = (0..levels[level].features.len() as u32)
             .filter(|&feature| on_map.is_none_or(|on_map| on_map[feature as usize]))
             .collect();
-        // `theme` begrenser brettet til ett slag flater.
+        // `theme` begrenser brettet til ett slag flater eller hendelser.
         if let Some(theme) = board["theme"].as_str() {
             ensure!(
-                level == 0,
-                "brettet {id} har theme, men spør ikke om flater"
+                level == 0 || levels[level].backdrop.is_some(),
+                "brettet {id} har theme, men spør verken om flater eller steder"
             );
             all.retain(|&feature| {
-                units[&levels[0].features[feature as usize].code]["theme"] == theme
+                let code = &levels[level].features[feature as usize].code;
+                if level == 0 {
+                    units[code]["theme"] == theme
+                } else {
+                    themes.get(&(level, code.clone())).map(String::as_str) == Some(theme)
+                }
             });
         }
         // `min_size` tar bare dem kartet setter navnet på i minst denne
@@ -911,6 +956,116 @@ fn facts_of(facts: &Value, level: &str, code: &str) -> Result<Facts> {
             .flatten()
             .filter_map(|value| value.as_str().map(String::from))
             .collect(),
+        story: None,
+    })
+}
+
+/// Én hendelse i en hendelsesfil. Se `data/events/POLICY-hendelser.md`.
+struct Event {
+    code: String,
+    theme: String,
+    /// Lengde- og breddegrad i grader.
+    at: [f64; 2],
+    /// Tittelen på hendelsen.
+    names: Names,
+    story: Story,
+}
+
+fn event_from(value: &Value) -> Result<Event> {
+    let code = value["code"]
+        .as_str()
+        .context("hendelse uten kode")?
+        .to_string();
+    for key in value.as_object().into_iter().flatten().map(|(key, _)| key) {
+        ensure!(
+            [
+                "code",
+                "theme",
+                "at",
+                "title",
+                "question",
+                "place",
+                "year",
+                "text",
+                "source",
+                "precision",
+                "note"
+            ]
+            .contains(&key.as_str()),
+            "ukjent felt {key} i hendelsen {code}"
+        );
+    }
+    // Tekstene må få plass i kortene på en telefon.
+    let text = |key: &str, longest: usize| -> Result<Text> {
+        let read = |language: &str| -> Result<String> {
+            let text = value[key][language].as_str().unwrap_or_default().trim();
+            ensure!(
+                !text.is_empty(),
+                "hendelsen {code} mangler {key} på {language}"
+            );
+            ensure!(
+                text.chars().count() <= longest,
+                "{key} på {language} i hendelsen {code} er lengre enn {longest} tegn"
+            );
+            Ok(text.to_string())
+        };
+        Ok(Text {
+            nb: read("nb")?,
+            en: read("en")?,
+        })
+    };
+    let title = text("title", 40)?;
+    let [lon, lat] = point(&value["at"]).with_context(|| format!("hendelsen {code} mangler at"))?;
+    ensure!(
+        (-180.0..=180.0).contains(&lon) && (-90.0..=90.0).contains(&lat),
+        "hendelsen {code} har at utenfor kloden. Rekkefølgen er lengdegrad, breddegrad"
+    );
+    let source = &value["source"];
+    let url = source["url"].as_str().unwrap_or_default();
+    ensure!(
+        url.starts_with("https://"),
+        "kilden til hendelsen {code} er ikke en https-adresse"
+    );
+    let source_name = source["name"].as_str().unwrap_or_default();
+    ensure!(
+        !source_name.is_empty(),
+        "kilden til hendelsen {code} mangler navn"
+    );
+    Ok(Event {
+        theme: value["theme"]
+            .as_str()
+            .with_context(|| format!("hendelsen {code} mangler theme"))?
+            .to_string(),
+        at: [lon, lat],
+        names: Names {
+            nb: title.nb,
+            en: title.en,
+            alt: vec![],
+        },
+        story: Story {
+            question: text("question", 80)?,
+            place: text("place", 60)?,
+            year: match &value["year"] {
+                Value::Null => None,
+                year => Some(
+                    year.as_i64()
+                        .and_then(|year| i16::try_from(year).ok())
+                        .with_context(|| format!("hendelsen {code} har et ugyldig år"))?,
+                ),
+            },
+            text: text("text", 220)?,
+            source: Citation {
+                name: source_name.to_string(),
+                url: url.to_string(),
+            },
+            precision: match value["precision"].as_str() {
+                Some("exact") => Precision::Exact,
+                Some("near") => Precision::Near,
+                Some("rough") => Precision::Rough,
+                other => bail!("hendelsen {code} har ukjent precision {other:?}"),
+            },
+        },
+        code,
     })
 }
 
@@ -1066,5 +1221,70 @@ impl Registry {
         let root = serde_json::json!({ "next": self.next, "ids": self.ids });
         std::fs::write(&self.path, serde_json::to_string_pretty(&root)? + "\n")?;
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    fn event() -> Value {
+        json!({
+            "code": "braa-staven",
+            "theme": "popkultur",
+            "at": [10.666, 59.9636],
+            "title": {"nb": "Brå brakk staven", "en": "Brå broke his ski pole"},
+            "question": {"nb": "Hvor brakk Oddvar Brå staven?", "en": "Where did Oddvar Brå break his pole?"},
+            "place": {"nb": "Holmenkollen, Oslo", "en": "Holmenkollen, Oslo"},
+            "year": 1982,
+            "text": {"nb": "Norge og Sovjetunionen delte gullet.", "en": "Norway and the Soviet Union shared the gold."},
+            "source": {"name": "Store norske leksikon", "url": "https://snl.no/Oddvar_Br%C3%A5"},
+            "precision": "near",
+            "note": "Punktet er skistadion."
+        })
+    }
+
+    #[test]
+    fn an_event_becomes_a_title_and_a_story() {
+        let event = event_from(&event()).unwrap();
+        assert_eq!(event.code, "braa-staven");
+        assert_eq!(event.theme, "popkultur");
+        assert_eq!(event.at, [10.666, 59.9636]);
+        assert_eq!(event.names.nb, "Brå brakk staven");
+        assert_eq!(
+            event.story.question.en,
+            "Where did Oddvar Brå break his pole?"
+        );
+        assert_eq!(event.story.year, Some(1982));
+        assert_eq!(event.story.precision, Precision::Near);
+        assert_eq!(event.story.source.name, "Store norske leksikon");
+    }
+
+    #[test]
+    fn an_event_without_a_year_is_fine() {
+        let mut value = event();
+        value["year"] = Value::Null;
+        assert_eq!(event_from(&value).unwrap().story.year, None);
+    }
+
+    #[test]
+    fn a_faulty_event_is_refused() {
+        let broken: [fn(&mut Value); 6] = [
+            |event| event["text"]["en"] = json!(""),
+            |event| event["text"]["nb"] = json!("x".repeat(221)),
+            |event| event["source"]["url"] = json!("snl.no/Oddvar"),
+            |event| event["precision"] = json!("about"),
+            |event| event["at"] = json!([59.9636, 110.666]),
+            |event| event["trivia"] = json!("ukjent felt"),
+        ];
+        for (index, damage) in broken.into_iter().enumerate() {
+            let mut value = event();
+            damage(&mut value);
+            assert!(
+                event_from(&value).is_err(),
+                "feil nummer {index} slapp gjennom"
+            );
+        }
     }
 }

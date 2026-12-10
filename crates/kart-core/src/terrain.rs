@@ -124,6 +124,41 @@ impl Terrain {
         postcard::from_bytes(payload).map_err(|_| TerrainError::Corrupt)
     }
 
+    /// Lagene uten flater: hvilke lag som finnes, og for hvilke kart. Se
+    /// [`crate::pack::Pack::catalog`].
+    pub fn catalog(&self) -> Self {
+        Self {
+            name: self.name.clone(),
+            sources: self.sources.clone(),
+            regions: self
+                .regions
+                .iter()
+                .map(|region| Region {
+                    maps: region.maps.clone(),
+                    unit: region.unit,
+                    layers: region
+                        .layers
+                        .iter()
+                        .map(|layer| Layer {
+                            kind: layer.kind,
+                            vertices: Vec::new(),
+                            triangles: Vec::new(),
+                        })
+                        .collect(),
+                    roads: region
+                        .roads
+                        .iter()
+                        .map(|layer| RoadLayer {
+                            class: layer.class,
+                            vertices: Vec::new(),
+                            lines: Vec::new(),
+                        })
+                        .collect(),
+                })
+                .collect(),
+        }
+    }
+
     /// Høydene lagene deler landet ved, i meter over havet og i stigende
     /// rekkefølge.
     pub fn elevation_steps(&self) -> Vec<u16> {
@@ -375,6 +410,21 @@ mod tests {
         assert!(LoadedTerrain::from_region(&terrain.regions[0]).is_none());
         terrain.regions[0].layers[1].triangles = encode_triangles(&[0, 1]);
         assert!(LoadedTerrain::from_region(&terrain.regions[0]).is_none());
+    }
+
+    #[test]
+    fn a_catalog_keeps_the_road_classes_and_drops_the_lines() {
+        let terrain = tiny_terrain();
+        let catalog = terrain.catalog();
+        assert!(catalog.has_roads());
+        let classes = |terrain: &Terrain| -> Vec<RoadClass> {
+            let roads = terrain.regions.iter().flat_map(|region| &region.roads);
+            roads.map(|layer| layer.class).collect()
+        };
+        assert_eq!(classes(&catalog), classes(&terrain));
+        let mut roads = catalog.regions.iter().flat_map(|region| &region.roads);
+        assert!(roads.all(|layer| layer.vertices.is_empty() && layer.lines.is_empty()));
+        assert!(catalog.encode().len() < terrain.encode().len());
     }
 
     #[test]

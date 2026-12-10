@@ -598,6 +598,7 @@ egui kjenner igjen selve gestene. Kameramatematikken, tregheten og grensene ligg
 
 - **Bygg.** `trunk` bygger til statiske filer.
 - **Grafikk.** WebGPU når det finnes, ellers WebGL2.
+- **Oppstart.** Appen har bare katalogene i seg: navn, nivåer og brett. Kartpakker, terrenglag og emblemer hentes etter at forsiden er framme, og en runde venter på kartet sitt hvis det ikke har kommet. Mens appen selv hentes, tegner nettsiden merket, og åpningen fortsetter derfra.
 - **Offline.** En service worker lagrer app, kartpakker og skrift ved første besøk.
 - **Lagring.** Fremdrift i nettleserens lager.
 - **Publisering.** Hvilken som helst statisk vert.
@@ -605,7 +606,7 @@ egui kjenner igjen selve gestene. Kameramatematikken, tregheten og grensene ligg
 ## 13. Offline og personvern
 
 - **All data ligger i appen.** Kartpakker, skrift og tekster bygges inn. På web hentes de én gang og lagres.
-- **Appen har ingen nettverkskode.** `cargo-deny` forbyr nettverksbiblioteker i avhengighetene til appen, og CI stopper hvis ett kommer inn.
+- **Appen har ingen nettverkskode utenom dette.** Web-versjonen henter sine egne datafiler fra samme sted som siden, med nettleserens `fetch`. `cargo-deny` forbyr nettverksbiblioteker i avhengighetene til appen, og CI stopper hvis ett kommer inn.
 - **Hver utgivelse prøves i flymodus** på alle plattformer.
 - **Ingenting samles inn.** Fremdrift og innstillinger ligger bare på enheten.
 
@@ -913,3 +914,5 @@ Disse står åpne. Planen har et forslag til hver, så arbeidet kan starte uten 
 **Veimodus regner ruten i appen.** Europa-, riks- og fylkesveiene i N1000 henger sammen i ett nett med bilferjene, så ruter trenger verken nett eller en betalt tjeneste. Veinettet ligger i `MapGeometry::roads`, og `kart_core::route` finner raskeste vei mellom to steder med grove farter per veislag. Appen lager to brett for ruten og legger dem i pakken med `Section::Route`: kommunene veien går gjennom, og byene og tettstedene nærmere enn 2,5 km fra den. Stedene er punktnivået `sted`, som ikke har egne brett.
 
 **Fakta når svaret er gitt.** Hver forekomst kan ha `Facts` i pakken: folketall, areal, høyde, hovedstad og hvilke fylker den ligger i. `tools/pipeline/fakta.py` skriver dem til en faktafil per datasett, og `kart-tools pack` leser den. Kommunene har folketall og areal fra SSB, landene folketall fra Natural Earth og areal regnet fra kartet, naturflatene areal fra kartet og fylke fra kommuneflatene, og fjellene høyden fra N1000. Fylkene får summen av kommunene. `kart_ui::trivia` setter linjen sammen og legger til det appen kan regne ut selv: plassen på brettet etter høyde eller areal, kommunen og fylket et sted ligger i, og antall kommuner i et fylke. Linjen vises med svaret og blir stående som «Forrige» mens neste spørsmål stilles, så runden ikke stopper opp. Fjordene har ikke areal, fordi flatene er satt sammen av fjordkatalogens deler, og 339 av 565 fjell har ingen høyde i N1000.
+
+**Hendelser er steder med en fortelling.** Brettene under «Hendelser» spør hvor noe skjedde: sport og popkultur, film og TV spilt inn i Norge, og norsk historie. En hendelse er et punkt på nivået `hendelse` i Norge-pakken, med `Facts::story`: spørsmålet, stedet, året, en setning eller to og kilden teksten bygger på. Navnet til forekomsten er en kort tittel som ikke røper stedet. I «Finn» får spilleren spørsmålet og trykker på en av prikkene. I «Navngi» får spilleren en prikk og velger hva som skjedde der. Etter svaret står fortellingen med lenke til kilden, og runden venter på «Neste» i stedet for å gå videre selv. Hendelsene står i `data/events/norge.json` med lengde- og breddegrad, så de kan endres uten GDAL, og `Precision` sier hvor godt punktet treffer. Valgene står i `data/events/POLICY-hendelser.md`.

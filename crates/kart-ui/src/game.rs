@@ -11,7 +11,7 @@ use kart_core::game::{Action, Clue, Effect, FULL_POINTS, Mode, Phase, Session, S
 use kart_core::graticule::{self, Axis, Circle};
 use kart_core::map::LoadedMap;
 use kart_core::outline::{self, Ring};
-use kart_core::pack::{Pack, Section, Side};
+use kart_core::pack::{Pack, Precision, Section, Side, Story};
 use kart_core::route::Route;
 use kart_core::terrain::LoadedTerrain;
 use kart_render::{FLOODS, Flood, Gathering, MapRenderer, OutlineStyle};
@@ -121,6 +121,8 @@ pub struct Game {
     route: Option<Arc<Route>>,
     /// Om brettet spør om steder og ikke flater.
     points: bool,
+    /// Om brettet spør om hendelser, som har en fortelling og ikke et navn.
+    stories: bool,
     /// Flatene som hører til brettet og derfor får farge.
     area_in_board: Arc<Vec<bool>>,
     /// Midten av brikken hver minste enhet hører til når kartet samles:
@@ -178,6 +180,8 @@ pub struct Game {
     toast_feature: Option<u32>,
     /// Navnet på forekomsten i meldingen, og fakta om den.
     trivia: Option<(String, String)>,
+    /// Hendelsen det fortelles om under svaret.
+    told: Option<u32>,
     /// Faktaene om forrige forekomst. De blir stående mens neste spørsmål
     /// stilles, så de kan leses uten at runden stopper opp.
     previous: Option<String>,
@@ -222,6 +226,13 @@ impl Game {
         let level = board.level;
         let area_level = pack.area_level(level);
         let points = area_level != level;
+        let stories = {
+            let features = &pack.levels.get(level as usize)?.features;
+            board
+                .features
+                .iter()
+                .any(|&feature| features[feature as usize].facts.story.is_some())
+        };
         let map = Arc::new(LoadedMap::from_pack(&pack, board.map as usize)?);
         let feature_count = pack.levels.get(level as usize)?.features.len();
         let area_count = pack.levels.get(area_level as usize)?.features.len();
@@ -384,6 +395,7 @@ impl Game {
             tints,
             route: None,
             points,
+            stories,
             area_in_board: Arc::new(area_in_board),
             pieces: Arc::new(pieces),
             gather,
@@ -418,7 +430,9 @@ impl Game {
             previous: None,
             advance_at: None,
             text: String::new(),
-            typing,
+            // En hendelse har en tittel, ikke et navn å skrive.
+            typing: typing && !stories,
+            told: None,
             started: None,
             needs_upload: true,
             clear: None,
@@ -461,6 +475,33 @@ impl Game {
 
     fn name(&self, lang: Lang, feature: u32) -> &str {
         lang.name(&self.pack.levels[self.session.level as usize].features[feature as usize].names)
+    }
+
+    /// Fortellingen om forekomsten, når den er en hendelse.
+    fn story(&self, feature: u32) -> Option<&Story> {
+        let features = &self.pack.levels[self.session.level as usize].features;
+        features[feature as usize].facts.story.as_ref()
+    }
+
+    /// Det svaret kalles i meldingen under kartet. En hendelse det ble spurt
+    /// om med et spørsmål, svares med stedet. Ellers er det navnet.
+    fn answer(&self, lang: Lang, feature: u32) -> &str {
+        match (self.story(feature), self.session.config.mode) {
+            (Some(story), Mode::Find) => lang.text(&story.place),
+            _ => self.name(lang, feature),
+        }
+    }
+
+    /// Viser det spillet vet om svaret: fortellingen om en hendelse, og
+    /// ellers linjen med fakta.
+    fn tell(&mut self, lang: Lang, feature: u32) {
+        self.previous = None;
+        if self.story(feature).is_some() {
+            self.told = Some(feature);
+            self.trivia = None;
+        } else {
+            self.trivia = self.trivia(lang, feature);
+        }
     }
 
     fn trivia(&self, lang: Lang, feature: u32) -> Option<(String, String)> {
@@ -577,14 +618,14 @@ impl Game {
                         format!(
                             "{} {}",
                             lang.pick("Riktig!", "Correct!"),
-                            self.name(lang, feature)
+                            self.answer(lang, feature)
                         )
                     };
                     self.toast = Some((text, true));
                     self.toast_feature = Some(feature);
-                    self.trivia = self.trivia(lang, feature);
-                    self.previous = None;
-                    self.advance_at = Some(now + ADVANCE_SECONDS);
+                    self.tell(lang, feature);
+                    // En fortelling skal leses. Da går spilleren videre selv.
+                    self.advance_at = self.told.is_none().then_some(now + ADVANCE_SECONDS);
                     self.marks.solve(feature);
                 }
                 Effect::Pinned { feature, pin } => {
@@ -602,8 +643,7 @@ impl Game {
                     );
                     self.toast = Some((text, pin.close()));
                     self.toast_feature = Some(feature);
-                    self.trivia = self.trivia(lang, feature);
-                    self.previous = None;
+                    self.tell(lang, feature);
                     let place = self.anchor(feature);
                     if pin.close() {
                         self.marks.solve(feature);
@@ -622,7 +662,7 @@ impl Game {
                             format!(
                                 "{} {}",
                                 lang.pick("Det var", "That was"),
-                                self.name(lang, picked)
+                                self.answer(lang, picked)
                             )
                         }
                         (Mode::Find, None) => lang
@@ -639,12 +679,11 @@ impl Game {
                     let text = format!(
                         "{} {}",
                         lang.pick("Riktig svar:", "The answer:"),
-                        self.name(lang, feature)
+                        self.answer(lang, feature)
                     );
                     self.toast = Some((text, false));
                     self.toast_feature = Some(feature);
-                    self.trivia = self.trivia(lang, feature);
-                    self.previous = None;
+                    self.tell(lang, feature);
                     self.marks.reveal(feature);
                     // En nål som ikke ble satt, har ingen avstand å vise.
                     self.pin = None;
@@ -665,6 +704,7 @@ impl Game {
         self.focus = None;
         self.marks.next();
         self.tapped = None;
+        self.told = None;
         self.pin = None;
         self.previous = self
             .trivia
@@ -1387,6 +1427,8 @@ impl Game {
         let (asked, flashing) = (self.asked(), self.marks.flashing());
         let board = &self.pack.boards[self.session.config.board];
         let last = self.session.outcomes.last().map(|outcome| outcome.feature);
+        // Lappene tegnes til slutt, så ingen prikk havner oppå en lapp.
+        let mut plates = Vec::new();
         let pinning = self.session.config.mode == Mode::Pin;
         let answered = matches!(self.session.phase, Phase::Answered { .. });
         // Streken fra nålen til stedet den skulle stått ligger under prikkene.
@@ -1475,8 +1517,6 @@ impl Game {
                 };
                 // Lappen til det siste svaret kommer fram nedenfra.
                 let arrived = self.marks.arrived(feature);
-                let mut painter = painter.clone();
-                painter.set_opacity(shown * arrived);
                 let below = below + vec2(0.0, 6.0 * (1.0 - arrived));
                 let galley = painter.layout_no_wrap(
                     self.name(lang, feature).to_uppercase(),
@@ -1484,15 +1524,25 @@ impl Game {
                     palette.ink,
                 );
                 let plate = Rect::from_center_size(at + below, galley.size() + vec2(10.0, 6.0));
-                painter.rect(
-                    plate,
-                    theme::LABEL_RADIUS,
-                    palette.card,
-                    Stroke::new(1.0, state_color),
-                    egui::StrokeKind::Inside,
-                );
-                painter.galley(plate.center() - galley.size() / 2.0, galley, palette.ink);
+                // En lang lapp nær kanten skyves inn, så hele kan leses.
+                let inside = rect.shrink(6.0);
+                let push =
+                    (inside.min.x - plate.min.x).max(0.0) - (plate.max.x - inside.max.x).max(0.0);
+                let plate = plate.translate(vec2(push, 0.0));
+                plates.push((plate, galley, state_color, arrived));
             }
+        }
+        for (plate, galley, line, arrived) in plates {
+            let mut painter = painter.clone();
+            painter.set_opacity(shown * arrived);
+            painter.rect(
+                plate,
+                theme::LABEL_RADIUS,
+                palette.card,
+                Stroke::new(1.0, line),
+                egui::StrokeKind::Inside,
+            );
+            painter.galley(plate.center() - galley.size() / 2.0, galley, palette.ink);
         }
         self.marks.pings(&painter, place, palette);
         if let Some((at, age)) = self.pin {
@@ -1623,6 +1673,25 @@ impl Game {
                                     };
                                     ui.label(egui::RichText::new(text).strong().size(16.0));
                                 }
+                                (Mode::Find | Mode::Pin, Some(question))
+                                    if self.story(question.feature).is_some() =>
+                                {
+                                    let story = self.story(question.feature);
+                                    let text = story.map_or("", |story| lang.text(&story.question));
+                                    ui.label(egui::RichText::new(text).strong().size(16.0));
+                                }
+                                (Mode::Name, Some(question))
+                                    if self.story(question.feature).is_some() =>
+                                {
+                                    ui.label(
+                                        egui::RichText::new(
+                                            lang.pick("Hva skjedde her?", "What happened here?")
+                                                .to_uppercase(),
+                                        )
+                                        .strong()
+                                        .size(18.0),
+                                    );
+                                }
                                 (Mode::Find | Mode::Pin, Some(question)) => {
                                     ui.horizontal_wrapped(|ui| {
                                         ui.spacing_mut().item_spacing.x = 5.0;
@@ -1661,6 +1730,41 @@ impl Game {
                 });
             });
         (quit, area.response.rect)
+    }
+
+    /// Fortellingen om en hendelse under svaret: stedet, hva som skjedde, og
+    /// en lenke til kilden.
+    fn story_ui(&self, ui: &mut egui::Ui, lang: Lang, palette: &Palette, feature: u32) {
+        let Some(story) = self.story(feature) else {
+            return;
+        };
+        let soft = |text: String| egui::RichText::new(text).small().color(palette.ink_soft);
+        // I «Finn» står stedet alt i meldingen over.
+        let mut where_and_when = Vec::new();
+        if matches!(self.session.config.mode, Mode::Name | Mode::Pin) {
+            where_and_when.push(lang.text(&story.place).to_string());
+        }
+        if let Some(year) = story.year {
+            where_and_when.push(year.to_string());
+        }
+        if story.precision == Precision::Rough {
+            where_and_when.push(lang.pick("omtrentlig sted", "approximate spot").to_string());
+        }
+        if !where_and_when.is_empty() {
+            ui.label(soft(where_and_when.join(" · ")));
+        }
+        ui.label(lang.text(&story.text));
+        ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().item_spacing.x = 4.0;
+            ui.label(soft(lang.pick("Kilde:", "Source:").to_string()));
+            let name = egui::RichText::new(&story.source.name)
+                .small()
+                .underline()
+                .color(palette.accent);
+            ui.add(
+                egui::Hyperlink::from_label_and_url(name, &story.source.url).open_in_new_tab(true),
+            );
+        });
     }
 
     /// Knappen over svarene som fører kameraet tilbake til forekomsten: et
@@ -1745,6 +1849,9 @@ impl Game {
                     if let Some(facts) = facts {
                         ui.label(egui::RichText::new(facts).small().color(palette.ink_soft));
                     }
+                    if let Some(feature) = self.told {
+                        self.story_ui(ui, lang, palette, feature);
+                    }
                     match self.session.phase {
                         Phase::Asking => match self.session.config.mode {
                             Mode::Find => {
@@ -1826,9 +1933,15 @@ impl Game {
                                     .question()
                                     .map(|q| q.options.clone())
                                     .unwrap_or_default();
-                                let button_width = (width - 28.0 - 10.0) / 2.0;
+                                // Titlene på hendelser er lange, så de står
+                                // under hverandre.
+                                let columns = if self.stories { 1 } else { 2 };
+                                let button_width = match columns {
+                                    1 => width - 28.0,
+                                    _ => (width - 28.0 - 10.0) / 2.0,
+                                };
                                 egui::Grid::new("options")
-                                    .num_columns(2)
+                                    .num_columns(columns)
                                     .spacing(vec2(10.0, 10.0))
                                     .show(ui, |ui| {
                                         for (index, &feature) in options.iter().enumerate() {
@@ -1841,7 +1954,7 @@ impl Game {
                                             if ui.add(button).clicked() {
                                                 action = Some(Action::Choose(index));
                                             }
-                                            if index % 2 == 1 {
+                                            if (index + 1) % columns == 0 {
                                                 ui.end_row();
                                             }
                                         }

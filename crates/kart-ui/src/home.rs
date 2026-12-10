@@ -30,6 +30,8 @@ pub(crate) enum Theme {
     Lakes,
     Islands,
     Glaciers,
+    /// Steder der noe skjedde, spurt etter med et spørsmål.
+    Events,
     Route,
     Countries,
     Capitals,
@@ -38,7 +40,7 @@ pub(crate) enum Theme {
 }
 
 impl Theme {
-    const NORWAY: [Self; 11] = [
+    const NORWAY: [Self; 12] = [
         Self::Counties,
         Self::Municipalities,
         Self::CountyArms,
@@ -49,6 +51,7 @@ impl Theme {
         Self::Lakes,
         Self::Islands,
         Self::Glaciers,
+        Self::Events,
         Self::Route,
     ];
     const WORLD: [Self; 3] = [Self::Countries, Self::Capitals, Self::Flags];
@@ -95,6 +98,7 @@ impl Theme {
             "kommune" => Self::Municipalities,
             "by" => Self::Towns,
             "fjell" => Self::Mountains,
+            "hendelse" => Self::Events,
             "land" => Self::Countries,
             "hovedstad" => Self::Capitals,
             _ => match board.id.split('-').next()? {
@@ -120,6 +124,7 @@ impl Theme {
             Self::Lakes => lang.pick("Innsjøer", "Lakes"),
             Self::Islands => lang.pick("Øyer", "Islands"),
             Self::Glaciers => lang.pick("Isbreer", "Glaciers"),
+            Self::Events => lang.pick("Hendelser", "Events"),
             Self::Route => lang.pick("Vei", "Road"),
             Self::Countries => lang.pick("Land", "Countries"),
             Self::Capitals => lang.pick("Hovedsteder", "Capitals"),
@@ -139,6 +144,7 @@ impl Theme {
             Self::Lakes => &icon::LAKES,
             Self::Islands => &icon::ISLANDS,
             Self::Glaciers => &icon::GLACIERS,
+            Self::Events => &icon::EVENTS,
             Self::Route => &icon::ROUTE,
             Self::Countries => &icon::COUNTRIES,
             Self::Capitals => &icon::CAPITALS,
@@ -159,6 +165,7 @@ impl Theme {
             Self::Lakes => (0x4fd6be, 0x0f7a6a),
             Self::Islands => (0xc3e88d, 0x56781a),
             Self::Glaciers => (0xb4f9f8, 0x4a7d92),
+            Self::Events => (0xffb86b, 0xa8501c),
             Self::Route => (0xf7768e, 0xc23a50),
             Self::Countries => (0x9ece6a, 0x2f7d3a),
             Self::Capitals => (0xff86d0, 0xb02a86),
@@ -511,7 +518,20 @@ impl App {
         let mode = self.mode(theme);
         // Satt når temaet spør med flagg eller våpen.
         let emblem = self.clue_kind(theme);
+        let events = theme == Theme::Events;
         let hint = match (emblem, mode, self.settings.typing) {
+            (_, Mode::Find, _) if events => lang.pick(
+                "Du får et spørsmål og trykker der det skjedde.",
+                "You get a question and tap where it happened.",
+            ),
+            (_, Mode::Name, _) if events => lang.pick(
+                "Du får et sted og velger hva som skjedde der.",
+                "You get a place and pick what happened there.",
+            ),
+            (_, Mode::Pin, _) if events => lang.pick(
+                "Du får et spørsmål og setter en nål så nær du kan. Stedene vises ikke, og avstanden gir poengene.",
+                "You get a question and place a pin as close as you can. The places are hidden, and the distance gives the points.",
+            ),
             (_, Mode::Pin, _) => lang.pick(
                 "Du får et navn og setter en nål så nær du kan. Stedene vises ikke, og avstanden gir poengene.",
                 "You get a name and place a pin as close as you can. The places are hidden, and the distance gives the points.",
@@ -554,7 +574,8 @@ impl App {
             ),
         };
         ui.label(egui::RichText::new(hint).small().color(palette.ink_soft));
-        if mode == Mode::Name {
+        // En hendelse har ikke et navn å skrive.
+        if mode == Mode::Name && !events {
             theme::card(palette).show(ui, |ui| {
                 ui.set_width(ui.available_width());
                 let name = lang.pick("Skriv svaret selv", "Type the answer");
@@ -986,5 +1007,30 @@ mod tests {
                 "{theme:?} mangler brett"
             );
         }
+    }
+
+    /// Spørsmålet og fortellingen er det et hendelsesbrett spiller på, så
+    /// alle hendelsene må ha dem.
+    #[test]
+    fn every_shipped_event_has_a_story() {
+        let path = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../assets/packs/norge-2026.kartpack"
+        );
+        let pack = Pack::decode(&std::fs::read(path).unwrap()).unwrap();
+        let mut boards = 0;
+        for board in &pack.boards {
+            if Theme::of(&pack, board) != Some(Theme::Events) {
+                continue;
+            }
+            boards += 1;
+            assert!(board.features.len() >= 15, "{} er for lite", board.id);
+            for &feature in &board.features {
+                let feature = &pack.levels[board.level as usize].features[feature as usize];
+                let story = feature.facts.story.as_ref();
+                assert!(story.is_some(), "{} mangler fortelling", feature.code);
+            }
+        }
+        assert_eq!(boards, 3);
     }
 }

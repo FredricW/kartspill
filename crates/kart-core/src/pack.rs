@@ -10,7 +10,7 @@ use serde::{Deserialize, Serialize};
 use crate::projection::Projection;
 
 pub const MAGIC: &[u8; 8] = b"KARTPACK";
-pub const FORMAT_VERSION: u16 = 7;
+pub const FORMAT_VERSION: u16 = 8;
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Pack {
@@ -87,6 +87,49 @@ pub struct Facts {
     /// Områdene forekomsten ligger i, for eksempel fylker. Det den har mest
     /// av seg i, står først.
     pub within: Vec<String>,
+    /// Satt når forekomsten er en hendelse og ikke et sted med eget navn.
+    pub story: Option<Story>,
+}
+
+/// En hendelse som skjedde et sted. Navnet til forekomsten er en kort
+/// tittel på hendelsen, som «Brå brakk staven», og røper ikke stedet.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Story {
+    /// Spørsmålet spilleren får i stedet for navnet.
+    pub question: Text,
+    /// Stedet det skjedde, som «Holmenkollen, Oslo».
+    pub place: Text,
+    pub year: Option<i16>,
+    /// En setning eller to om hendelsen, vist når svaret er gitt.
+    pub text: Text,
+    pub source: Citation,
+    pub precision: Precision,
+}
+
+/// En tekst på bokmål og engelsk.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Text {
+    pub nb: String,
+    pub en: String,
+}
+
+/// Siden opplysningene om en hendelse er hentet fra.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Citation {
+    pub name: String,
+    pub url: String,
+}
+
+/// Hvor godt punktet på kartet treffer stedet der hendelsen skjedde.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Precision {
+    /// Bygningen, anlegget eller minnesmerket selv.
+    #[default]
+    Exact,
+    /// Riktig bygd, bukt eller dalside, innen et par kilometer.
+    Near,
+    /// Stedet er ukjent, omstridt eller et større område. Punktet står for det.
+    Rough,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -246,6 +289,42 @@ impl Pack {
         }
         postcard::from_bytes(payload).map_err(|_| PackError::Corrupt)
     }
+
+    /// Pakken uten geometri: navn, nivåer og brett, men ingen flater, grenser,
+    /// etikettpunkt eller veier. Det er nok til å vise menyene. På web ligger
+    /// katalogen i appen, og hele pakken hentes etterpå.
+    pub fn catalog(&self) -> Self {
+        Self {
+            meta: self.meta.clone(),
+            levels: self.levels.clone(),
+            maps: self
+                .maps
+                .iter()
+                .map(|map| MapGeometry {
+                    id: map.id.clone(),
+                    projection: map.projection,
+                    unit: map.unit,
+                    bounds: map.bounds,
+                    lods: Vec::new(),
+                    anchors: Vec::new(),
+                    // Et tomt veinett sier fortsatt at kartet har veier.
+                    roads: map.roads.as_ref().map(|_| Roads {
+                        vertices: Vec::new(),
+                        links: Vec::new(),
+                    }),
+                })
+                .collect(),
+            boards: self.boards.clone(),
+        }
+    }
+}
+
+/// Et fingeravtrykk av en fil (FNV-1a, 64 bit). Appen på web bruker det til
+/// å se at en fil den har hentet, er den katalogen ble laget av.
+pub fn fingerprint(bytes: &[u8]) -> u64 {
+    bytes.iter().fold(0xcbf2_9ce4_8422_2325, |hash, &byte| {
+        (hash ^ u64::from(byte)).wrapping_mul(0x0000_0100_0000_01b3)
+    })
 }
 
 /// Gjør kartkoordinater om til delta-kodede heltall.
@@ -369,6 +448,24 @@ pub(crate) mod tests {
         let mut bytes = tiny_pack().encode();
         bytes[8] = 99;
         assert_eq!(Pack::decode(&bytes), Err(PackError::UnsupportedFormat(99)));
+    }
+
+    #[test]
+    fn a_catalog_keeps_the_menus_and_drops_the_geometry() {
+        let pack = tiny_pack();
+        let catalog = pack.catalog();
+        assert_eq!(catalog.levels, pack.levels);
+        assert_eq!(catalog.boards, pack.boards);
+        assert_eq!(catalog.maps.len(), pack.maps.len());
+        assert!(catalog.maps.iter().all(|map| map.lods.is_empty()));
+        assert!(catalog.encode().len() < pack.encode().len());
+    }
+
+    #[test]
+    fn a_fingerprint_follows_the_bytes() {
+        assert_eq!(fingerprint(b""), 0xcbf2_9ce4_8422_2325);
+        assert_eq!(fingerprint(b"a"), 0xaf63_dc4c_8601_ec8c);
+        assert_ne!(fingerprint(b"ab"), fingerprint(b"ba"));
     }
 
     #[test]
