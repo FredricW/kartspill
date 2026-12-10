@@ -173,6 +173,14 @@ fn glinted(color: vec4<f32>, at: vec2<f32>, takes: f32) -> vec4<f32> {
     return mix(lifted, vec4<f32>(color.a), GLINT_WHITE * light);
 }
 
+// Hvor mye av lysningen et sted tar imot etter hvor dempet kartet er der:
+// alt på brettet, og ingenting et lite stykke utenfor. Strekene og terrenget
+// vet ikke selv om de ligger på brettet.
+fn undimmed(fade: vec2<f32>) -> f32 {
+    let gone = textureSampleLevel(fade_amount, fade_sampler, fade, 0.0).r;
+    return clamp(1.0 - gone * 10.0, 0.0, 1.0);
+}
+
 struct FillOutput {
     @builtin(position) position: vec4<f32>,
     @location(0) @interpolate(flat) color: vec4<f32>,
@@ -231,7 +239,8 @@ fn vs_fill(@location(0) position: vec2<f32>, @location(1) feature: u32) -> FillO
 
 @fragment
 fn fs_fill(in: FillOutput) -> @location(0) vec4<f32> {
-    let color = glinted(flooded(in.color, in.before, in.flood, in.at), in.at, in.lit);
+    let takes = in.lit * undimmed(in.fade);
+    let color = glinted(flooded(in.color, in.before, in.flood, in.at), in.at, takes);
     return faded(color * in.shown, in.fade, in.position.xy);
 }
 
@@ -295,10 +304,7 @@ fn vs_line(
 
 @fragment
 fn fs_line(in: LineOutput) -> @location(0) vec4<f32> {
-    // Strekene tar imot lyset der kartet rundt brettet ikke er dempet.
-    let gone = textureSampleLevel(fade_amount, fade_sampler, in.fade, 0.0).r;
-    let takes = clamp(1.0 - gone * 10.0, 0.0, 1.0);
-    return faded(glinted(in.color, in.at, takes) * in.shown, in.fade, in.position.xy);
+    return faded(glinted(in.color, in.at, undimmed(in.fade)) * in.shown, in.fade, in.position.xy);
 }
 
 struct OutlineOutput {

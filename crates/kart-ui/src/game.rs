@@ -66,6 +66,8 @@ const CHEER_POP: f32 = 0.45;
 const CHEER_PEAK: f32 = 0.18;
 /// Fronten bremser litt mot slutten. 1 er jevn fart, 2 stanser helt.
 const CHEER_SLOWING: f32 = 1.5;
+/// Lyset dør ut over så stor del av tiden, til slutt.
+const CHEER_FADING: f32 = 0.3;
 /// Så langt utenfor plassen sin står kortene før de glir inn.
 const CARD_SLIDE: f32 = 70.0;
 /// Hvor langt kartet må være samlet før kameraet går til det spørsmålet
@@ -882,7 +884,8 @@ impl Game {
             // Fronten går forbi ytterkanten, så hele lyset kommer ut.
             radius: (reach + width) * (1.0 - left.powf(CHEER_SLOWING)),
             width,
-            strength: CHEER_LIGHT,
+            // Lyset dør ut mot slutten, så ingenting står igjen og lyser.
+            strength: CHEER_LIGHT * (left / CHEER_FADING).min(1.0),
         }
     }
 
@@ -1334,7 +1337,10 @@ impl Game {
             self.inspect(lang, picked);
             ctx.request_repaint();
         }
+        // Tasten som gikk videre fra siste svar skal ikke også starte på nytt,
+        // så den gjelder først når lysningen er over.
         if self.done.is_some()
+            && self.cheer.is_none()
             && !leaving
             && enter
             && ctx.memory(|memory| memory.focused().is_none())
@@ -1986,9 +1992,9 @@ impl Game {
             return;
         };
         let soft = |text: String| egui::RichText::new(text).small().color(palette.ink_soft);
-        // I «Finn» står stedet alt i meldingen over.
+        // I «Finn» står stedet alt i meldingen over, så lenge runden varer.
         let mut where_and_when = Vec::new();
-        if matches!(self.session.config.mode, Mode::Name | Mode::Pin) {
+        if matches!(self.session.config.mode, Mode::Name | Mode::Pin) || self.done.is_some() {
             where_and_when.push(lang.text(&story.place).to_string());
         }
         if let Some(year) = story.year {
