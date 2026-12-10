@@ -193,7 +193,7 @@ pub fn device_descriptor(
 ) -> eframe::egui_wgpu::wgpu::DeviceDescriptor<'static> {
     use eframe::egui_wgpu::wgpu;
     wgpu::DeviceDescriptor {
-        label: Some("kartspill"),
+        label: Some("stedsans"),
         required_limits: wgpu::Limits::downlevel_webgl2_defaults()
             .using_resolution(adapter.limits()),
         ..Default::default()

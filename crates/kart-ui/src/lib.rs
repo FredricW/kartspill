@@ -26,7 +26,7 @@ use kart_core::pack::{Pack, Section};
 use kart_core::terrain::{LayerKind, LoadedTerrain, Terrain};
 use serde::{Deserialize, Serialize};
 
-pub use brand::NAME;
+pub use brand::{NAME, app_icon};
 pub use kart_render::MapRenderer;
 use motion::Entrance;
 use text::Lang;

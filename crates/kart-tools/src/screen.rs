@@ -221,52 +221,10 @@ pub fn screen(out_path: &str, options: &Options) -> Result<()> {
         last = pass(&mut frame, settle, &mut renderer).unwrap_or(last);
     }
 
-    let texture = device.create_texture(&wgpu::TextureDescriptor {
-        label: None,
-        size: wgpu::Extent3d {
-            width: pixels[0],
-            height: pixels[1],
-            depth_or_array_layers: 1,
-        },
-        mip_level_count: 1,
-        sample_count: 1,
-        dimension: wgpu::TextureDimension::D2,
-        format: FORMAT,
-        usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
-        view_formats: &[],
-    });
-    let view = texture.create_view(&Default::default());
-    let [r, g, b, a] = app_clear;
-    let draw = |(shapes, pixels_per_point): Drawn, renderer: &mut egui_wgpu::Renderer| {
-        let jobs = ctx.tessellate(shapes, pixels_per_point);
-        let descriptor = egui_wgpu::ScreenDescriptor {
-            size_in_pixels: pixels,
-            pixels_per_point,
-        };
-        let mut encoder = device.create_command_encoder(&Default::default());
-        let mut buffers =
-            renderer.update_buffers(&device, &queue, &mut encoder, &jobs, &descriptor);
-        {
-            let mut pass = encoder
-                .begin_render_pass(&wgpu::RenderPassDescriptor {
-                    label: None,
-                    color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                        view: &view,
-                        depth_slice: None,
-                        resolve_target: None,
-                        ops: wgpu::Operations {
-                            load: wgpu::LoadOp::Clear(wgpu::Color { r, g, b, a }),
-                            store: wgpu::StoreOp::Store,
-                        },
-                    })],
-                    ..Default::default()
-                })
-                .forget_lifetime();
-            renderer.render(&mut pass, &jobs, &descriptor);
-        }
-        buffers.push(encoder.finish());
-        queue.submit(buffers);
-        crate::offscreen::read(&device, &queue, &texture, pixels[0], pixels[1])
+    let texture = target(&device, pixels);
+    let draw = |drawn: Drawn, renderer: &mut egui_wgpu::Renderer| {
+        let to = (&texture, pixels, app_clear);
+        paint(&device, &queue, renderer, &ctx, to, drawn)
     };
 
     match options.film {
@@ -301,6 +259,117 @@ pub fn screen(out_path: &str, options: &Options) -> Result<()> {
 
 /// Det ett bilde tegner, og pikslene per punkt.
 type Drawn = (Vec<egui::epaint::ClippedShape>, f32);
+
+/// Sidene i ikonet, i punkter. Merket er like stort som på forsiden, så
+/// strekene får samme tykkelse mot kloden.
+const ICON_POINTS: f32 = 44.0;
+/// Bildefilene med ikonet, og sidene deres i piksler.
+const ICONS: [(&str, u32); 3] = [
+    ("icon-180.png", 180),
+    ("icon-192.png", 192),
+    ("icon-512.png", 512),
+];
+
+/// Tegner ikonet til appen, merket fra forsiden, til bildefilene i `dir`.
+pub fn icons(dir: &str) -> Result<()> {
+    let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
+    let adapter = pollster::block_on(instance.request_adapter(&Default::default()))
+        .map_err(|error| anyhow::anyhow!("fant ingen GPU: {error}"))?;
+    let (device, queue) =
+        pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor::default()))?;
+    let mut renderer = egui_wgpu::Renderer::new(&device, FORMAT, Default::default());
+    let palette = &kart_ui::theme::LIGHT;
+    let size = vec2(ICON_POINTS, ICON_POINTS);
+    for (name, side) in ICONS {
+        let ctx = egui::Context::default();
+        let rect = Rect::from_min_size(Pos2::ZERO, size);
+        let mut input = egui::RawInput {
+            screen_rect: Some(rect),
+            ..Default::default()
+        };
+        input
+            .viewports
+            .entry(egui::ViewportId::ROOT)
+            .or_default()
+            .native_pixels_per_point = Some(side as f32 / ICON_POINTS);
+        let mut output = ctx.run_ui(input, |ui| kart_ui::app_icon(ui.painter(), rect, palette));
+        for (id, deltas) in &output.textures_delta.set {
+            for delta in deltas {
+                renderer.update_texture(&device, &queue, *id, delta);
+            }
+        }
+        output.textures_delta.clear();
+        let pixels = [side, side];
+        let texture = target(&device, pixels);
+        let clear = palette.bg.to_normalized_gamma_f32().map(f64::from);
+        let drawn = (output.shapes, output.pixels_per_point);
+        let to = (&texture, pixels, clear);
+        let image = paint(&device, &queue, &mut renderer, &ctx, to, drawn)?;
+        let path = format!("{dir}/{name}");
+        crate::offscreen::write(&path, side, side, &[image], FILM_RATE)?;
+        println!("{path}: {side}x{side} piksler");
+    }
+    Ok(())
+}
+
+/// Flaten et bilde tegnes til.
+fn target(device: &wgpu::Device, pixels: [u32; 2]) -> wgpu::Texture {
+    device.create_texture(&wgpu::TextureDescriptor {
+        label: None,
+        size: wgpu::Extent3d {
+            width: pixels[0],
+            height: pixels[1],
+            depth_or_array_layers: 1,
+        },
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format: FORMAT,
+        usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+        view_formats: &[],
+    })
+}
+
+/// Tegner ett bilde til flaten `to`, som er teksturen, størrelsen i piksler
+/// og bakgrunnsfargen, og gir pikslene.
+fn paint(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    renderer: &mut egui_wgpu::Renderer,
+    ctx: &egui::Context,
+    (texture, pixels, [r, g, b, a]): (&wgpu::Texture, [u32; 2], [f64; 4]),
+    (shapes, pixels_per_point): Drawn,
+) -> Result<Vec<u8>> {
+    let view = texture.create_view(&Default::default());
+    let jobs = ctx.tessellate(shapes, pixels_per_point);
+    let descriptor = egui_wgpu::ScreenDescriptor {
+        size_in_pixels: pixels,
+        pixels_per_point,
+    };
+    let mut encoder = device.create_command_encoder(&Default::default());
+    let mut buffers = renderer.update_buffers(device, queue, &mut encoder, &jobs, &descriptor);
+    {
+        let mut pass = encoder
+            .begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: None,
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view: &view,
+                    depth_slice: None,
+                    resolve_target: None,
+                    ops: wgpu::Operations {
+                        load: wgpu::LoadOp::Clear(wgpu::Color { r, g, b, a }),
+                        store: wgpu::StoreOp::Store,
+                    },
+                })],
+                ..Default::default()
+            })
+            .forget_lifetime();
+        renderer.render(&mut pass, &jobs, &descriptor);
+    }
+    buffers.push(encoder.finish());
+    queue.submit(buffers);
+    crate::offscreen::read(device, queue, texture, pixels[0], pixels[1])
+}
 
 /// Lar tiden gå i små steg, og gir det siste bildet.
 fn pass(

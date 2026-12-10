@@ -30,6 +30,7 @@ fn main() -> Result<()> {
             let output = args.get(3).context("mangler sti til emblemfil")?;
             emblems::build(definition, output, args.get(4).map(String::as_str))
         }
+        Some("icons") => screen::icons(args.get(2).context("mangler mappen ikonene skal til")?),
         Some("preview") => {
             // Valgene står etter de faste argumentene, som `--navn verdi`.
             let Arguments { fixed, flags } = split_flags(&args[2..])?;
@@ -178,6 +179,7 @@ fn main() -> Result<()> {
             "bruk: kart-tools pack <data/datasets/x.json> <ut.kartpack>\n      \
              kart-tools terrain <data/terrain/x.json> <ut.kartterreng>\n      \
              kart-tools emblems <data/emblems/x.json> <ut.kartemblem> [ark.png]\n      \
+             kart-tools icons <mappe>\n      \
              kart-tools preview <kartpakke> <brett> <ut.png> [bredde høyde]\n          \
              [--theme light|dark] [--layers elevation,forest,urban] [--terrain <terrengfil>]\n          \
              [--zoom <tall>] [--at <x,y>] [--globe on|off]\n      \

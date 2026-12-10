@@ -852,7 +852,6 @@ Disse står åpne. Planen har et forslag til hver, så arbeidet kan starte uten 
 
 | Spørsmål | Forslag |
 | --- | --- |
-| Hva skal spillet hete? | «Kartspill» er arbeidsnavn. «Stedsans» er et forslag. |
 | Hvilke land skal det spørres om? | 196, slik kapittel 6 beskriver. |
 | Hvilke språk? | Bokmål og engelsk. Samiske og kvenske navn godtas som svar. |
 | Hvilke eldre utgaver skal med? | 2020, i tillegg til 2026 og 2028. |
