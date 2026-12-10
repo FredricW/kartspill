@@ -8,18 +8,11 @@ use eframe::egui;
 use kart_core::emblem::Emblems;
 use kart_core::pack::{Pack, fingerprint};
 use kart_core::terrain::Terrain;
-use kart_ui::Data;
+use kart_ui::{Data, File};
 use wasm_bindgen::{JsCast as _, JsValue};
 use wasm_bindgen_futures::JsFuture;
 
 use crate::{Asset, EMBLEMS, PACKS, TERRAIN};
-
-#[derive(Clone, Copy)]
-enum Kind {
-    Pack,
-    Terrain,
-    Emblems,
-}
 
 /// Hvorfor en fil ikke kom.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -41,17 +34,17 @@ enum State {
 /// En fil som har kommet, eller ikke: nummeret i [`files`] og utfallet.
 type Arrival = (usize, Result<Data, Failure>);
 
-/// Alle filene, og nummeret hver har blant dem av samme slag.
-fn files() -> impl Iterator<Item = (Kind, usize, &'static Asset)> {
-    let of = |kind: Kind, assets: &'static [Asset]| {
+/// Alle filene: hvilken fil appen kjenner hver som, og hvor den ligger.
+fn files() -> impl Iterator<Item = (File, &'static Asset)> {
+    let of = |file: fn(usize) -> File, assets: &'static [Asset]| {
         assets
             .iter()
             .enumerate()
-            .map(move |(index, asset)| (kind, index, asset))
+            .map(move |(index, asset)| (file(index), asset))
     };
-    of(Kind::Pack, PACKS)
-        .chain(of(Kind::Terrain, TERRAIN))
-        .chain(of(Kind::Emblems, EMBLEMS))
+    of(File::Pack, PACKS)
+        .chain(of(File::Terrain, TERRAIN))
+        .chain(of(File::Emblems, EMBLEMS))
 }
 
 /// Henter datafilene og gir dem til appen etter hvert som de kommer.
@@ -59,37 +52,34 @@ pub struct Loader {
     ctx: egui::Context,
     states: Vec<State>,
     inbox: Rc<RefCell<Vec<Arrival>>>,
+    /// En fil som kom, var fra en nyere versjon enn appen.
     stale: bool,
+    /// Tjenestearbeideren har fått vite at alle filene er hentet.
+    kept: bool,
 }
 
 impl Loader {
     pub fn start(ctx: egui::Context) -> Self {
-        // Tjenestearbeideren lagrer filene, så appen starter uten nett.
-        let urls: js_sys::Array = files()
-            .map(|(.., asset)| JsValue::from(asset.url))
-            .collect();
-        if let Some(keep) = function(&js_sys::global(), "kartKeep") {
-            let _ = keep.call1(&JsValue::NULL, &urls);
-        }
         let mut loader = Self {
             ctx,
             states: vec![State::Waiting; files().count()],
             inbox: Rc::default(),
             stale: false,
+            kept: false,
         };
         loader.fetch_waiting();
         loader
     }
 
     fn fetch_waiting(&mut self) {
-        for (number, (kind, _, asset)) in files().enumerate() {
+        for (number, (file, asset)) in files().enumerate() {
             if self.states[number] != State::Waiting {
                 continue;
             }
             self.states[number] = State::Fetching;
             let (inbox, ctx) = (self.inbox.clone(), self.ctx.clone());
             wasm_bindgen_futures::spawn_local(async move {
-                let result = fetch(kind, asset).await;
+                let result = fetch(file, asset).await;
                 inbox.borrow_mut().push((number, result));
                 ctx.request_repaint();
             });
@@ -101,32 +91,45 @@ impl Loader {
     pub fn pump(&mut self, app: &mut kart_ui::App) {
         let arrived = std::mem::take(&mut *self.inbox.borrow_mut());
         for (number, result) in arrived {
-            let index = files().nth(number).map_or(0, |(_, index, _)| index);
+            let Some((file, _)) = files().nth(number) else {
+                continue;
+            };
             match result {
                 Ok(data) => {
                     self.states[number] = State::Done;
-                    app.deliver(index, data);
+                    app.deliver(file, data);
                 }
                 Err(failure) => {
                     self.states[number] = State::Waiting;
                     self.stale |= failure == Failure::Stale;
-                    app.data_failed();
+                    app.data_failed(file);
                 }
             }
         }
+        // Tjenestearbeideren lagrer filene når alle har kommet, så appen
+        // starter uten nett. Før det ville den hentet dem en gang til.
+        if !self.kept && self.states.iter().all(|state| *state == State::Done) {
+            self.kept = true;
+            let urls: js_sys::Array = files().map(|(_, asset)| JsValue::from(asset.url)).collect();
+            if let Some(keep) = function(&js_sys::global(), "kartKeep") {
+                let _ = keep.call1(&JsValue::NULL, &urls);
+            }
+        }
         if app.take_retry() {
-            if self.stale {
-                if let Some(window) = web_sys::window() {
-                    let _ = window.location().reload();
-                }
-            } else {
+            // En nyere versjon ligger på nettet. Siden lastes på nytt én
+            // gang. Hjelper ikke det, hentes filene som vanlig.
+            let reloading = std::mem::take(&mut self.stale)
+                && function(&js_sys::global(), "kartReload")
+                    .and_then(|reload| reload.call0(&JsValue::NULL).ok())
+                    .is_some_and(|reloading| reloading.is_truthy());
+            if !reloading {
                 self.fetch_waiting();
             }
         }
     }
 }
 
-async fn fetch(kind: Kind, asset: &'static Asset) -> Result<Data, Failure> {
+async fn fetch(file: File, asset: &'static Asset) -> Result<Data, Failure> {
     let window = web_sys::window().ok_or(Failure::Network)?;
     let response = JsFuture::from(window.fetch_with_str(asset.url))
         .await
@@ -149,10 +152,10 @@ async fn fetch(kind: Kind, asset: &'static Asset) -> Result<Data, Failure> {
         log::error!("{} er en annen utgave enn appen venter", asset.url);
         return Err(Failure::Stale);
     }
-    match kind {
-        Kind::Pack => Pack::decode(&bytes).map(Data::Pack).ok(),
-        Kind::Terrain => Terrain::decode(&bytes).map(Data::Terrain).ok(),
-        Kind::Emblems => Emblems::decode(&bytes).map(Data::Emblems).ok(),
+    match file {
+        File::Pack(_) => Pack::decode(&bytes).map(Data::Pack).ok(),
+        File::Terrain(_) => Terrain::decode(&bytes).map(Data::Terrain).ok(),
+        File::Emblems(_) => Emblems::decode(&bytes).map(Data::Emblems).ok(),
     }
     .ok_or(Failure::Stale)
 }

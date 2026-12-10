@@ -195,6 +195,15 @@ impl Round {
     }
 }
 
+/// En av datafilene appen fikk da den startet: nummeret filen har blant
+/// dem av samme slag, i rekkefølgen appen fikk dem.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum File {
+    Pack(usize),
+    Terrain(usize),
+    Emblems(usize),
+}
+
 /// En datafil som har kommet etter at appen startet. Se [`App::await_data`].
 pub enum Data {
     Pack(Pack),
@@ -209,8 +218,8 @@ struct Awaited {
     packs: Vec<bool>,
     terrain: Vec<bool>,
     emblems: Vec<bool>,
-    /// En fil kom ikke.
-    failed: bool,
+    /// Filene som ikke kom.
+    failed: Vec<File>,
     /// Spilleren vil prøve på nytt.
     retry: bool,
 }
@@ -291,40 +300,58 @@ impl App {
             packs: vec![true; self.packs.len()],
             terrain: vec![true; self.terrain.len()],
             emblems: vec![true; self.gallery.files().len()],
-            failed: false,
+            failed: Vec::new(),
             retry: false,
         };
     }
 
-    /// Bytter en katalog med hele filen. `index` er nummeret filen har
-    /// blant dem av samme slag, i rekkefølgen appen fikk dem.
-    pub fn deliver(&mut self, index: usize, data: Data) {
-        let awaited = match &data {
-            Data::Pack(_) => &mut self.awaited.packs,
-            Data::Terrain(_) => &mut self.awaited.terrain,
-            Data::Emblems(_) => &mut self.awaited.emblems,
+    /// Om appen fortsatt bare har katalogen til filen.
+    fn awaits(&self, file: File) -> bool {
+        let (awaited, index) = match file {
+            File::Pack(index) => (&self.awaited.packs, index),
+            File::Terrain(index) => (&self.awaited.terrain, index),
+            File::Emblems(index) => (&self.awaited.emblems, index),
         };
-        let Some(awaited) = awaited.get_mut(index).filter(|awaited| **awaited) else {
+        awaited.get(index).is_some_and(|wait| *wait)
+    }
+
+    /// Bytter en katalog med hele filen.
+    pub fn deliver(&mut self, file: File, data: Data) {
+        if !self.awaits(file) {
             return;
-        };
-        *awaited = false;
-        match data {
-            Data::Pack(pack) => self.packs[index] = Arc::new(pack),
-            Data::Terrain(terrain) => self.terrain[index] = terrain,
-            Data::Emblems(emblems) => self.gallery.replace(index, emblems),
+        }
+        match (file, data) {
+            (File::Pack(index), Data::Pack(pack)) => {
+                self.packs[index] = Arc::new(pack);
+                self.awaited.packs[index] = false;
+            }
+            (File::Terrain(index), Data::Terrain(terrain)) => {
+                self.terrain[index] = terrain;
+                self.awaited.terrain[index] = false;
+            }
+            (File::Emblems(index), Data::Emblems(emblems)) => {
+                self.gallery.replace(index, emblems);
+                self.awaited.emblems[index] = false;
+            }
+            _ => return,
+        }
+        self.awaited.failed.retain(|failed| *failed != file);
+    }
+
+    /// Sier at en fil ikke kom. En runde som venter på den, tilbyr et nytt
+    /// forsøk.
+    pub fn data_failed(&mut self, file: File) {
+        if !self.awaited.failed.contains(&file) {
+            self.awaited.failed.push(file);
         }
     }
 
-    /// Sier at en fil ikke kom. Runden som venter, tilbyr et nytt forsøk.
-    pub fn data_failed(&mut self) {
-        self.awaited.failed = true;
-    }
-
     /// Om spilleren har bedt om et nytt forsøk siden sist det ble spurt.
+    /// Da skal alle filene som ikke kom, hentes igjen.
     pub fn take_retry(&mut self) -> bool {
         let retry = std::mem::take(&mut self.awaited.retry);
         if retry {
-            self.awaited.failed = false;
+            self.awaited.failed.clear();
         }
         retry
     }
@@ -342,26 +369,53 @@ impl App {
         }
     }
 
-    /// Om alt en runde på brettet trenger, har kommet.
-    fn ready(&self, pack: usize, board: usize) -> bool {
-        let waits = |awaited: &[bool], index: usize| awaited.get(index).is_some_and(|wait| *wait);
-        if waits(&self.awaited.packs, pack) {
-            return false;
-        }
+    /// Filene en runde på brettet trenger, og som ikke har kommet.
+    fn missing(&self, pack: usize, board: usize) -> Vec<File> {
+        let mut files = vec![File::Pack(pack)];
         let pack = &self.packs[pack];
         let map = pack
             .boards
             .get(board)
             .and_then(|board| pack.maps.get(board.map as usize));
-        let terrain = self.terrain.iter().enumerate().any(|(index, terrain)| {
-            waits(&self.awaited.terrain, index)
-                && map.is_some_and(|map| terrain.region_for(&pack.meta.dataset, &map.id).is_some())
-        });
-        let emblems = self
-            .gallery
-            .files_for(&pack.meta.dataset)
-            .any(|index| waits(&self.awaited.emblems, index));
-        !(terrain && self.settings.layers.any()) && !emblems
+        if let Some(map) = map.filter(|_| self.settings.layers.any()) {
+            let fits =
+                |terrain: &Terrain| terrain.region_for(&pack.meta.dataset, &map.id).is_some();
+            let terrain = self.terrain.iter().enumerate();
+            files.extend(
+                terrain
+                    .filter(|(_, terrain)| fits(terrain))
+                    .map(|(index, _)| File::Terrain(index)),
+            );
+        }
+        files.extend(
+            self.gallery
+                .files_for(&pack.meta.dataset)
+                .map(File::Emblems),
+        );
+        files.retain(|file| self.awaits(*file));
+        files
+    }
+
+    /// Om alt en runde på brettet trenger, har kommet.
+    fn ready(&self, pack: usize, board: usize) -> bool {
+        self.missing(pack, board).is_empty()
+    }
+
+    /// Om en fil runden venter på, ikke kom.
+    fn stuck(&self, pack: usize, board: usize) -> bool {
+        let missing = self.missing(pack, board);
+        self.awaited
+            .failed
+            .iter()
+            .any(|file| missing.contains(file))
+    }
+
+    /// Skjermen en runde som ikke ble noe av, går tilbake til.
+    fn back(&self) -> Screen {
+        match self.came_from {
+            Some(theme) => Screen::Theme(theme),
+            None => Screen::Home,
+        }
     }
 
     pub fn save(&self) -> String {
@@ -384,7 +438,7 @@ impl App {
         } = round;
         if !self.ready(pack, board) {
             // Et nytt trykk er et nytt forsøk.
-            self.awaited.retry |= self.awaited.failed;
+            self.awaited.retry |= !self.awaited.failed.is_empty();
             self.screen = Screen::Fetching(round);
             return;
         }
@@ -420,6 +474,10 @@ impl App {
                 game.show_route(plan.route.clone());
             }
             self.screen = Screen::Game(Box::new(game));
+        } else if matches!(self.screen, Screen::Fetching(_)) {
+            // Kartet kom, men runden lot seg ikke lage. Da er det ingenting
+            // mer å vente på.
+            self.screen = self.back();
         }
     }
 
@@ -467,13 +525,21 @@ impl App {
         // Veinettet ligger i kartpakken, som kan være på vei.
         let roads = |pack: &Arc<Pack>| pack.maps.iter().any(|map| map.roads.is_some());
         if let Some(pack) = self.packs.iter().position(roads)
-            && self.awaited.packs.get(pack).is_some_and(|wait| *wait)
+            && self.awaits(File::Pack(pack))
         {
-            self.awaited.retry |= self.awaited.failed;
-            ui.label(theme::label(
-                lang.pick("Henter veinettet …", "Fetching the road network …"),
-                palette.ink_soft,
-            ));
+            if self.awaited.failed.contains(&File::Pack(pack)) {
+                let text = lang.pick(
+                    "Fikk ikke hentet veinettet. Sjekk nettet og prøv igjen.",
+                    "Could not fetch the road network. Check your connection and try again.",
+                );
+                ui.label(egui::RichText::new(text).color(palette.ink_soft));
+                self.awaited.retry |= ui.button(lang.pick("PRØV IGJEN", "TRY AGAIN")).clicked();
+            } else {
+                ui.label(theme::label(
+                    lang.pick("Henter veinettet …", "Fetching the road network …"),
+                    palette.ink_soft,
+                ));
+            }
             return;
         }
         if !self.planner_tried {
@@ -599,19 +665,18 @@ impl App {
                 }
             }
             Screen::Fetching(round) => {
+                let round = *round;
                 // Når det ikke gikk, står kloden stille.
-                if !self.awaited.failed {
+                if !self.stuck(round.pack, round.board)
+                    && let Screen::Fetching(round) = &mut self.screen
+                {
                     round.waited += motion::dt(ui.ctx());
                 }
-                let round = *round;
                 if self.ready(round.pack, round.board) {
                     // Spillskjermen kommer fram selv.
                     after_game = Some(Pending::Start(round));
                 } else if self.fetching_page(ui, round) {
-                    next = Some(Pending::Show(match self.came_from {
-                        Some(theme) => Screen::Theme(theme),
-                        None => Screen::Home,
-                    }));
+                    next = Some(Pending::Show(self.back()));
                 }
             }
             Screen::Game(game) => {
@@ -670,8 +735,6 @@ impl App {
         }
     }
 
-    /// «Bare Norge» når bare noen av settene med terrenglag har et lag av
-    /// dette slaget, og `None` når alle eller ingen har det.
     /// Siden som står mens en runde venter på kartet sitt: merket som
     /// dreier, og en vei tilbake. Gir `true` når spilleren avbryter.
     fn fetching_page(&mut self, ui: &mut egui::Ui, round: Round) -> bool {
@@ -689,7 +752,7 @@ impl App {
         );
         let mut child = ui.new_child(egui::UiBuilder::new().max_rect(rect));
         Entrance::of(ui.ctx()).apply(&mut child, rect.top());
-        let failed = self.awaited.failed;
+        let failed = self.stuck(round.pack, round.board);
         let mut cancel = false;
         child.vertical_centered(|ui| {
             let (mark, _) =
@@ -733,6 +796,8 @@ impl App {
         cancel
     }
 
+    /// «Bare Norge» når bare noen av settene med terrenglag har et lag av
+    /// dette slaget, og `None` når alle eller ingen har det.
     fn only_in(&self, kind: LayerKind, lang: Lang) -> Option<String> {
         let (with, without): (Vec<_>, Vec<_>) =
             self.terrain.iter().partition(|terrain| terrain.has(kind));
@@ -1426,28 +1491,31 @@ mod tests {
         run(&mut app, &ctx, &mut time, 1.0, Vec::new());
         assert!(matches!(app.screen, Screen::Fetching(_)));
 
-        // En fil som ikke kom, gir et nytt forsøk når spilleren ber om det.
-        app.data_failed();
+        // En fil runden ikke trenger, stanser den ikke. En den trenger, gjør
+        // det, til spilleren ber om et nytt forsøk.
+        app.data_failed(File::Pack(1));
+        assert!(!app.stuck(0, 0));
+        app.data_failed(File::Pack(0));
         run(&mut app, &ctx, &mut time, 0.1, Vec::new());
-        assert!(!app.take_retry());
+        assert!(app.stuck(0, 0) && !app.take_retry());
         app.awaited.retry = true;
-        assert!(app.take_retry() && !app.awaited.failed);
+        assert!(app.take_retry() && !app.stuck(0, 0));
 
         // Runden venter på sitt eget kart, og ikke på de andre.
         for (index, file) in terrain.into_iter().enumerate() {
-            app.deliver(index, Data::Terrain(file));
+            app.deliver(File::Terrain(index), Data::Terrain(file));
         }
         for (index, file) in emblems.into_iter().enumerate() {
-            app.deliver(index, Data::Emblems(file));
+            app.deliver(File::Emblems(index), Data::Emblems(file));
         }
         let mut packs = packs.into_iter().enumerate();
         let first = packs.next().unwrap();
         for (index, pack) in packs {
-            app.deliver(index, Data::Pack(pack));
+            app.deliver(File::Pack(index), Data::Pack(pack));
         }
         run(&mut app, &ctx, &mut time, 0.5, Vec::new());
         assert!(matches!(app.screen, Screen::Fetching(_)));
-        app.deliver(first.0, Data::Pack(first.1));
+        app.deliver(File::Pack(first.0), Data::Pack(first.1));
         run(&mut app, &ctx, &mut time, 0.5, Vec::new());
         assert!(matches!(app.screen, Screen::Game(_)));
     }

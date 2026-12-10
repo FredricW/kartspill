@@ -186,14 +186,38 @@
         };
       })();
 
-      // Spillet kaller denne med adressene til datafilene det henter etter
-      // at det har startet. Tjenestearbeideren lagrer dem, så spillet har
-      // kartene uten nett neste gang.
+      // Spillet kaller denne når det har hentet datafilene sine, med
+      // adressene deres. Tjenestearbeideren lagrer dem, og fra da av er det
+      // denne versjonen som starter uten nett.
       window.kartKeep = (urls) => {
         if (!("serviceWorker" in navigator)) return;
+        const app = document.documentElement.innerHTML.match(/kart-app-[\w-]+\.js/)?.[0];
         navigator.serviceWorker.ready.then((registration) => {
-          registration.active?.postMessage({ keep: urls });
+          registration.active?.postMessage({ keep: urls, app });
         });
+      };
+
+      // Spillet kaller denne når en datafil hører til en nyere versjon enn
+      // det selv. Siden lastes på nytt én gang. Gir false når det alt er
+      // prøvd, så spillet ikke laster siden om og om igjen.
+      window.kartReload = () => {
+        try {
+          if (sessionStorage.getItem("kart-reloaded")) return false;
+          sessionStorage.setItem("kart-reloaded", "1");
+        } catch {
+          return false;
+        }
+        location.reload();
+        return true;
+      };
+
+      // Spillet kaller denne når det ikke kunne starte.
+      window.kartFailed = () => {
+        window.kartLoader.stop();
+        const note = document.createElement("p");
+        note.textContent = "Spillet kunne ikke starte i denne nettleseren.";
+        note.style.cssText = "position:fixed;inset:0;display:grid;place-items:center;margin:0;padding:24px;text-align:center;font:16px system-ui;color:gray";
+        document.body.append(note);
       };
 
       // Safari på iOS åpner bare tastaturet når et felt får fokus mens fingeren

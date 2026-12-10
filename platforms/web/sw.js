@@ -13,23 +13,25 @@ const PAGE_TIMEOUT_MS = 3000;
 // Om adressen er en datafil: en kartpakke, terrenglag eller emblemer.
 const isData = (url) => new URL(url).pathname.startsWith(new URL("assets/", self.location).pathname);
 
-// Lagrer siden og alt den peker på, og fjerner filer fra eldre versjoner.
-async function store(page) {
-  const cache = await caches.open(CACHE);
-  const html = await page.clone().text();
-  const root = new URL("./", self.location).href;
-  const wanted = new Set([root]);
-  for (const path of [...(html.match(/\/kart-app-[\w.-]+/g) ?? []), ...EXTRA]) {
-    wanted.add(new URL(path, root).href);
-  }
-  for (const url of wanted) {
-    if (url !== root && !(await cache.match(url))) {
-      await cache.add(url);
+const ROOT = new URL("./", self.location).href;
+// Siden som sist ble hentet, til datafilene dens også er lagret. Se keep.
+const NEXT = `${ROOT}?next`;
+
+// Filene en side peker på.
+function files(html) {
+  const paths = [...(html.match(/\/kart-app-[\w.-]+/g) ?? []), ...EXTRA];
+  return new Set(paths.map((path) => new URL(path, ROOT).href));
+}
+
+// Fjerner det ingen av de lagrede sidene peker på. Datafilene ryddes i keep.
+async function tidy(cache) {
+  const wanted = new Set([ROOT, NEXT]);
+  for (const key of [ROOT, NEXT]) {
+    const page = await cache.match(key);
+    for (const url of page ? files(await page.text()) : []) {
+      wanted.add(url);
     }
   }
-  // Siden lagres sist, så den aldri peker på filer som mangler.
-  await cache.put(root, page);
-  // Datafilene ryddes når spillet sier hvilke det bruker, se keep.
   for (const request of await cache.keys()) {
     if (!wanted.has(request.url) && !isData(request.url)) {
       await cache.delete(request);
@@ -37,14 +39,43 @@ async function store(page) {
   }
 }
 
-// Lagrer datafilene spillet bruker, og fjerner dem fra eldre versjoner.
-async function keep(urls) {
+// Lagrer en side som er hentet, og alt den peker på. Den tar ikke plassen
+// til den forrige før datafilene dens også er lagret. Spillet henter dem
+// etter at det har startet, og uten dem kommer forsiden fram uten kart.
+async function store(page) {
   const cache = await caches.open(CACHE);
-  const wanted = new Set(urls.map((url) => new URL(url, self.location).href));
-  for (const url of wanted) {
+  for (const url of files(await page.clone().text())) {
     if (!(await cache.match(url))) {
       await cache.add(url);
     }
+  }
+  await cache.put(NEXT, page);
+  await tidy(cache);
+}
+
+// Spillet har hentet datafilene sine. `app` er navnet på skriptet det kjører.
+// Filene lagres, og siden spillet kom fra blir den som brukes uten nett.
+// Datafiler fra eldre versjoner fjernes.
+async function keep(urls, app) {
+  const cache = await caches.open(CACHE);
+  const wanted = new Set(urls.map((url) => new URL(url, self.location).href));
+  const added = await Promise.allSettled(
+    [...wanted].map(async (url) => (await cache.match(url)) ?? cache.add(url)),
+  );
+  if (added.some((result) => result.status === "rejected")) {
+    return;
+  }
+  const runs = async (key) => {
+    const page = await cache.match(key);
+    return page ? (await page.text()).includes(app) : false;
+  };
+  if (await runs(NEXT)) {
+    await cache.put(ROOT, await cache.match(NEXT));
+    await cache.delete(NEXT);
+    await tidy(cache);
+  } else if (!(await runs(ROOT))) {
+    // En eldre fane. Det den bruker, er ikke det som skal ligge i lageret.
+    return;
   }
   for (const request of await cache.keys()) {
     if (isData(request.url) && !wanted.has(request.url)) {
@@ -55,7 +86,7 @@ async function keep(urls) {
 
 async function page(event) {
   const cache = await caches.open(CACHE);
-  const root = new URL("./", self.location).href;
+  const root = ROOT;
   const fresh = fetch(root, { cache: "no-cache" }).then((response) => {
     if (response.ok) {
       event.waitUntil(store(response.clone()).catch(() => {}));
@@ -107,6 +138,6 @@ self.addEventListener("fetch", (event) => {
 
 self.addEventListener("message", (event) => {
   if (Array.isArray(event.data?.keep)) {
-    event.waitUntil(keep(event.data.keep).catch(() => {}));
+    event.waitUntil(keep(event.data.keep, String(event.data.app)).catch(() => {}));
   }
 });
