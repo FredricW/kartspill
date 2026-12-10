@@ -53,6 +53,12 @@ const LEAVE_SECONDS: f32 = 0.45;
 /// det andre.
 const PULLED_BACK: f32 = 0.84;
 const EXTRA_CURVE: f32 = 1.2;
+/// Når runden er ferdig, går en lysning over brettet fra midten og utover, og
+/// så tilbake til fargene. Hver av dem bruker så mange sekunder, flatene
+/// lysner så mye mot hvitt, og prikkene spretter så lenge når den når dem.
+const CHEER_SECONDS: f32 = 0.8;
+const CHEER_LIGHT: f32 = 0.5;
+const CHEER_POP: f32 = 0.45;
 /// Så langt utenfor plassen sin står kortene før de glir inn.
 const CARD_SLIDE: f32 = 70.0;
 /// Hvor langt kartet må være samlet før kameraet går til det spørsmålet
@@ -74,7 +80,8 @@ enum FeatureState {
     Missed,
 }
 
-/// Det resultatskjermen trenger.
+/// Tallene fra en ferdig runde.
+#[derive(Clone)]
 pub struct Summary {
     pub pack: usize,
     pub config: SessionConfig,
@@ -82,7 +89,6 @@ pub struct Summary {
     pub first_try: usize,
     pub total: usize,
     pub seconds: f64,
-    pub missed: Vec<String>,
     /// Poengene i «Plasser», og det meste de kunne vært.
     pub points: Option<(u32, u32)>,
     /// Snittet av avstandene i meter for nålene som ble satt.
@@ -90,6 +96,56 @@ pub struct Summary {
 }
 
 impl Summary {
+    /// Tallene slik de står øverst når runden er ferdig: brettet, hvor mye
+    /// som var riktig, og tiden det tok.
+    fn show(&self, ui: &mut egui::Ui, lang: Lang, palette: &Palette) {
+        ui.label(theme::label(&self.board_name, palette.ink_soft));
+        let headline = match self.points {
+            Some((points, most)) => format!(
+                "{points} {} {most} {}",
+                lang.pick("av", "of"),
+                lang.pick("poeng", "points")
+            ),
+            None => format!(
+                "{} {} {} {}",
+                self.first_try,
+                lang.pick("av", "of"),
+                self.total,
+                lang.pick("på første forsøk", "on the first try")
+            ),
+        };
+        ui.label(egui::RichText::new(headline).strong().size(16.0));
+        let seconds = self.seconds.round() as u64;
+        let mut stats = vec![format!(
+            "{} {}:{:02}",
+            lang.pick("Tid", "Time"),
+            seconds / 60,
+            seconds % 60
+        )];
+        // I «Plasser» er avstanden tallet som sier mest.
+        if self.total > 0 && self.points.is_none() {
+            let each = self.seconds / self.total as f64;
+            stats.push(format!(
+                "{} s {}",
+                decimal(each, lang),
+                lang.pick("per spørsmål", "per question")
+            ));
+        }
+        if let Some(meters) = self.mean_meters.filter(|_| self.points.is_some()) {
+            stats.push(format!(
+                "{} {} {}",
+                lang.pick("i snitt", "on average"),
+                distance(meters, lang),
+                lang.pick("unna", "away")
+            ));
+        }
+        ui.label(
+            egui::RichText::new(stats.join(" · "))
+                .small()
+                .color(palette.ink_soft),
+        );
+    }
+
     /// Det som huskes som beste resultat: poengene i «Plasser», og ellers
     /// riktige på første forsøk. Det andre tallet er det meste som kunne
     /// vært oppnådd.
@@ -103,8 +159,15 @@ impl Summary {
 
 pub enum Outcome {
     Playing,
-    Quit,
+    /// Runden ble ferdig i dette bildet. Kartet blir stående, så spilleren
+    /// kan se over det.
     Finished(Summary),
+    /// Spilleren vil tilbake dit runden ble valgt.
+    Quit,
+    /// Spilleren vil spille brettet en gang til. Se [`Game::round`].
+    Again,
+    /// Spilleren vil til forsiden.
+    Home,
 }
 
 pub struct Game {
@@ -138,8 +201,17 @@ pub struct Game {
     presence: f32,
     /// Første bilde er tegnet. Det laster kartet opp, så klokken venter på det.
     warm: bool,
-    /// Runden er over, og skjermen er på vei ut. Dette er det som kommer etter.
+    /// Skjermen er på vei ut. Dette er det som kommer etter.
     leaving: Option<Outcome>,
+    /// Runden er ferdig, og kartet står igjen med svarene på. Dette er
+    /// tallene fra den.
+    done: Option<Summary>,
+    /// Sekundene siden runden ble ferdig, mens brettet feirer det.
+    cheer: Option<f32>,
+    /// Forekomsten spilleren ser nærmere på etter runden.
+    inspected: Option<u32>,
+    /// Der nålene ble satt i «Plasser», per forekomst.
+    placed: Vec<(u32, [f32; 2])>,
     /// Hvor sterkt kartet tegnes rundt brettet.
     fade: Arc<Fade>,
     /// Paletten kartet sist ble lastet opp med.
@@ -432,6 +504,10 @@ impl Game {
             toast_feature: None,
             trivia: None,
             previous: None,
+            done: None,
+            cheer: None,
+            inspected: None,
+            placed: Vec::new(),
             advance_at: None,
             text: String::new(),
             // En hendelse har en tittel, ikke et navn å skrive.
@@ -458,6 +534,11 @@ impl Game {
 
     pub fn show_route(&mut self, route: Arc<Route>) {
         self.route = Some(route);
+    }
+
+    /// Kartpakken og oppsettet runden spilles med, så den kan spilles igjen.
+    pub fn round(&self) -> (usize, &SessionConfig) {
+        (self.pack_index, &self.session.config)
     }
 
     /// Ruten som tegnes på kartet. I «Plasser» ligger stedene langs den, så
@@ -658,6 +739,7 @@ impl Game {
                         self.marks.ping(place, Verdict::Right);
                     }
                     self.pending_pair = self.pin.map(|(at, _)| [at, place]);
+                    self.placed.extend(self.pin.map(|(at, _)| (feature, at)));
                 }
                 Effect::Wrong { picked } => {
                     self.marks.wrong(picked);
@@ -780,6 +862,36 @@ impl Game {
         colors
     }
 
+    /// Fargene når lysningen etter runden ligger over brettet.
+    fn lit(&self, palette: &Palette) -> Vec<[u8; 4]> {
+        let mut colors = self.colors(palette, false);
+        for (color, &area) in colors.iter_mut().zip(self.group_of_unit.iter()) {
+            if self.area_in_board.get(area as usize) == Some(&true) {
+                let [r, g, b, a] = *color;
+                let lighter = |channel: u8| egui::lerp(f32::from(channel)..=255.0, CHEER_LIGHT);
+                *color = [lighter(r) as u8, lighter(g) as u8, lighter(b) as u8, a];
+            }
+        }
+        colors
+    }
+
+    /// Hvor mye større prikken eller ringen til `feature` er mens lysningen
+    /// etter runden går forbi den.
+    fn cheer_swell(&self, feature: u32) -> f32 {
+        let Some(age) = self.cheer else {
+            return 1.0;
+        };
+        let (origin, reach) = self.gather;
+        let [x, y] = self.anchor(feature);
+        let away = (x - origin[0]).hypot(y - origin[1]);
+        let since = age - crate::flood::arrival(away, reach, CHEER_SECONDS);
+        if (0.0..CHEER_POP).contains(&since) {
+            1.0 + 0.8 * (std::f32::consts::PI * since / CHEER_POP).sin()
+        } else {
+            1.0
+        }
+    }
+
     /// Forekomsten som er uthevet fordi spilleren skal navngi den. Med et
     /// flagg eller våpen som spørsmål utheves ingenting.
     fn asked(&self) -> Option<u32> {
@@ -851,14 +963,64 @@ impl Game {
                 });
                 (count > 0).then(|| (sum / count) as u32)
             },
-            missed: self
-                .session
-                .outcomes
-                .iter()
-                .filter(|outcome| !outcome.solved || outcome.misses > 0)
-                .map(|outcome| self.name(lang, outcome.feature).to_string())
-                .collect(),
         }
+    }
+
+    /// Runden er ferdig. Kartet går tilbake til hele brettet og blir stående.
+    fn finish(&mut self, lang: Lang, now: f64) -> Summary {
+        let summary = self.summary(lang, now);
+        self.done = Some(summary.clone());
+        self.previous = None;
+        self.before_pair = None;
+        self.pending_overview = true;
+        summary
+    }
+
+    /// Spilleren ser nærmere på en forekomst etter runden, eller på ingen.
+    /// Kortet nederst forteller om den, og nålen står der den ble satt.
+    fn inspect(&mut self, lang: Lang, feature: Option<u32>) {
+        self.inspected = feature;
+        self.trivia = None;
+        self.told = None;
+        if let Some(feature) = feature {
+            self.tell(lang, feature);
+        }
+        self.pin = feature.and_then(|feature| {
+            let placed = self.placed.iter().rev().find(|(of, _)| *of == feature)?;
+            Some((placed.1, 0.0))
+        });
+    }
+
+    /// Hvordan det gikk med en forekomst i runden, og om det er godt nytt.
+    /// `None` er en forekomst runden ikke spurte om.
+    fn verdict(&self, lang: Lang, feature: u32) -> (String, Option<bool>) {
+        let outcomes = &self.session.outcomes;
+        let Some(outcome) = outcomes.iter().find(|outcome| outcome.feature == feature) else {
+            let text = lang.pick("Ikke med i runden", "Not in this round");
+            return (text.to_string(), None);
+        };
+        let text = match (outcome.pin, outcome.solved, outcome.misses) {
+            (Some(pin), ..) => format!(
+                "{} {} · {} {}",
+                distance(pin.meters, lang),
+                lang.pick("unna", "away"),
+                pin.points,
+                lang.pick("poeng", "points")
+            ),
+            (None, true, 0) => lang
+                .pick("Riktig på første forsøk", "Right on the first try")
+                .to_string(),
+            (None, true, misses) => format!(
+                "{} {misses} {}",
+                lang.pick("Riktig etter", "Right after"),
+                match misses {
+                    1 => lang.pick("feil", "miss"),
+                    _ => lang.pick("feil", "misses"),
+                }
+            ),
+            (None, false, _) => lang.pick("Ikke riktig", "Missed").to_string(),
+        };
+        (text, Some(outcome.solved))
     }
 
     /// `layers` er terrenglagene som er slått på i innstillingene.
@@ -905,8 +1067,12 @@ impl Game {
             self.started.get_or_insert(now);
         }
         // Det uthevede får streker rundt seg når kartet under er samlet.
-        let asked = self.asked().filter(|_| self.presence >= FOCUS_AT);
-        self.marks.ask(asked);
+        // Etter runden er det forekomsten spilleren ser nærmere på.
+        let asked = match self.done {
+            Some(_) => self.inspected,
+            None => self.asked(),
+        };
+        self.marks.ask(asked.filter(|_| self.presence >= FOCUS_AT));
         let (pace, faded) = self.marks.advance(step);
         // Flaten som var rød etter et galt svar, får tilbake fargen sin.
         self.colors_dirty |= faded;
@@ -915,6 +1081,17 @@ impl Game {
         if let Some((_, age)) = &mut self.pin {
             dropping = *age < PIN_DROP;
             *age += step;
+        }
+        // Lysningen etter runden går ut, og så kommer fargene tilbake.
+        let mut settle = false;
+        if let Some(age) = &mut self.cheer {
+            let before = *age;
+            *age += step;
+            settle = before < CHEER_SECONDS && *age >= CHEER_SECONDS;
+            if *age >= 2.0 * CHEER_SECONDS {
+                self.cheer = None;
+            }
+            ctx.request_repaint();
         }
         if self.recolor.advance(step) || pace == Pace::Fast || dropping {
             ctx.request_repaint();
@@ -1119,6 +1296,38 @@ impl Game {
         if !held {
             self.caught = false;
         }
+        // Etter runden viser et trykk hvordan det gikk med forekomsten under
+        // fingeren. Et trykk utenfor legger den bort igjen.
+        if self.done.is_some()
+            && !leaving
+            && response.clicked()
+            && !was_touch_panning
+            && !caught
+            && let Some(pos) = response.interact_pointer_pos()
+        {
+            let pinning = self.session.config.mode == Mode::Pin;
+            let picked = self.pick(&view, local(pos)).filter(|&feature| {
+                // Stedene det ikke ble spurt om i «Plasser», vises ikke.
+                self.in_board[feature as usize]
+                    && !(pinning && self.states[feature as usize] == FeatureState::Open)
+            });
+            let at = view.screen_to_map(local(pos));
+            let marked =
+                picked.filter(|&feature| self.points || self.feature_px(&view, feature) < TINY_PX);
+            self.marks.ping(
+                marked.map_or(at, |feature| self.anchor(feature)),
+                Verdict::Nothing,
+            );
+            self.inspect(lang, picked);
+            ctx.request_repaint();
+        }
+        if self.done.is_some()
+            && !leaving
+            && enter
+            && ctx.memory(|memory| memory.focused().is_none())
+        {
+            self.leaving = Some(Outcome::Again);
+        }
         if asking
             && self.session.config.mode == Mode::Find
             && response.clicked()
@@ -1200,6 +1409,13 @@ impl Game {
             self.layers = layers;
             self.terrain_colors = Arc::new(theme::terrain_colors(palette, layers, terrain));
             self.terrain_upload = next_upload();
+        }
+        if settle && !new_map {
+            let (origin, reach) = self.gather;
+            self.recolor
+                .sweep(self.colors(palette, false), origin, reach, CHEER_SECONDS);
+            self.colors_upload = next_upload();
+            self.colors_dirty = false;
         }
         if std::mem::take(&mut self.colors_dirty) {
             let colors = self.colors(palette, false);
@@ -1312,8 +1528,16 @@ impl Game {
             ctx.request_repaint();
         }
 
-        if finished && self.leaving.is_none() {
-            self.leaving = Some(Outcome::Finished(self.summary(lang, now)));
+        if finished && self.done.is_none() {
+            let summary = self.finish(lang, now);
+            let (origin, reach) = self.gather;
+            self.cheer = Some(0.0);
+            self.recolor
+                .sweep(self.lit(palette), origin, reach, CHEER_SECONDS);
+            self.colors_upload = next_upload();
+            self.colors_dirty = false;
+            ctx.request_repaint();
+            return Outcome::Finished(summary);
         }
         Outcome::Playing
     }
@@ -1436,11 +1660,16 @@ impl Game {
         };
         let (asked, flashing) = (self.asked(), self.marks.flashing());
         let board = &self.pack.boards[self.session.config.board];
-        let last = self.session.outcomes.last().map(|outcome| outcome.feature);
+        // Forekomsten som vises fram med navnelapp og nål: det siste svaret,
+        // og etter runden den spilleren ser nærmere på.
+        let last = match self.done {
+            Some(_) => self.inspected,
+            None => self.session.outcomes.last().map(|outcome| outcome.feature),
+        };
         // Lappene tegnes til slutt, så ingen prikk havner oppå en lapp.
         let mut plates = Vec::new();
         let pinning = self.session.config.mode == Mode::Pin;
-        let answered = matches!(self.session.phase, Phase::Answered { .. });
+        let answered = matches!(self.session.phase, Phase::Answered { .. }) || self.done.is_some();
         // Streken fra nålen til stedet den skulle stått ligger under prikkene.
         if answered
             && let Some((pin, _)) = self.pin
@@ -1493,7 +1722,7 @@ impl Game {
                     .marks
                     .ring(&painter, feature, mark, RING_RADIUS, palette);
                 // Kanten i kortfargen skiller prikken fra flaten under.
-                let radius = DOT_RADIUS * self.marks.swell(feature);
+                let radius = DOT_RADIUS * self.marks.swell(feature) * self.cheer_swell(feature);
                 painter.circle(mark, radius, color, Stroke::new(1.5, palette.card));
             } else if size < TINY_PX {
                 let color = if flashing == Some(feature) {
@@ -1501,13 +1730,14 @@ impl Game {
                 } else {
                     state_color
                 };
-                let radius = RING_RADIUS * (0.75 + 0.25 * self.marks.swell(feature));
+                let radius = RING_RADIUS
+                    * (0.75 + 0.25 * self.marks.swell(feature) * self.cheer_swell(feature));
                 if !self.marks.ring(&painter, feature, mark, radius, palette) {
                     painter.circle_stroke(mark, radius, Stroke::new(1.8, color));
                 }
             }
             let answered = state != FeatureState::Open;
-            if answered && (size > 46.0 || last == Some(feature)) {
+            if (answered && size > 46.0) || last == Some(feature) {
                 // Lappen har sin egen bakgrunn, så navnet kan leses uansett
                 // hvilken farge flaten under har.
                 let below = if self.points && !ringed {
@@ -1646,6 +1876,11 @@ impl Game {
                             quit = true;
                         }
                         ui.vertical(|ui| {
+                            if let Some(summary) = &self.done {
+                                summary.show(ui, lang, palette);
+                                self.progress(ui, palette);
+                                return;
+                            }
                             if let Some(picture) = shown {
                                 let beside = picture.fit(EMBLEM).x + ui.spacing().item_spacing.x;
                                 ui.set_max_width((ui.available_width() - beside).max(0.0));
@@ -1831,6 +2066,10 @@ impl Game {
         let width = (safe.width() - 24.0).min(520.0);
         let mut action = None;
         let mut go_next = false;
+        let mut leave = None;
+        let inspected = self.inspected.filter(|_| self.done.is_some());
+        let inspected_picture =
+            inspected.and_then(|feature| self.picture(ui.ctx(), gallery, feature));
         let arrived = self.cards();
         let slide = (1.0 - arrived) * CARD_SLIDE;
         // Kortet rister etter et galt svar og hopper etter et riktig.
@@ -1851,6 +2090,32 @@ impl Game {
                             }
                             ui.label(egui::RichText::new(text).color(color));
                         });
+                    }
+                    if let Some(feature) = inspected {
+                        let (text, good) = self.verdict(lang, feature);
+                        let color = match good {
+                            Some(true) => palette.good,
+                            Some(false) => palette.bad,
+                            None => palette.ink_soft,
+                        };
+                        ui.horizontal(|ui| {
+                            if let Some(picture) = inspected_picture {
+                                emblem::show(ui, picture, vec2(36.0, 22.0), palette);
+                            }
+                            ui.vertical(|ui| {
+                                ui.spacing_mut().item_spacing.y = 2.0;
+                                ui.label(egui::RichText::new(self.name(lang, feature)).strong());
+                                ui.label(egui::RichText::new(text).color(color));
+                            });
+                        });
+                    } else if self.done.is_some() {
+                        ui.label(
+                            egui::RichText::new(lang.pick(
+                                "Trykk på kartet for å se nærmere",
+                                "Tap the map for a closer look",
+                            ))
+                            .color(palette.ink_soft),
+                        );
                     }
                     let facts = match (&self.trivia, &self.previous) {
                         (Some((_, line)), _) => Some(line),
@@ -1980,10 +2245,31 @@ impl Game {
                                 }
                             }
                         }
-                        Phase::Finished => {}
+                        Phase::Finished => {
+                            ui.add_space(2.0);
+                            ui.horizontal(|ui| {
+                                let gap = ui.spacing().item_spacing.x;
+                                let size = vec2((width - 28.0 - gap) / 2.0, theme::TOUCH);
+                                let home = egui::Button::new(lang.pick("TIL START", "HOME"));
+                                if ui.add(home.min_size(size)).clicked() {
+                                    leave = Some(Outcome::Home);
+                                }
+                                let again = egui::Button::new(
+                                    egui::RichText::new(lang.pick("SPILL IGJEN", "PLAY AGAIN"))
+                                        .color(palette.on_accent),
+                                )
+                                .fill(palette.accent);
+                                if ui.add(again.min_size(size)).clicked() {
+                                    leave = Some(Outcome::Again);
+                                }
+                            });
+                        }
                     }
                 });
             });
+        if self.leaving.is_none() {
+            self.leaving = leave;
+        }
         // En runde på vei ut tar ikke imot flere svar.
         if self.leaving.is_some() {
             return (false, area.response.rect);
@@ -1995,6 +2281,16 @@ impl Game {
             finished |= self.next(lang, now);
         }
         (finished, area.response.rect)
+    }
+}
+
+/// Et tall med én desimal under ti, og ellers et helt tall.
+fn decimal(value: f64, lang: Lang) -> String {
+    if value < 9.95 {
+        let tenths = (value * 10.0).round() as u64;
+        format!("{}{}{}", tenths / 10, lang.pick(",", "."), tenths % 10)
+    } else {
+        format!("{}", value.round() as u64)
     }
 }
 
@@ -2197,6 +2493,14 @@ impl egui_wgpu::CallbackTrait for MapCallback {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn short_times_get_one_decimal() {
+        assert_eq!(decimal(6.54, Lang::Nb), "6,5");
+        assert_eq!(decimal(0.04, Lang::En), "0.0");
+        assert_eq!(decimal(9.96, Lang::Nb), "10");
+        assert_eq!(decimal(42.4, Lang::En), "42");
+    }
 
     #[test]
     fn distances_read_as_meters_then_tenths_then_whole_kilometers() {
