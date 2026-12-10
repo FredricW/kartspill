@@ -40,6 +40,11 @@ preview pack board out="target/preview.png" *flags:
 screen out="target/screen.png" *flags:
     cargo run --release -p kart-tools -- screen {{out}} {{flags}}
 
+# Ikonet er merket fra forsiden. Kjør denne når merket eller fargene endres.
+[doc("Tegner ikonet til appen til bildefilene i platforms/web.")]
+icons:
+    cargo run --release -p kart-tools -- icons platforms/web
+
 # Høydemodellen ETOPO 2022 er rundt 600 MB av kildene.
 [doc("Henter kildedataene til .cache/sources. Trengs bare når kartdata skal bygges.")]
 data-fetch:

@@ -1,8 +1,6 @@
-# Kartspill
+# Stedsans
 
 Et kartspill med to retninger: du får et navn og skal finne stedet på kartet, eller du får et sted og skal si hva det heter. Kartet tegnes med vektor, spillet virker uten nett, og det skal kjøre på iOS, macOS, Linux og i nettleseren.
-
-«Kartspill» er et arbeidsnavn.
 
 ## Status
 

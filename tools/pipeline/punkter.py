@@ -18,7 +18,7 @@ from pathlib import Path
 
 SOURCES = Path(".cache/sources")
 WORK = Path(".cache/work")
-AGENT = {"User-Agent": "kartspill-pipeline/1.0"}
+AGENT = {"User-Agent": "stedsans-pipeline/1.0"}
 
 
 def fetch_json(url):

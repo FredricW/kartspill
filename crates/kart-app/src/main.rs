@@ -4,10 +4,14 @@ fn main() -> eframe::Result {
 
     env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("info")).init();
 
+    // Ikonet er merket fra forsiden. `just icons` tegner det.
+    let icon = include_bytes!("../../../platforms/web/icon-512.png");
+    let icon = eframe::icon_data::from_png_bytes(icon).expect("ikonet er en gyldig png");
     let mut options = eframe::NativeOptions {
         multisampling: MSAA as u16,
         viewport: eframe::egui::ViewportBuilder::default()
-            .with_app_id("no.fredricw.kartspill")
+            .with_app_id("no.fredricw.stedsans")
+            .with_icon(icon)
             .with_inner_size([1000.0, 760.0])
             .with_min_inner_size([340.0, 480.0]),
         ..Default::default()
@@ -17,7 +21,7 @@ fn main() -> eframe::Result {
     }
 
     eframe::run_native(
-        "Kartspill",
+        "Stedsans",
         options,
         Box::new(|cc| Ok(Box::new(KartApp::new(cc)))),
     )

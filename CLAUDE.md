@@ -1,4 +1,4 @@
-# Kartspill
+# Stedsans
 
 Offline kartspill i Rust for iOS, macOS, Linux og web. Planen står i `docs/PLAN.md`, og teknologivalget i `docs/adr/0001-teknologivalg.md`. Les kapittel 4 og 5 i planen før du endrer arkitektur eller datamodell.
 
@@ -11,6 +11,7 @@ Offline kartspill i Rust for iOS, macOS, Linux og web. Planen står i `docs/PLAN
 - `just preview norge-2026 fylker target/preview.png --theme dark --layers elevation,forest` tegner brettet med spillets farger og terrenglag. `--zoom 4 --at 0.2,0.8` går nærmere et sted på brettet. `--globe on` krummer brettet som kloden i spillet gjør, omtrent like mye.
 - `just screen target/screen.png --tap 287,170` tegner en skjerm i spillet til bilde. Uten trykk viser bildet forsiden. Hvert `--tap x,y`, `--drag x1,y1,x2,y2` og `--scroll punkter` spilles av i rekkefølge, så alle skjermene kan nås. Et drag er en finger som drar og slipper i fart. Bruk denne til å se grensesnittet etter en endring.
 - Bildet tas når skjermen har falt til ro. `--settle 0 --tap 195,800 --wait 0.5` tar det et halvt sekund etter trykket, midt i en bevegelse, og `--film 2` lager en film av de neste to sekundene i stedet for ett bilde. Filmen er en PNG som går i sløyfe. Bruk `--scale 1` så den ikke blir for stor.
+- `just icons` tegner ikonet til appen, merket fra forsiden, til bildefilene i `platforms/web`. Det trengs bare når merket eller fargene endres.
 - `just emblems` henter flagg og våpen fra Wikimedia Commons og bygger emblemfilene i `assets/emblems`. Alle bildene tegnes til `target/emblemer-verden.png` og `target/emblemer-norge.png`, så de kan ses over. Det trengs bare når en enhet får nytt flagg eller våpen, eller registeret får nye enheter.
 - `just data-fetch` og `just data` henter kildene og bygger kartpakkene i `assets/packs` og terrenglagene i `assets/terrain` på nytt. Det krever GDAL og mapshaper og trengs bare når kartdata endres. Pakkene og terrenglagene er sjekket inn.
 
