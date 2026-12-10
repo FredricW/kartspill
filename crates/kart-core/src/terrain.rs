@@ -99,6 +99,32 @@ impl Terrain {
         postcard::from_bytes(payload).map_err(|_| TerrainError::Corrupt)
     }
 
+    /// Lagene uten flater: hvilke lag som finnes, og for hvilke kart. Se
+    /// [`crate::pack::Pack::catalog`].
+    pub fn catalog(&self) -> Self {
+        Self {
+            name: self.name.clone(),
+            sources: self.sources.clone(),
+            regions: self
+                .regions
+                .iter()
+                .map(|region| Region {
+                    maps: region.maps.clone(),
+                    unit: region.unit,
+                    layers: region
+                        .layers
+                        .iter()
+                        .map(|layer| Layer {
+                            kind: layer.kind,
+                            vertices: Vec::new(),
+                            triangles: Vec::new(),
+                        })
+                        .collect(),
+                })
+                .collect(),
+        }
+    }
+
     /// Høydene lagene deler landet ved, i meter over havet og i stigende
     /// rekkefølge.
     pub fn elevation_steps(&self) -> Vec<u16> {

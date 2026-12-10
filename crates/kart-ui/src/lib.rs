@@ -159,6 +159,8 @@ enum Screen {
     /// Brettene i ett tema.
     Theme(home::Theme),
     Settings,
+    /// Runden venter på kartet sitt.
+    Fetching(Round),
     Game(Box<game::Game>),
     Result(game::Summary),
 }
@@ -166,8 +168,51 @@ enum Screen {
 /// Det som skal skje når skjermen som står nå har svunnet hen.
 enum Pending {
     Show(Screen),
-    /// En runde på kartpakke, brett, modus og hva spilleren får se.
-    Start(usize, usize, Mode, Clue),
+    Start(Round),
+}
+
+/// En runde som skal begynne: kartpakke, brett, modus og hva spilleren får
+/// se.
+#[derive(Clone, Copy)]
+struct Round {
+    pack: usize,
+    board: usize,
+    mode: Mode,
+    clue: Clue,
+    /// Sekundene runden har ventet på kartet sitt.
+    waited: f32,
+}
+
+impl Round {
+    fn new(pack: usize, board: usize, mode: Mode, clue: Clue) -> Self {
+        Self {
+            pack,
+            board,
+            mode,
+            clue,
+            waited: 0.0,
+        }
+    }
+}
+
+/// En datafil som har kommet etter at appen startet. Se [`App::await_data`].
+pub enum Data {
+    Pack(Pack),
+    Terrain(Terrain),
+    Emblems(Emblems),
+}
+
+/// Hva appen venter på av data. Tomt når alt er bygd inn.
+#[derive(Default)]
+struct Awaited {
+    /// Filene som fortsatt bare er kataloger, per slag.
+    packs: Vec<bool>,
+    terrain: Vec<bool>,
+    emblems: Vec<bool>,
+    /// En fil kom ikke.
+    failed: bool,
+    /// Spilleren vil prøve på nytt.
+    retry: bool,
 }
 
 /// Så mange bilder tegnes før åpningen begynner. De første bruker tid på
@@ -176,6 +221,7 @@ const WARM_FRAMES: u8 = 3;
 
 pub struct App {
     packs: Vec<Arc<Pack>>,
+    awaited: Awaited,
     terrain: Vec<Terrain>,
     gallery: emblem::Gallery,
     pub settings: Settings,
@@ -218,6 +264,7 @@ impl App {
         }
         Self {
             packs: packs.into_iter().map(Arc::new).collect(),
+            awaited: Awaited::default(),
             terrain,
             gallery: emblem::Gallery::new(emblems),
             settings,
@@ -236,6 +283,87 @@ impl App {
         }
     }
 
+    /// Sier at appen bare har fått katalogene: filene uten geometri og
+    /// bilder. Menyene virker med dem. Resten kommer med [`App::deliver`], og
+    /// en runde venter til kartet dens har kommet.
+    pub fn await_data(&mut self) {
+        self.awaited = Awaited {
+            packs: vec![true; self.packs.len()],
+            terrain: vec![true; self.terrain.len()],
+            emblems: vec![true; self.gallery.files().len()],
+            failed: false,
+            retry: false,
+        };
+    }
+
+    /// Bytter en katalog med hele filen. `index` er nummeret filen har
+    /// blant dem av samme slag, i rekkefølgen appen fikk dem.
+    pub fn deliver(&mut self, index: usize, data: Data) {
+        let awaited = match &data {
+            Data::Pack(_) => &mut self.awaited.packs,
+            Data::Terrain(_) => &mut self.awaited.terrain,
+            Data::Emblems(_) => &mut self.awaited.emblems,
+        };
+        let Some(awaited) = awaited.get_mut(index).filter(|awaited| **awaited) else {
+            return;
+        };
+        *awaited = false;
+        match data {
+            Data::Pack(pack) => self.packs[index] = Arc::new(pack),
+            Data::Terrain(terrain) => self.terrain[index] = terrain,
+            Data::Emblems(emblems) => self.gallery.replace(index, emblems),
+        }
+    }
+
+    /// Sier at en fil ikke kom. Runden som venter, tilbyr et nytt forsøk.
+    pub fn data_failed(&mut self) {
+        self.awaited.failed = true;
+    }
+
+    /// Om spilleren har bedt om et nytt forsøk siden sist det ble spurt.
+    pub fn take_retry(&mut self) -> bool {
+        let retry = std::mem::take(&mut self.awaited.retry);
+        if retry {
+            self.awaited.failed = false;
+        }
+        retry
+    }
+
+    /// Om de første bildene fortsatt tegnes, så åpningen ikke har begynt.
+    pub fn warming(&self) -> bool {
+        self.frames < WARM_FRAMES
+    }
+
+    /// Lar åpningen fortsette der en lasteside slapp merket. `shown` er
+    /// sekundene lastesiden viste det, og `turn` hvor langt kloden er dreid.
+    pub fn carry_opening(&mut self, shown: f32, turn: f32) {
+        if let Some(opening) = &mut self.opening {
+            *opening = brand::Opening::carried(shown, turn);
+        }
+    }
+
+    /// Om alt en runde på brettet trenger, har kommet.
+    fn ready(&self, pack: usize, board: usize) -> bool {
+        let waits = |awaited: &[bool], index: usize| awaited.get(index).is_some_and(|wait| *wait);
+        if waits(&self.awaited.packs, pack) {
+            return false;
+        }
+        let pack = &self.packs[pack];
+        let map = pack
+            .boards
+            .get(board)
+            .and_then(|board| pack.maps.get(board.map as usize));
+        let terrain = self.terrain.iter().enumerate().any(|(index, terrain)| {
+            waits(&self.awaited.terrain, index)
+                && map.is_some_and(|map| terrain.region_for(&pack.meta.dataset, &map.id).is_some())
+        });
+        let emblems = self
+            .gallery
+            .files_for(&pack.meta.dataset)
+            .any(|index| waits(&self.awaited.emblems, index));
+        !(terrain && self.settings.layers.any()) && !emblems
+    }
+
     pub fn save(&self) -> String {
         serde_json::to_string(&self.settings).unwrap_or_default()
     }
@@ -246,7 +374,20 @@ impl App {
         palette.bg.to_normalized_gamma_f32()
     }
 
-    fn start(&mut self, pack: usize, board: usize, mode: Mode, clue: Clue, now: f64) {
+    fn start(&mut self, round: Round, now: f64) {
+        let Round {
+            pack,
+            board,
+            mode,
+            clue,
+            ..
+        } = round;
+        if !self.ready(pack, board) {
+            // Et nytt trykk er et nytt forsøk.
+            self.awaited.retry |= self.awaited.failed;
+            self.screen = Screen::Fetching(round);
+            return;
+        }
         self.rounds_started += 1;
         let mode = playable(&self.packs[pack], board, mode);
         let config = SessionConfig {
@@ -323,6 +464,18 @@ impl App {
     /// med veinettet, så de vises og spilles som alle andre brett.
     fn route_panel(&mut self, ui: &mut egui::Ui, lang: Lang, palette: &Palette) {
         let mut changed = false;
+        // Veinettet ligger i kartpakken, som kan være på vei.
+        let roads = |pack: &Arc<Pack>| pack.maps.iter().any(|map| map.roads.is_some());
+        if let Some(pack) = self.packs.iter().position(roads)
+            && self.awaited.packs.get(pack).is_some_and(|wait| *wait)
+        {
+            self.awaited.retry |= self.awaited.failed;
+            ui.label(theme::label(
+                lang.pick("Henter veinettet …", "Fetching the road network …"),
+                palette.ink_soft,
+            ));
+            return;
+        }
         if !self.planner_tried {
             self.planner_tried = true;
             self.planner = route::Planner::new(&self.packs, self.settings.route.as_ref());
@@ -399,7 +552,7 @@ impl App {
         self.shown = 0.0;
         match pending {
             Pending::Show(screen) => self.screen = screen,
-            Pending::Start(pack, board, mode, clue) => self.start(pack, board, mode, clue, now),
+            Pending::Start(round) => self.start(round, now),
         }
     }
 
@@ -423,7 +576,7 @@ impl App {
             Screen::Home => match self.home(ui) {
                 Some(Choice::Play(pack, board, mode, clue)) => {
                     self.came_from = None;
-                    next = Some(Pending::Start(pack, board, mode, clue));
+                    next = Some(Pending::Start(Round::new(pack, board, mode, clue)));
                 }
                 Some(Choice::Settings) => next = Some(Pending::Show(Screen::Settings)),
                 Some(Choice::Open(theme)) => next = Some(Pending::Show(Screen::Theme(theme))),
@@ -434,7 +587,7 @@ impl App {
                 match self.theme_page(ui, theme) {
                     Some(Choice::Play(pack, board, mode, clue)) => {
                         self.came_from = Some(theme);
-                        next = Some(Pending::Start(pack, board, mode, clue));
+                        next = Some(Pending::Start(Round::new(pack, board, mode, clue)));
                     }
                     Some(Choice::Back) => next = Some(Pending::Show(Screen::Home)),
                     Some(Choice::Settings | Choice::Open(_)) | None => {}
@@ -443,6 +596,22 @@ impl App {
             Screen::Settings => {
                 if self.settings_page(ui) {
                     next = Some(Pending::Show(Screen::Home));
+                }
+            }
+            Screen::Fetching(round) => {
+                // Når det ikke gikk, står kloden stille.
+                if !self.awaited.failed {
+                    round.waited += motion::dt(ui.ctx());
+                }
+                let round = *round;
+                if self.ready(round.pack, round.board) {
+                    // Spillskjermen kommer fram selv.
+                    after_game = Some(Pending::Start(round));
+                } else if self.fetching_page(ui, round) {
+                    next = Some(Pending::Show(match self.came_from {
+                        Some(theme) => Screen::Theme(theme),
+                        None => Screen::Home,
+                    }));
                 }
             }
             Screen::Game(game) => {
@@ -468,12 +637,12 @@ impl App {
             Screen::Result(summary) => match result(ui, summary, lang) {
                 Some(true) => {
                     let config = &summary.config;
-                    next = Some(Pending::Start(
+                    next = Some(Pending::Start(Round::new(
                         summary.pack,
                         config.board,
                         config.mode,
                         config.clue,
-                    ));
+                    )));
                 }
                 Some(false) => next = Some(Pending::Show(Screen::Home)),
                 None => {}
@@ -503,6 +672,67 @@ impl App {
 
     /// «Bare Norge» når bare noen av settene med terrenglag har et lag av
     /// dette slaget, og `None` når alle eller ingen har det.
+    /// Siden som står mens en runde venter på kartet sitt: merket som
+    /// dreier, og en vei tilbake. Gir `true` når spilleren avbryter.
+    fn fetching_page(&mut self, ui: &mut egui::Ui, round: Round) -> bool {
+        let palette = theme::palette(ui.ctx());
+        let lang = self.settings.lang;
+        let full = ui.max_rect();
+        ui.painter().rect_filled(full, 0.0, palette.bg);
+        let safe = ui.ctx().content_rect().intersect(full);
+        let width = (safe.width() - 32.0).min(320.0);
+        let radius = (safe.width().min(safe.height()) * 0.12).clamp(32.0, 56.0);
+        let top = safe.center().y - radius - safe.height() * 0.1;
+        let rect = egui::Rect::from_min_max(
+            egui::pos2(safe.center().x - width / 2.0, top),
+            egui::pos2(safe.center().x + width / 2.0, safe.max.y - 8.0),
+        );
+        let mut child = ui.new_child(egui::UiBuilder::new().max_rect(rect));
+        Entrance::of(ui.ctx()).apply(&mut child, rect.top());
+        let failed = self.awaited.failed;
+        let mut cancel = false;
+        child.vertical_centered(|ui| {
+            let (mark, _) =
+                ui.allocate_exact_size(vec2(2.0 * radius, 2.0 * radius), egui::Sense::hover());
+            brand::waiting(ui.painter(), mark.center(), radius, palette, round.waited);
+            ui.add_space(20.0);
+            if failed {
+                let text = lang.pick(
+                    "Fikk ikke hentet kartet. Sjekk nettet og prøv igjen.",
+                    "Could not fetch the map. Check your connection and try again.",
+                );
+                ui.label(egui::RichText::new(text).color(palette.ink_soft));
+            } else {
+                let text = lang.pick("Henter kartet …", "Fetching the map …");
+                ui.label(theme::label(text, palette.ink_soft));
+            }
+            ui.add_space(16.0);
+            let size = vec2(ui.available_width(), theme::TOUCH + 4.0);
+            if failed
+                && ui
+                    .add(
+                        egui::Button::new(
+                            egui::RichText::new(lang.pick("PRØV IGJEN", "TRY AGAIN"))
+                                .color(palette.on_accent),
+                        )
+                        .fill(palette.accent)
+                        .min_size(size),
+                    )
+                    .clicked()
+            {
+                self.awaited.retry = true;
+            }
+            cancel = ui
+                .add(egui::Button::new(lang.pick("AVBRYT", "CANCEL")).min_size(size))
+                .clicked();
+        });
+        cancel |= ui.input(|input| input.key_pressed(egui::Key::Escape));
+        if !failed {
+            ui.ctx().request_repaint();
+        }
+        cancel
+    }
+
     fn only_in(&self, kind: LayerKind, lang: Lang) -> Option<String> {
         let (with, without): (Vec<_>, Vec<_>) =
             self.terrain.iter().partition(|terrain| terrain.has(kind));
@@ -1170,6 +1400,56 @@ mod tests {
         run(&mut app, &ctx, &mut time, 0.6, vec![button(pos, false)]);
         assert!(app.opening.is_none() && !app.skipping);
         assert!(matches!(app.screen, Screen::Home));
+    }
+
+    #[test]
+    fn a_round_waits_for_its_map_and_starts_when_it_has_come() {
+        use crate::emblem::tests::folder;
+        let packs = folder("packs", |bytes| Pack::decode(bytes).unwrap());
+        let terrain = folder("terrain", |bytes| Terrain::decode(bytes).unwrap());
+        let emblems = folder("emblems", |bytes| Emblems::decode(bytes).unwrap());
+        let mut app = App::new(
+            packs.iter().map(Pack::catalog).collect(),
+            terrain.iter().map(Terrain::catalog).collect(),
+            emblems.iter().map(Emblems::catalog).collect(),
+            None,
+        );
+        app.await_data();
+
+        // Menyene virker med katalogene alene.
+        let (ctx, mut time) = (egui::Context::default(), 0.0);
+        run(&mut app, &ctx, &mut time, 3.0, Vec::new());
+        assert!(matches!(app.screen, Screen::Home));
+
+        let round = Round::new(0, 0, Mode::default(), Clue::default());
+        app.leaving = Some((Pending::Start(round), 0.0));
+        run(&mut app, &ctx, &mut time, 1.0, Vec::new());
+        assert!(matches!(app.screen, Screen::Fetching(_)));
+
+        // En fil som ikke kom, gir et nytt forsøk når spilleren ber om det.
+        app.data_failed();
+        run(&mut app, &ctx, &mut time, 0.1, Vec::new());
+        assert!(!app.take_retry());
+        app.awaited.retry = true;
+        assert!(app.take_retry() && !app.awaited.failed);
+
+        // Runden venter på sitt eget kart, og ikke på de andre.
+        for (index, file) in terrain.into_iter().enumerate() {
+            app.deliver(index, Data::Terrain(file));
+        }
+        for (index, file) in emblems.into_iter().enumerate() {
+            app.deliver(index, Data::Emblems(file));
+        }
+        let mut packs = packs.into_iter().enumerate();
+        let first = packs.next().unwrap();
+        for (index, pack) in packs {
+            app.deliver(index, Data::Pack(pack));
+        }
+        run(&mut app, &ctx, &mut time, 0.5, Vec::new());
+        assert!(matches!(app.screen, Screen::Fetching(_)));
+        app.deliver(first.0, Data::Pack(first.1));
+        run(&mut app, &ctx, &mut time, 0.5, Vec::new());
+        assert!(matches!(app.screen, Screen::Game(_)));
     }
 
     #[test]

@@ -49,19 +49,68 @@ const REST: f32 = 0.26;
 const GRID: f32 = TAU / 12.0;
 const STEP: f32 = TAU / 72.0;
 
+/// Farten kloden dreier med mens noe hentes, i radianer per sekund.
+/// Lastesiden på web, `platforms/web/index.html`, tegner det samme merket
+/// med samme fart.
+pub(crate) const SPIN: f32 = 1.2;
+/// Det korteste kloden dreier fra lastesiden slipper den til den står
+/// stille, i radianer.
+const SETTLE: f32 = 0.5;
+
 /// Åpningen: sekundene siden den begynte.
 #[derive(Clone, Copy, Default)]
 pub(crate) struct Opening {
     at: f32,
+    /// Satt når en lasteside har tegnet merket før appen startet.
+    carried: Option<Carried>,
+}
+
+/// Merket slik lastesiden ga det fra seg.
+#[derive(Clone, Copy)]
+struct Carried {
+    /// Sekundene merket har vært framme. Omrisset og gradnettet følger
+    /// denne klokken, så de fortsetter der de var.
+    drawn: f32,
+    /// Hvor langt kloden hadde igjen å dreie, og når i åpningen det var.
+    turn: f32,
+    since: f32,
 }
 
 impl Opening {
+    /// En åpning som fortsetter der lastesiden slapp. `shown` er sekundene
+    /// lastesiden har vist merket, og `turn` hvor langt kloden er dreid.
+    ///
+    /// Kloden bremser jevnt fra farten den hadde, og faller til ro når
+    /// ruten skal fram. Gradnettet er likt for hver [`GRID`] kloden dreier,
+    /// så den kan stanse i hvilestillingen uansett hvor den var.
+    pub fn carried(shown: f32, turn: f32) -> Self {
+        let phase = turn.rem_euclid(GRID);
+        let left = phase + GRID * ((SETTLE - phase) / GRID).ceil().max(0.0);
+        // Jevn bremsing fra farten `SPIN` rekker `left` på denne tiden.
+        let seconds = 2.0 * left / SPIN;
+        let since = TURN[1] - seconds;
+        Self {
+            at: since,
+            carried: Some(Carried {
+                drawn: shown,
+                turn: left,
+                since,
+            }),
+        }
+    }
+
     /// Flytter åpningen `dt` sekunder fram. Med `skip` går den rett til der
     /// forsiden kommer.
     pub fn advance(&mut self, dt: f32, skip: bool) {
         self.at += dt;
+        if let Some(carried) = &mut self.carried {
+            carried.drawn += dt;
+        }
         if skip {
             self.at = self.at.max(FLY[0]);
+            if let Some(carried) = &mut self.carried {
+                carried.drawn = carried.drawn.max(FLY[0]);
+            }
         }
     }
 
@@ -76,14 +125,36 @@ impl Opening {
 
     fn pose(&self) -> Pose {
         let part = |[from, to]: [f32; 2]| ((self.at - from) / (to - from)).clamp(0.0, 1.0);
+        let (outline, lines, turn) = match self.carried {
+            Some(carried) => {
+                let left = 1.0 - part([carried.since, TURN[1]]);
+                (
+                    drawn(carried.drawn).0,
+                    drawn(carried.drawn).1,
+                    carried.turn * left * left,
+                )
+            }
+            None => (
+                drawn(self.at).0,
+                drawn(self.at).1,
+                TURNED * (1.0 - ease_out(part(TURN))),
+            ),
+        };
         Pose {
-            outline: ease_out(part(OUTLINE)),
-            lines: smooth(0.0, 1.0, part(LINES)),
-            turn: TURNED * (1.0 - ease_out(part(TURN))),
+            outline,
+            lines,
+            turn,
             cell: smooth(0.0, 1.0, part(CELL)),
             pulse: part(PULSE),
         }
     }
+}
+
+/// Hvor langt omrisset er trukket opp og hvor tydelig gradnettet er når
+/// merket har vært framme i `seconds`.
+fn drawn(seconds: f32) -> (f32, f32) {
+    let part = |[from, to]: [f32; 2]| ((seconds - from) / (to - from)).clamp(0.0, 1.0);
+    (ease_out(part(OUTLINE)), smooth(0.0, 1.0, part(LINES)))
 }
 
 /// Hvor langt merket er tegnet opp.
@@ -163,6 +234,26 @@ pub(crate) fn show(ui: &egui::Ui, slot: Rect, palette: &Palette, opening: Option
     let mut text = Shape::galley(Pos2::ZERO, word, palette.ink);
     text.transform(TSTransform::new(at.to_vec2(), scale));
     painter.add(text);
+}
+
+/// Kloden mens noe hentes: bare omrisset og gradnettet, og den dreier.
+/// `seconds` er tiden siden ventingen begynte.
+pub(crate) fn waiting(
+    painter: &Painter,
+    center: Pos2,
+    radius: f32,
+    palette: &Palette,
+    seconds: f32,
+) {
+    let (outline, lines) = drawn(seconds);
+    let pose = Pose {
+        outline,
+        lines,
+        turn: -SPIN * seconds,
+        cell: 0.0,
+        pulse: 1.0,
+    };
+    mark(painter, center, radius, palette, pose);
 }
 
 /// Navnet satt med luft mellom bokstavene. `shown` er andelen av bokstavene
@@ -345,6 +436,63 @@ mod tests {
         // Halve ekvator er på forsiden.
         let points: usize = runs.iter().map(Vec::len).sum();
         assert!((36..=40).contains(&points), "{points}");
+    }
+
+    #[test]
+    fn a_carried_opening_goes_on_from_where_the_globe_was() {
+        for (shown, turn) in [(0.05, -0.06), (0.4, -0.48), (3.0, -3.6), (7.3, -8.76)] {
+            let mut opening = Opening::carried(shown, turn);
+            let pose = opening.pose();
+            // Kloden ser ut som den gjorde på lastesiden, og har et stykke igjen.
+            let off = (pose.turn - turn).rem_euclid(GRID);
+            assert!(off < 1e-3 || GRID - off < 1e-3, "{off}");
+            assert!(pose.turn >= SETTLE && pose.turn < SETTLE + GRID);
+            assert_eq!(pose.outline, drawn(shown).0);
+            // Den begynner i farten lastesiden hadde, og bremser.
+            opening.advance(0.01, false);
+            let speed = (pose.turn - opening.pose().turn) / 0.01;
+            assert!((speed - SPIN).abs() < 0.05, "{speed}");
+            // Så faller den til ro før ruten velges, og åpningen går sin gang.
+            while opening.at < TURN[1] {
+                opening.advance(0.01, false);
+            }
+            assert!(opening.pose().turn.abs() < 1e-4);
+            assert!(opening.pose().outline > 0.99 && !opening.revealing());
+            opening.advance(FLY[1], false);
+            assert!(opening.done());
+        }
+    }
+
+    /// Lastesiden på web tegner merket i JavaScript før appen har startet,
+    /// og åpningen tar over der den slapp. De må være enige om merket.
+    #[test]
+    fn the_loading_page_draws_the_same_mark() {
+        let page = include_str!("../../../platforms/web/index.html");
+        let ctx = egui::Context::default();
+        theme::install(&ctx);
+        let mut word = 0.0;
+        ctx.run_ui(egui::RawInput::default(), |ui| {
+            let size = TEXT * HERO_TEXT;
+            word = wordmark(ui.painter(), size, Color32::WHITE, 1.0).size().y;
+        })
+        .textures_delta
+        .clear();
+        let ink = |palette: &Palette| {
+            let [r, g, b, _] = palette.ink.to_array();
+            format!("#{r:02x}{g:02x}{b:02x}")
+        };
+        for line in [
+            format!("const TILT = {TILT}, REST = {REST}, SPIN = {SPIN};"),
+            format!("const OUTLINE = {OUTLINE:?}, LINES = {LINES:?};"),
+            format!("const GAP = {HERO_GAP}, WORD = {word};"),
+            format!(
+                "const INK = dark ? \"{}\" : \"{}\";",
+                ink(&theme::DARK),
+                ink(&theme::LIGHT)
+            ),
+        ] {
+            assert!(page.contains(&line), "lastesiden mangler `{line}`");
+        }
     }
 
     #[test]
