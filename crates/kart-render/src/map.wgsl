@@ -39,11 +39,18 @@ struct Globals {
     outline_phase: f32,
     // Bredden på kanten av en fargeendring, i kartenheter.
     flood_edge: f32,
+    // Lysningen som går over kartet: hvor sterk den er, stedet den går ut
+    // fra, hvor langt fronten er kommet og hvor bredt lyset er bak den.
+    glint_strength: f32,
+    glint_origin: vec2<f32>,
+    glint_radius: f32,
+    glint_width: f32,
 };
 
 @group(0) @binding(0) var<uniform> globals: Globals;
 // Tre piksler per flate, under hverandre: fargen, fargen den hadde før, og i
-// rødt hvilken av `floods` som bytter den ene med den andre. Spilltilstanden
+// rødt hvilken av `floods` som bytter den ene med den andre, og i grønt om
+// lysningen faller på flaten. Spilltilstanden
 // skrives hit, geometrien røres ikke. Terrenglagene tegnes med de samme
 // skyggerne og en egen tekstur med tre piksler per lag. Fargene der har alfa
 // ganget inn.
@@ -142,6 +149,38 @@ fn flooded(color: vec4<f32>, before: vec4<f32>, flood: vec3<f32>, at: vec2<f32>)
     return mix(mixed, vec4<f32>(mixed.a), CREST * 4.0 * t * (1.0 - t));
 }
 
+// En lysning går over kartet som et bånd: skarpest like bak fronten, og så
+// dør den ut. Den lyser opp fargen som ligger der, så terrenget og fargene
+// synes gjennom den. `at` er stedet som tegnes, og `takes` er hvor mye av
+// lyset det tar imot.
+//
+// Så langt bak fronten er lyset sterkest, som andel av bredden.
+const GLINT_PEAK: f32 = 0.18;
+// Så mye av lyset er hvitt. Resten gjør fargen sterkere.
+const GLINT_WHITE: f32 = 0.35;
+
+fn glinted(color: vec4<f32>, at: vec2<f32>, takes: f32) -> vec4<f32> {
+    if globals.glint_strength <= 0.0 || takes <= 0.0 {
+        return color;
+    }
+    let behind = (globals.glint_radius - distance(at, globals.glint_origin)) / globals.glint_width;
+    if behind <= 0.0 || behind >= 1.0 {
+        return color;
+    }
+    let light = globals.glint_strength * takes * smoothstep(0.0, GLINT_PEAK, behind)
+        * (1.0 - smoothstep(GLINT_PEAK, 1.0, behind));
+    let lifted = min(color * (1.0 + light), vec4<f32>(color.a));
+    return mix(lifted, vec4<f32>(color.a), GLINT_WHITE * light);
+}
+
+// Hvor mye av lysningen et sted tar imot etter hvor dempet kartet er der:
+// alt på brettet, og ingenting et lite stykke utenfor. Strekene og terrenget
+// vet ikke selv om de ligger på brettet.
+fn undimmed(fade: vec2<f32>) -> f32 {
+    let gone = textureSampleLevel(fade_amount, fade_sampler, fade, 0.0).r;
+    return clamp(1.0 - gone * 10.0, 0.0, 1.0);
+}
+
 struct FillOutput {
     @builtin(position) position: vec4<f32>,
     @location(0) @interpolate(flat) color: vec4<f32>,
@@ -153,6 +192,8 @@ struct FillOutput {
     @location(4) @interpolate(flat) flood: vec3<f32>,
     // Stedet på kartet, som fargeendringen måles fra.
     @location(5) at: vec2<f32>,
+    // Om lysningen faller på flaten.
+    @location(6) @interpolate(flat) lit: f32,
 };
 
 @vertex
@@ -180,7 +221,9 @@ fn vs_fill(@location(0) position: vec2<f32>, @location(1) feature: u32) -> FillO
     out.position = vec4<f32>(to_clip(placed), 0.0, 1.0);
     out.color = textureLoad(feature_colors, vec2<i32>(i32(feature), 0), 0);
     out.before = textureLoad(feature_colors, vec2<i32>(i32(feature), 1), 0);
-    let flood = u32(textureLoad(feature_colors, vec2<i32>(i32(feature), 2), 0).r * 255.0 + 0.5);
+    let state = textureLoad(feature_colors, vec2<i32>(i32(feature), 2), 0);
+    let flood = u32(state.r * 255.0 + 0.5);
+    out.lit = step(0.5, state.g);
     // En flate uten fargeendring har alt fått fargen sin.
     out.flood = vec3<f32>(0.0, 0.0, 1e30);
     if flood < 4u {
@@ -196,7 +239,8 @@ fn vs_fill(@location(0) position: vec2<f32>, @location(1) feature: u32) -> FillO
 
 @fragment
 fn fs_fill(in: FillOutput) -> @location(0) vec4<f32> {
-    let color = flooded(in.color, in.before, in.flood, in.at);
+    let takes = in.lit * undimmed(in.fade);
+    let color = glinted(flooded(in.color, in.before, in.flood, in.at), in.at, takes);
     return faded(color * in.shown, in.fade, in.position.xy);
 }
 
@@ -205,6 +249,8 @@ struct LineOutput {
     @location(0) @interpolate(flat) color: vec4<f32>,
     @location(1) fade: vec2<f32>,
     @location(2) shown: f32,
+    // Stedet på kartet, som lysningen måles fra.
+    @location(3) at: vec2<f32>,
 };
 
 // Ett hjørne i firkanten rundt et linjestykke, og om det ligger i enden av
@@ -252,12 +298,13 @@ fn vs_line(
     let end = select(segment.xy, segment.zw, placed.at_b);
     out.fade = to_fade(end);
     out.shown = inked(end);
+    out.at = end;
     return out;
 }
 
 @fragment
 fn fs_line(in: LineOutput) -> @location(0) vec4<f32> {
-    return faded(in.color * in.shown, in.fade, in.position.xy);
+    return faded(glinted(in.color, in.at, undimmed(in.fade)) * in.shown, in.fade, in.position.xy);
 }
 
 struct OutlineOutput {
