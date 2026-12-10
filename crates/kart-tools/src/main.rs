@@ -1,6 +1,7 @@
 //! Verktøy for kartdata: bygger kartpakker og tegner forhåndsvisninger.
 
 mod emblems;
+mod mesh;
 mod offscreen;
 mod pack;
 mod screen;
@@ -50,6 +51,7 @@ fn main() -> Result<()> {
                 },
                 zoom: 1.0,
                 at: [0.5, 0.5],
+                globe: false,
             };
             let mut picked_layers = false;
             for (name, value) in flags {
@@ -81,6 +83,13 @@ fn main() -> Result<()> {
                     "at" => {
                         let (x, y) = value.split_once(',').context("at skrives som x,y")?;
                         options.at = [x.parse()?, y.parse()?];
+                    }
+                    "globe" => {
+                        options.globe = match value {
+                            "on" => true,
+                            "off" => false,
+                            other => bail!("ukjent verdi {other} for --globe, bruk on eller off"),
+                        }
                     }
                     other => bail!("ukjent valg --{other}"),
                 }
@@ -171,7 +180,7 @@ fn main() -> Result<()> {
              kart-tools emblems <data/emblems/x.json> <ut.kartemblem> [ark.png]\n      \
              kart-tools preview <kartpakke> <brett> <ut.png> [bredde høyde]\n          \
              [--theme light|dark] [--layers elevation,forest,urban] [--terrain <terrengfil>]\n          \
-             [--zoom <tall>] [--at <x,y>]\n      \
+             [--zoom <tall>] [--at <x,y>] [--globe on|off]\n      \
              kart-tools screen <ut.png> [bredde høyde] [--theme light|dark] [--lang nb|en]\n          \
              [--scale <tall>] [--tap <x,y>] [--drag <x1,y1,x2,y2>] [--scroll <punkter>]\n          \
              [--wait <sekunder>] [--settle <sekunder>] [--film <sekunder>]"
