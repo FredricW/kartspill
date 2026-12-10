@@ -589,6 +589,7 @@ egui kjenner igjen selve gestene. Kameramatematikken, tregheten og grensene ligg
 
 - **Bygg.** `trunk` bygger til statiske filer.
 - **Grafikk.** WebGPU når det finnes, ellers WebGL2.
+- **Oppstart.** Appen har bare katalogene i seg: navn, nivåer og brett. Kartpakker, terrenglag og emblemer hentes etter at forsiden er framme, og en runde venter på kartet sitt hvis det ikke har kommet. Mens appen selv hentes, tegner nettsiden merket, og åpningen fortsetter derfra.
 - **Offline.** En service worker lagrer app, kartpakker og skrift ved første besøk.
 - **Lagring.** Fremdrift i nettleserens lager.
 - **Publisering.** Hvilken som helst statisk vert.
@@ -596,7 +597,7 @@ egui kjenner igjen selve gestene. Kameramatematikken, tregheten og grensene ligg
 ## 13. Offline og personvern
 
 - **All data ligger i appen.** Kartpakker, skrift og tekster bygges inn. På web hentes de én gang og lagres.
-- **Appen har ingen nettverkskode.** `cargo-deny` forbyr nettverksbiblioteker i avhengighetene til appen, og CI stopper hvis ett kommer inn.
+- **Appen har ingen nettverkskode utenom dette.** Web-versjonen henter sine egne datafiler fra samme sted som siden, med nettleserens `fetch`. `cargo-deny` forbyr nettverksbiblioteker i avhengighetene til appen, og CI stopper hvis ett kommer inn.
 - **Hver utgivelse prøves i flymodus** på alle plattformer.
 - **Ingenting samles inn.** Fremdrift og innstillinger ligger bare på enheten.
 

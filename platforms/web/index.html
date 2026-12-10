@@ -16,6 +16,9 @@
          noen prosent mindre på disk, men ikke mindre over nettet etter
          komprimering. -->
     <link data-trunk rel="rust" href="../../crates/kart-app/Cargo.toml" data-bin="kart-app" data-wasm-opt="0" />
+    <!-- Kartpakker, terrenglag og emblemer. Spillet har bare katalogene i
+         seg og henter filene herfra, se crates/kart-app/build.rs. -->
+    <link data-trunk rel="copy-dir" href="../../assets" />
     <link data-trunk rel="copy-file" href="sw.js" />
     <link data-trunk rel="copy-file" href="manifest.webmanifest" />
     <link data-trunk rel="copy-file" href="icon-180.png" />
@@ -32,20 +35,189 @@
         padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
       }
       canvas { display: block; width: 100%; height: 100%; }
+      /* Lastesiden ligger oppå lerretet til spillet, på samme plass. */
+      #loader {
+        position: fixed;
+        top: env(safe-area-inset-top); right: env(safe-area-inset-right);
+        bottom: env(safe-area-inset-bottom); left: env(safe-area-inset-left);
+        pointer-events: none;
+      }
     </style>
   </head>
   <body>
     <canvas id="kart"></canvas>
+    <div id="loader"><canvas></canvas></div>
     <script>
       // Spillet kaller denne med bakgrunnsfargen sin, så feltene nettleseren
-      // tegner over og under siden får samme farge som spillet.
-      window.kartSetBackground = (color) => {
+      // tegner over og under siden får samme farge som spillet. Fargen huskes
+      // til neste besøk, så lastesiden får utseendet spilleren har valgt.
+      window.kartSetBackground = (color, dark) => {
         document.documentElement.style.background = color;
         document.body.style.background = color;
         for (const meta of document.querySelectorAll('meta[name="theme-color"]')) {
           meta.removeAttribute("media");
           meta.content = color;
         }
+        if (dark !== undefined) {
+          try {
+            localStorage.setItem("kart-look", JSON.stringify({ color, dark }));
+          } catch {}
+        }
+      };
+
+      // Lastesiden: merket tegnes opp og kloden dreier mens spillet hentes.
+      // Når spillet har startet, kaller det kartLoader.stop() og lar åpningen
+      // fortsette der merket var. Tegningen er den samme som i
+      // crates/kart-ui/src/brand.rs, og en test der passer på at tallene
+      // under er like.
+      (() => {
+        let look = null;
+        try {
+          look = JSON.parse(localStorage.getItem("kart-look"));
+        } catch {}
+        if (look) window.kartSetBackground(look.color);
+        const dark = look ? look.dark : matchMedia("(prefers-color-scheme: dark)").matches;
+
+        const TAU = 2 * Math.PI, GRID = TAU / 12, STEP = TAU / 72;
+        const TILT = 0.44, REST = 0.26, SPIN = 1.2;
+        const OUTLINE = [0.0, 0.55], LINES = [0.1, 0.75];
+        const GAP = 30, WORD = 38;
+        const INK = dark ? "#c8d3f5" : "#1f2a44";
+
+        const box = document.getElementById("loader");
+        const canvas = box.firstElementChild;
+        const pen = canvas.getContext("2d");
+        const began = performance.now();
+        const clamp = (value, low, high) => Math.min(Math.max(value, low), high);
+        const part = ([from, to], at) => clamp((at - from) / (to - from), 0, 1);
+
+        // Et punkt på kloden sett fra `center` lengdegrader, og hvor langt
+        // fram på kloden det ligger.
+        const project = (latitude, longitude, center) => {
+          const sinLat = Math.sin(latitude), cosLat = Math.cos(latitude);
+          const sinLon = Math.sin(longitude - center), cosLon = Math.cos(longitude - center);
+          const sinTilt = Math.sin(TILT), cosTilt = Math.cos(TILT);
+          return [
+            cosLat * sinLon,
+            -(cosTilt * sinLat - sinTilt * cosLat * cosLon),
+            sinTilt * sinLat + cosTilt * cosLat * cosLon,
+          ];
+        };
+
+        // Tegner delene av en strek som ligger på forsiden av kloden.
+        const line = (points, at) => {
+          let last = null, open = false;
+          for (const point of points) {
+            const front = point[2] >= 0;
+            if (last && front !== last[2] >= 0) {
+              const t = last[2] / (last[2] - point[2]);
+              const edge = at(last[0] + (point[0] - last[0]) * t, last[1] + (point[1] - last[1]) * t);
+              if (front) pen.moveTo(...edge);
+              else if (open) pen.lineTo(...edge);
+            } else if (front && !open) {
+              pen.moveTo(...at(point[0], point[1]));
+            }
+            if (front && (open || last)) pen.lineTo(...at(point[0], point[1]));
+            open = front;
+            last = point;
+          }
+        };
+
+        const draw = () => {
+          const seconds = (performance.now() - began) / 1000;
+          const width = box.clientWidth, height = box.clientHeight;
+          const scale = devicePixelRatio || 1;
+          if (canvas.width !== Math.round(width * scale) || canvas.height !== Math.round(height * scale)) {
+            canvas.width = Math.round(width * scale);
+            canvas.height = Math.round(height * scale);
+          }
+          pen.setTransform(scale, 0, 0, scale, 0, 0);
+          pen.clearRect(0, 0, width, height);
+
+          // Merket står der åpningen i spillet har det.
+          const radius = clamp(Math.min(width, height) * 0.2, 48, 96);
+          const x = width / 2;
+          const y = height / 2 - (2 * radius + GAP + WORD) / 2 - height * 0.03 + radius;
+          const at = (px, py) => [x + px * radius, y + py * radius];
+          const view = REST + SPIN * seconds;
+          pen.strokeStyle = INK;
+          pen.lineJoin = "round";
+
+          const lines = part(LINES, seconds);
+          pen.globalAlpha = 0.5 * lines * lines * (3 - 2 * lines);
+          pen.lineWidth = clamp(radius * 0.035, 0.9, 1.3);
+          pen.beginPath();
+          for (let index = 0; index < 12; index++) {
+            const meridian = [];
+            for (let step = 0; step <= 36; step++) {
+              meridian.push(project(-Math.PI / 2 + step * STEP, index * GRID, view));
+            }
+            line(meridian, at);
+          }
+          for (let index = -2; index <= 2; index++) {
+            const parallel = [];
+            for (let step = 0; step <= 72; step++) {
+              parallel.push(project(index * GRID, view + step * STEP, view));
+            }
+            line(parallel, at);
+          }
+          pen.stroke();
+
+          // Omrisset trekkes opp fra toppen og med klokken.
+          const left = 1 - part(OUTLINE, seconds);
+          pen.globalAlpha = 1;
+          pen.lineWidth = clamp(radius * 0.075, 1.2, 2.6);
+          pen.beginPath();
+          pen.arc(x, y, radius, -Math.PI / 2, -Math.PI / 2 + (1 - left * left * left) * TAU);
+          pen.stroke();
+          frame = requestAnimationFrame(draw);
+        };
+        let frame = requestAnimationFrame(draw);
+
+        window.kartLoader = {
+          // Fjerner lastesiden. Gir sekundene merket har vært framme, og
+          // hvor langt kloden er dreid.
+          stop() {
+            cancelAnimationFrame(frame);
+            box.remove();
+            const seconds = (performance.now() - began) / 1000;
+            return [seconds, -SPIN * seconds];
+          },
+        };
+      })();
+
+      // Spillet kaller denne når det har hentet datafilene sine, med
+      // adressene deres. Tjenestearbeideren lagrer dem, og fra da av er det
+      // denne versjonen som starter uten nett.
+      window.kartKeep = (urls) => {
+        if (!("serviceWorker" in navigator)) return;
+        const app = document.documentElement.innerHTML.match(/kart-app-[\w-]+\.js/)?.[0];
+        navigator.serviceWorker.ready.then((registration) => {
+          registration.active?.postMessage({ keep: urls, app });
+        });
+      };
+
+      // Spillet kaller denne når en datafil hører til en nyere versjon enn
+      // det selv. Siden lastes på nytt én gang. Gir false når det alt er
+      // prøvd, så spillet ikke laster siden om og om igjen.
+      window.kartReload = () => {
+        try {
+          if (sessionStorage.getItem("kart-reloaded")) return false;
+          sessionStorage.setItem("kart-reloaded", "1");
+        } catch {
+          return false;
+        }
+        location.reload();
+        return true;
+      };
+
+      // Spillet kaller denne når det ikke kunne starte.
+      window.kartFailed = () => {
+        window.kartLoader.stop();
+        const note = document.createElement("p");
+        note.textContent = "Spillet kunne ikke starte i denne nettleseren.";
+        note.style.cssText = "position:fixed;inset:0;display:grid;place-items:center;margin:0;padding:24px;text-align:center;font:16px system-ui;color:gray";
+        document.body.append(note);
       };
 
       // Safari på iOS åpner bare tastaturet når et felt får fokus mens fingeren

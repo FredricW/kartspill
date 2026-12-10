@@ -45,6 +45,23 @@ impl Gallery {
         &self.files
     }
 
+    /// Bytter ut en fil, når bildene har kommet etter katalogen.
+    pub fn replace(&mut self, file: usize, emblems: Emblems) {
+        if let Some(slot) = self.files.get_mut(file) {
+            *slot = emblems;
+            self.textures.retain(|slot, _| slot.file as usize != file);
+        }
+    }
+
+    /// Filene som har emblemer til datasettet, som nummer i [`Gallery::files`].
+    pub fn files_for<'a>(&'a self, dataset: &'a str) -> impl Iterator<Item = usize> + 'a {
+        self.files
+            .iter()
+            .enumerate()
+            .filter(move |(_, file)| file.sets.iter().any(|set| set.dataset == dataset))
+            .map(|(index, _)| index)
+    }
+
     fn set(&self, dataset: &str, level: &str) -> Option<(u16, u16, &Set)> {
         self.files.iter().enumerate().find_map(|(file, emblems)| {
             let set = emblems
@@ -201,10 +218,10 @@ fn decode(bytes: &[u8], width: usize, height: usize) -> Option<Vec<u8>> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
-    fn folder<T>(name: &str, decode: impl Fn(&[u8]) -> T) -> Vec<T> {
+    pub(crate) fn folder<T>(name: &str, decode: impl Fn(&[u8]) -> T) -> Vec<T> {
         let folder = format!("{}/../../assets/{name}", env!("CARGO_MANIFEST_DIR"));
         let mut paths: Vec<_> = std::fs::read_dir(folder)
             .unwrap()

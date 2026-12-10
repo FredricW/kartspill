@@ -44,6 +44,11 @@ fn main() {
             .await;
         if let Err(error) = result {
             log::error!("kunne ikke starte: {error:?}");
+            // Lastesiden skal ikke stå og dreie når ingenting kommer.
+            let failed = js_sys::Reflect::get(&js_sys::global(), &"kartFailed".into());
+            if let Ok(Ok(failed)) = failed.map(|failed| failed.dyn_into::<js_sys::Function>()) {
+                let _ = failed.call0(&eframe::wasm_bindgen::JsValue::NULL);
+            }
         }
     });
 }

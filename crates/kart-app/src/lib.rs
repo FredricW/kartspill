@@ -6,33 +6,40 @@ use kart_core::pack::Pack;
 use kart_core::terrain::Terrain;
 use kart_ui::MapRenderer;
 
+#[cfg(target_arch = "wasm32")]
+mod web;
+
 /// Kantutjevning. På skrivebord og iOS ligger den i eguis renderpass. På web
 /// har ikke eframe valget, så der tegner kartet til sitt eget flerpunktsmål.
 pub const MSAA: u32 = 4;
 
-/// Kartpakkene bygges inn, så appen aldri trenger nett.
-static PACKS: &[&[u8]] = &[
-    include_bytes!("../../../assets/packs/verden-2026.kartpack"),
-    include_bytes!("../../../assets/packs/norge-2026.kartpack"),
-    include_bytes!("../../../assets/packs/norge-natur-2026.kartpack"),
-];
+/// En datafil appen har med seg.
+pub struct Asset {
+    /// Hele filen på skrivebord og iOS, så appen aldri trenger nett. På web
+    /// er det bare katalogen, altså filen uten geometri og bilder.
+    bytes: &'static [u8],
+    /// Hvor hele filen ligger, sett fra nettsiden.
+    #[cfg(target_arch = "wasm32")]
+    url: &'static str,
+    /// Fingeravtrykket til hele filen.
+    #[cfg(target_arch = "wasm32")]
+    fingerprint: u64,
+}
 
-/// Terrenglagene bygges også inn. Kartene finner sine egne lag i dem.
-static TERRAIN: &[&[u8]] = &[
-    include_bytes!("../../../assets/terrain/verden.kartterreng"),
-    include_bytes!("../../../assets/terrain/norge.kartterreng"),
-];
-
-/// Flagg og våpen bygges også inn.
-static EMBLEMS: &[&[u8]] = &[
-    include_bytes!("../../../assets/emblems/verden.kartemblem"),
-    include_bytes!("../../../assets/emblems/norge.kartemblem"),
-];
+// `PACKS`, `TERRAIN` og `EMBLEMS`, laget av `build.rs`. Kartene finner sine
+// egne terrenglag og emblemer i dem.
+include!(concat!(env!("OUT_DIR"), "/assets.rs"));
 
 const SETTINGS_KEY: &str = "settings";
 
 pub struct KartApp {
     app: kart_ui::App,
+    /// Henter resten av datafilene.
+    #[cfg(target_arch = "wasm32")]
+    loader: web::Loader,
+    /// Lastesiden har gitt merket videre til åpningen.
+    #[cfg(target_arch = "wasm32")]
+    handed_over: bool,
     /// Det som sist ble lagt i `window.kartTextFields`.
     #[cfg(target_arch = "wasm32")]
     text_fields: Vec<f32>,
@@ -54,7 +61,7 @@ impl KartApp {
 
         let packs = PACKS
             .iter()
-            .filter_map(|bytes| match Pack::decode(bytes) {
+            .filter_map(|asset| match Pack::decode(asset.bytes) {
                 Ok(pack) => Some(pack),
                 Err(error) => {
                     log::error!("hopper over kartpakke: {error}");
@@ -64,7 +71,7 @@ impl KartApp {
             .collect();
         let terrain = TERRAIN
             .iter()
-            .filter_map(|bytes| match Terrain::decode(bytes) {
+            .filter_map(|asset| match Terrain::decode(asset.bytes) {
                 Ok(terrain) => Some(terrain),
                 Err(error) => {
                     log::error!("hopper over terrenglag: {error}");
@@ -74,7 +81,7 @@ impl KartApp {
             .collect();
         let emblems = EMBLEMS
             .iter()
-            .filter_map(|bytes| match Emblems::decode(bytes) {
+            .filter_map(|asset| match Emblems::decode(asset.bytes) {
                 Ok(emblems) => Some(emblems),
                 Err(error) => {
                     log::error!("hopper over emblemer: {error}");
@@ -85,8 +92,16 @@ impl KartApp {
         let saved = cc
             .storage
             .and_then(|storage| storage.get_string(SETTINGS_KEY));
+        #[allow(unused_mut)]
+        let mut app = kart_ui::App::new(packs, terrain, emblems, saved.as_deref());
+        #[cfg(target_arch = "wasm32")]
+        app.await_data();
         Self {
-            app: kart_ui::App::new(packs, terrain, emblems, saved.as_deref()),
+            app,
+            #[cfg(target_arch = "wasm32")]
+            loader: web::Loader::start(cc.egui_ctx.clone()),
+            #[cfg(target_arch = "wasm32")]
+            handed_over: false,
             #[cfg(target_arch = "wasm32")]
             text_fields: Vec::new(),
             #[cfg(target_arch = "wasm32")]
@@ -129,16 +144,31 @@ impl KartApp {
             .clear_color(dark)
             .map(|part| (part * 255.0).round() as u8);
         let color = format!("#{r:02x}{g:02x}{b:02x}");
-        if let Ok(set) = js_sys::Reflect::get(&js_sys::global(), &"kartSetBackground".into()) {
-            if let Ok(set) = wasm_bindgen::JsCast::dyn_into::<js_sys::Function>(set) {
-                let _ = set.call1(&wasm_bindgen::JsValue::NULL, &color.into());
-            }
+        if let Some(set) = web::function(&js_sys::global(), "kartSetBackground") {
+            let _ = set.call2(&wasm_bindgen::JsValue::NULL, &color.into(), &dark.into());
+        }
+    }
+
+    /// Lastesiden tegner merket mens appen hentes. Når åpningen begynner,
+    /// tar den over merket der lastesiden slapp det.
+    fn take_over_from_loading_page(&mut self) {
+        if self.handed_over || self.app.warming() {
+            return;
+        }
+        self.handed_over = true;
+        if let Some((shown, turn)) = web::stop_loading_page() {
+            self.app.carry_opening(shown, turn);
         }
     }
 }
 
 impl eframe::App for KartApp {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+        #[cfg(target_arch = "wasm32")]
+        {
+            self.loader.pump(&mut self.app);
+            self.take_over_from_loading_page();
+        }
         self.app.ui(ui);
         #[cfg(target_arch = "wasm32")]
         {
@@ -181,11 +211,11 @@ mod tests {
     fn every_map_has_terrain_that_fits_it() {
         let packs: Vec<Pack> = PACKS
             .iter()
-            .map(|bytes| Pack::decode(bytes).unwrap())
+            .map(|asset| Pack::decode(asset.bytes).unwrap())
             .collect();
         let terrain: Vec<Terrain> = TERRAIN
             .iter()
-            .map(|bytes| Terrain::decode(bytes).unwrap())
+            .map(|asset| Terrain::decode(asset.bytes).unwrap())
             .collect();
         for pack in &packs {
             for map in &pack.maps {
