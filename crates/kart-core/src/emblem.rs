@@ -91,6 +91,33 @@ impl Emblems {
         postcard::from_bytes(payload).map_err(|_| EmblemError::Corrupt)
     }
 
+    /// Emblemene uten bilder: hvilke nivåer som har flagg eller våpen, og
+    /// for hvilke enheter. Se [`crate::pack::Pack::catalog`].
+    pub fn catalog(&self) -> Self {
+        Self {
+            sources: self.sources.clone(),
+            sets: self
+                .sets
+                .iter()
+                .map(|set| Set {
+                    dataset: set.dataset.clone(),
+                    level: set.level.clone(),
+                    kind: set.kind,
+                    images: set
+                        .images
+                        .iter()
+                        .map(|image| Image {
+                            entity: image.entity.clone(),
+                            width: image.width,
+                            height: image.height,
+                            png: Vec::new(),
+                        })
+                        .collect(),
+                })
+                .collect(),
+        }
+    }
+
     /// Emblemene til nivået `level` i datasettet `dataset`.
     pub fn set_for(&self, dataset: &str, level: &str) -> Option<&Set> {
         self.sets

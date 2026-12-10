@@ -3,11 +3,11 @@
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use egui::{Align2, FontId, Key, Rect, Sense, Stroke, pos2, vec2};
+use egui::{Align2, FontId, Key, Rect, Sense, Stroke, Vec2, pos2, vec2};
 use kart_core::camera::Camera;
 use kart_core::emblem::Kind;
 use kart_core::fade::Fade;
-use kart_core::game::{Action, Clue, Effect, Mode, Phase, Session, SessionConfig};
+use kart_core::game::{Action, Clue, Effect, FULL_POINTS, Mode, Phase, Session, SessionConfig};
 use kart_core::graticule::{self, Axis, Circle};
 use kart_core::map::LoadedMap;
 use kart_core::outline::{self, Ring};
@@ -19,6 +19,7 @@ use kart_render::{FLOODS, Flood, Gathering, MapRenderer, OutlineStyle};
 use crate::Layers;
 use crate::emblem::{self, Gallery, Picture, Slot};
 use crate::flood::Recolor;
+use crate::glide::Glide;
 use crate::marks::{Marks, Pace, Verdict};
 use crate::minimap::{self, Minimap};
 use crate::motion::{self, ease_out, smooth};
@@ -31,6 +32,10 @@ const TINY_PX: f32 = 16.0;
 const RING_RADIUS: f32 = 11.0;
 const RING_HIT: f32 = 24.0;
 const DOT_RADIUS: f32 = 4.5;
+/// Sekundene en nål bruker på å falle ned der spilleren trykket, og
+/// sekundene streken fra nålen bruker på å nå det riktige stedet.
+const PIN_DROP: f32 = 0.18;
+const PIN_LINE: f32 = 0.4;
 /// Hvor lenge et riktig svar står før neste spørsmål kommer.
 const ADVANCE_SECONDS: f64 = 0.9;
 /// Sekundene mellom bildene mens strekene vandrer rundt en forekomst og
@@ -75,6 +80,22 @@ pub struct Summary {
     pub total: usize,
     pub seconds: f64,
     pub missed: Vec<String>,
+    /// Poengene i «Plasser», og det meste de kunne vært.
+    pub points: Option<(u32, u32)>,
+    /// Snittet av avstandene i meter for nålene som ble satt.
+    pub mean_meters: Option<u32>,
+}
+
+impl Summary {
+    /// Det som huskes som beste resultat: poengene i «Plasser», og ellers
+    /// riktige på første forsøk. Det andre tallet er det meste som kunne
+    /// vært oppnådd.
+    pub fn score(&self) -> (usize, usize) {
+        match self.points {
+            Some((points, most)) => (points as usize, most as usize),
+            None => (self.first_try, self.total),
+        }
+    }
 }
 
 pub enum Outcome {
@@ -131,11 +152,24 @@ pub struct Game {
     camera_target: Option<Camera>,
     touches: Touches,
     touch_panning: bool,
+    /// Farten kartet har når det slippes, og glidningen etterpå.
+    glide: Glide,
+    /// Trykket som pågår, stoppet et kart som gled. Det er ikke et svar.
+    caught: bool,
     /// Det som beveger seg på kartet etter et trykk eller et svar.
     marks: Marks,
     /// Forekomsten spilleren sist trykket på, og kartpunktet trykket traff.
     /// Fargen flaten får, brer seg derfra.
     tapped: Option<(u32, [f32; 2])>,
+    /// Der nålen står i «Plasser», og sekundene siden den ble satt der.
+    /// Den kan flyttes til spilleren sier seg ferdig.
+    pin: Option<([f32; 2], f32)>,
+    /// Kameraet skal vise både nålen og stedet den skulle stått.
+    pending_pair: Option<[[f32; 2]; 2]>,
+    /// Utsnittet spilleren hadde da nålen ble satt. Det neste spørsmålet
+    /// begynner der, så den som har gått nærmere for å treffe slipper å
+    /// gjøre det på nytt.
+    before_pair: Option<Camera>,
     /// Flagget eller våpenet til hver forekomst på brettets nivå.
     emblems: Vec<Option<Slot>>,
     /// Hva slags emblemer nivået har.
@@ -381,8 +415,13 @@ impl Game {
             camera_target: None,
             touches: Touches::default(),
             touch_panning: false,
+            glide: Glide::default(),
+            caught: false,
             marks: Marks::default(),
             tapped: None,
+            pin: None,
+            pending_pair: None,
+            before_pair: None,
             emblems,
             emblem_kind,
             toast: None,
@@ -415,6 +454,13 @@ impl Game {
 
     pub fn show_route(&mut self, route: Arc<Route>) {
         self.route = Some(route);
+    }
+
+    /// Ruten som tegnes på kartet. I «Plasser» ligger stedene langs den, så
+    /// der ville streken røpet svaret.
+    fn route(&self) -> Option<&Route> {
+        let hidden = self.session.config.mode == Mode::Pin;
+        self.route.as_deref().filter(|_| !hidden)
     }
 
     /// Hvor langt kortene med spørsmålet og svarene er glidd inn fra kanten.
@@ -509,6 +555,22 @@ impl Game {
         target
     }
 
+    /// Utsnittet som viser både nålen og stedet den skulle stått.
+    fn pair_camera(&self, [pin, place]: [[f32; 2]; 2], board_camera: &Camera) -> Camera {
+        let viewport = board_camera.viewport;
+        let min = [pin[0].min(place[0]), pin[1].min(place[1])];
+        let max = [pin[0].max(place[0]), pin[1].max(place[1])];
+        // De to skal stå godt innenfor feltet mellom kortene.
+        let free = [viewport[0] * 0.6, viewport[1] * 0.35];
+        let mut target = Camera::fit(min, max, free);
+        target.viewport = viewport;
+        target.scale = target
+            .scale
+            .clamp(board_camera.scale * 0.6, board_camera.scale * 8.0);
+        target.curve = board_camera.curve;
+        target
+    }
+
     fn feature_px(&self, camera: &Camera, feature: u32) -> f32 {
         self.feature_size[feature as usize] * camera.scale
     }
@@ -566,6 +628,33 @@ impl Game {
                     self.advance_at = self.told.is_none().then_some(now + ADVANCE_SECONDS);
                     self.marks.solve(feature);
                 }
+                Effect::Pinned { feature, pin } => {
+                    self.states[feature as usize] = if pin.close() {
+                        FeatureState::Solved { misses: 0 }
+                    } else {
+                        FeatureState::Missed
+                    };
+                    let text = format!(
+                        "{} {} · {} {}",
+                        distance(pin.meters, lang),
+                        lang.pick("unna", "away"),
+                        pin.points,
+                        lang.pick("poeng", "points")
+                    );
+                    self.toast = Some((text, pin.close()));
+                    self.toast_feature = Some(feature);
+                    self.tell(lang, feature);
+                    let place = self.anchor(feature);
+                    if pin.close() {
+                        self.marks.solve(feature);
+                    } else {
+                        self.marks.reveal(feature);
+                    }
+                    if pin.points == FULL_POINTS {
+                        self.marks.ping(place, Verdict::Right);
+                    }
+                    self.pending_pair = self.pin.map(|(at, _)| [at, place]);
+                }
                 Effect::Wrong { picked } => {
                     self.marks.wrong(picked);
                     let text = match (self.session.config.mode, picked) {
@@ -579,7 +668,7 @@ impl Game {
                         (Mode::Find, None) => lang
                             .pick("Der er det ingenting", "Nothing there")
                             .to_string(),
-                        (Mode::Name, _) => lang.pick("Feil", "Wrong").to_string(),
+                        (Mode::Name | Mode::Pin, _) => lang.pick("Feil", "Wrong").to_string(),
                     };
                     self.toast = Some((text, false));
                     self.toast_feature = picked;
@@ -596,6 +685,8 @@ impl Game {
                     self.toast_feature = Some(feature);
                     self.tell(lang, feature);
                     self.marks.reveal(feature);
+                    // En nål som ikke ble satt, har ingen avstand å vise.
+                    self.pin = None;
                 }
                 Effect::Focus { feature } => self.pending_focus = Some(feature),
                 Effect::SaveProgress => {}
@@ -614,6 +705,7 @@ impl Game {
         self.marks.next();
         self.tapped = None;
         self.told = None;
+        self.pin = None;
         self.previous = self
             .trivia
             .take()
@@ -623,6 +715,11 @@ impl Game {
         // neste spørsmålet begynner med hele brettet igjen.
         let config = &self.session.config;
         self.pending_overview = (config.mode, config.clue) == (Mode::Name, Clue::Emblem);
+        // Svaret på en nål viste nålen og stedet sammen. Kameraet går
+        // tilbake dit spilleren hadde det.
+        if let Some(camera) = self.before_pair.take() {
+            self.camera_target = Some(camera);
+        }
         self.act(Action::Next, lang, now)
     }
 
@@ -738,6 +835,18 @@ impl Game {
             first_try: self.session.first_try_correct(),
             total: self.session.outcomes.len(),
             seconds: now - self.started.unwrap_or(now),
+            points: (self.session.config.mode == Mode::Pin).then(|| self.session.points()),
+            mean_meters: {
+                let pins = self
+                    .session
+                    .outcomes
+                    .iter()
+                    .filter_map(|outcome| outcome.pin);
+                let (sum, count) = pins.fold((0u64, 0u64), |(sum, count), pin| {
+                    (sum + u64::from(pin.meters), count + 1)
+                });
+                (count > 0).then(|| (sum / count) as u32)
+            },
             missed: self
                 .session
                 .outcomes
@@ -797,7 +906,13 @@ impl Game {
         let (pace, faded) = self.marks.advance(step);
         // Flaten som var rød etter et galt svar, får tilbake fargen sin.
         self.colors_dirty |= faded;
-        if self.recolor.advance(step) || pace == Pace::Fast {
+        // Nålen faller ned der spilleren trykket.
+        let mut dropping = false;
+        if let Some((_, age)) = &mut self.pin {
+            dropping = *age < PIN_DROP;
+            *age += step;
+        }
+        if self.recolor.advance(step) || pace == Pace::Fast || dropping {
             ctx.request_repaint();
         } else if pace == Pace::Slow {
             ctx.request_repaint_after(std::time::Duration::from_secs_f32(SLOW_FRAME));
@@ -816,6 +931,7 @@ impl Game {
         // Panorering og zoom. Egne bevegelser avbryter en animasjon.
         let local = |pos: egui::Pos2| [pos.x - rect.min.x, pos.y - rect.min.y];
         let middle = [viewport[0] / 2.0, viewport[1] / 2.0];
+        let (pressed, held) = ctx.input(|i| (i.pointer.any_pressed(), i.pointer.any_down()));
         let (touch, finger, zoom, hover, wheel) = ctx.input(|i| {
             let wheel: Vec<_> = i
                 .events
@@ -844,8 +960,19 @@ impl Game {
         let touch = touch.filter(|_| !leaving);
         let zoom = if leaving { 1.0 } else { zoom };
         let wheel = if leaving { Vec::new() } else { wheel };
+        // En finger som kommer ned på et kart som glir, griper det. Kartet
+        // glir heller ikke når kameraet er på vei et sted eller skjermen ut.
+        let held = held || self.touches.any();
+        if pressed && self.glide.moving() {
+            self.caught = true;
+        }
+        if pressed || leaving || self.camera_target.is_some() {
+            self.glide.stop();
+        }
         let mut moved = false;
         if let Some(touch) = touch {
+            // To fingre som slipper, lar kartet ligge.
+            self.glide.stop();
             camera.pan([touch.translation_delta.x, touch.translation_delta.y]);
             camera.zoom_about(
                 local(touch.center_pos),
@@ -859,13 +986,26 @@ impl Game {
             // kommer ned, så da følger kartet fingeren og ikke pekeren.
             if self.touch_panning {
                 camera.pan([finger.x, finger.y]);
+                self.glide.drag(finger, now);
                 moved = true;
             } else if response.dragged() && !self.touches.any() && !leaving {
                 let delta = response.drag_delta();
                 camera.pan([delta.x, delta.y]);
+                self.glide.drag(delta, now);
                 moved = true;
+            } else if !held && !leaving {
+                // Kartet er sluppet, og glir videre med farten det hadde.
+                let delta = self.glide.coast(now, dt);
+                if delta != Vec2::ZERO {
+                    camera.pan([delta.x, delta.y]);
+                    moved = true;
+                }
+                if self.glide.moving() {
+                    ctx.request_repaint();
+                }
             }
             if zoom != 1.0 {
+                self.glide.stop();
                 camera.zoom_about(
                     hover.map(local).unwrap_or(middle),
                     zoom,
@@ -876,6 +1016,9 @@ impl Game {
             }
         }
         if response.hovered() {
+            if !wheel.is_empty() {
+                self.glide.stop();
+            }
             for (unit, delta) in wheel {
                 match unit {
                     egui::MouseWheelUnit::Point => camera.pan([delta.x, delta.y]),
@@ -902,6 +1045,10 @@ impl Game {
         }
         if std::mem::take(&mut self.pending_overview) {
             self.camera_target = Some(board_camera);
+        }
+        if let Some(pair) = self.pending_pair.take() {
+            self.before_pair = Some(camera);
+            self.camera_target = Some(self.pair_camera(pair, &board_camera));
         }
         if let Some(target) = self.camera_target {
             let t = 1.0 - (-dt * 7.0).exp();
@@ -964,11 +1111,17 @@ impl Game {
 
         let mut finished = false;
         let asking = self.session.phase == Phase::Asking && !leaving;
+        let caught = self.caught;
+        if !held {
+            self.caught = false;
+        }
         if asking
             && self.session.config.mode == Mode::Find
             && response.clicked()
             // Fingre som har flyttet kartet, skal ikke også regnes som et trykk.
             && !was_touch_panning
+            // Et trykk som stoppet kartet, er heller ikke et svar.
+            && !caught
             && let Some(pos) = response.interact_pointer_pos()
         {
             let picked = self
@@ -998,6 +1151,19 @@ impl Game {
         {
             finished |= self.act(Action::Choose(index), lang, now);
         }
+        if asking
+            && self.session.config.mode == Mode::Pin
+            && response.clicked()
+            && !was_touch_panning
+            && let Some(pos) = response.interact_pointer_pos()
+        {
+            // Nålen står der til spilleren sier seg ferdig. Et nytt trykk
+            // flytter den.
+            let at = view.screen_to_map(local(pos));
+            self.pin = Some((at, 0.0));
+            self.marks.ping(at, Verdict::Nothing);
+            ctx.request_repaint();
+        }
         if matches!(self.session.phase, Phase::Answered { .. }) && !leaving {
             let due = self.advance_at.is_some_and(|at| now >= at);
             if due || (enter && !typing_now) || (enter && self.advance_at.is_none()) {
@@ -1005,6 +1171,17 @@ impl Game {
             } else if let Some(at) = self.advance_at {
                 ctx.request_repaint_after(std::time::Duration::from_secs_f64((at - now).max(0.0)));
             }
+        }
+        // Etter spørsmålet over, så tasten som setter nålen ikke også går
+        // videre til neste spørsmål.
+        // En knapp med tastaturfokus tar tasten selv.
+        if asking
+            && enter
+            && ctx.memory(|memory| memory.focused().is_none())
+            && self.session.config.mode == Mode::Pin
+            && let Some((at, _)) = self.pin
+        {
+            finished |= self.act(Action::Pin(at), lang, now);
         }
         // Kartet. Fargen til terrenglagene følger paletten og innstillingene.
         let new_map = std::mem::take(&mut self.needs_upload);
@@ -1099,7 +1276,11 @@ impl Game {
             prompt,
             answers,
             map: &self.map,
-            route: self.route.as_ref().map(|route| route.points.as_slice()),
+            route: self
+                .route
+                .as_ref()
+                .filter(|_| self.session.config.mode != Mode::Pin)
+                .map(|route| route.points.as_slice()),
             camera: &view,
             // Minikartet følger ikke med ut.
             zoom: if leaving {
@@ -1116,6 +1297,7 @@ impl Game {
             // Et trykk eller drag i minikartet flytter utsnittet dit.
             self.camera = Some(Camera { center, ..camera });
             self.camera_target = None;
+            self.glide.stop();
             ctx.request_repaint();
         }
 
@@ -1221,7 +1403,7 @@ impl Game {
         let mut painter = ui.painter_at(rect);
         let shown = smooth(0.8, 1.0, self.presence);
         painter.set_opacity(shown);
-        if let Some(route) = &self.route {
+        if let Some(route) = self.route() {
             let line: Vec<egui::Pos2> = route
                 .points
                 .iter()
@@ -1246,7 +1428,34 @@ impl Game {
         let last = self.session.outcomes.last().map(|outcome| outcome.feature);
         // Lappene tegnes til slutt, så ingen prikk havner oppå en lapp.
         let mut plates = Vec::new();
+        let pinning = self.session.config.mode == Mode::Pin;
+        let answered = matches!(self.session.phase, Phase::Answered { .. });
+        // Streken fra nålen til stedet den skulle stått ligger under prikkene.
+        if answered
+            && let Some((pin, _)) = self.pin
+            && let Some(feature) = last
+        {
+            let (from, to) = (place(pin), place(self.anchor(feature)));
+            let age = self.marks.answered(feature).unwrap_or(PIN_LINE);
+            let reached = from + (to - from) * ease_out(age / PIN_LINE);
+            let color = match self.states[feature as usize] {
+                FeatureState::Missed => palette.bad,
+                _ => palette.good,
+            };
+            painter.line_segment([from, reached], Stroke::new(4.5, palette.card));
+            painter.extend(egui::Shape::dashed_line(
+                &[from, reached],
+                Stroke::new(2.0, color),
+                6.0,
+                4.0,
+            ));
+        }
         for &feature in &board.features {
+            // Stedene som ikke er besvart, vises ikke. Da ville nålen bare
+            // vært et valg mellom prikker.
+            if pinning && self.states[feature as usize] == FeatureState::Open {
+                continue;
+            }
             let at = place(self.anchor(feature));
             if !rect.expand(40.0).contains(at) {
                 continue;
@@ -1297,6 +1506,14 @@ impl Game {
                 } else {
                     vec2(0.0, 0.0)
                 };
+                // Står nålen under stedet, går lappen over det, så nålen
+                // ikke dekker navnet.
+                let pin_below = self.pin.is_some_and(|(pin, _)| place(pin).y > at.y);
+                let below = if pinning && last == Some(feature) && pin_below {
+                    -below
+                } else {
+                    below
+                };
                 // Lappen til det siste svaret kommer fram nedenfra.
                 let arrived = self.marks.arrived(feature);
                 let below = below + vec2(0.0, 6.0 * (1.0 - arrived));
@@ -1327,6 +1544,22 @@ impl Game {
             painter.galley(plate.center() - galley.size() / 2.0, galley, palette.ink);
         }
         self.marks.pings(&painter, place, palette);
+        if let Some((at, age)) = self.pin {
+            let color = match (answered, last.map(|feature| self.states[feature as usize])) {
+                (true, Some(FeatureState::Missed)) => palette.bad,
+                (true, Some(_)) => palette.good,
+                _ => palette.accent,
+            };
+            let landed = ease_out(age / PIN_DROP);
+            let mut painter = painter.clone();
+            painter.set_opacity(shown * landed);
+            pin(
+                &painter,
+                place(at) - vec2(0.0, 14.0 * (1.0 - landed)),
+                color,
+                palette,
+            );
+        }
     }
 
     /// Én strek per spørsmål: grønn for riktig, rød for feil, lys for det som står for tur.
@@ -1408,20 +1641,25 @@ impl Game {
                             }
                             let total = self.session.questions.len();
                             let number = (self.session.current + 1).min(total);
-                            ui.label(theme::label(
-                                &format!("{number} / {total}"),
-                                palette.ink_soft,
-                            ));
+                            let mut count = format!("{number} / {total}");
+                            if self.session.config.mode == Mode::Pin {
+                                count += &format!(
+                                    " · {} {}",
+                                    self.session.points().0,
+                                    lang.pick("poeng", "points")
+                                );
+                            }
+                            ui.label(theme::label(&count, palette.ink_soft));
                             let mode = self.session.config.mode;
                             match (mode, self.session.question()) {
                                 (_, Some(_)) if shown.is_some() => {
                                     let flag = self.emblem_kind == Some(Kind::Flag);
                                     let text = match (mode, flag) {
-                                        (Mode::Find, true) => lang.pick(
+                                        (Mode::Find | Mode::Pin, true) => lang.pick(
                                             "Hvor hører dette flagget hjemme?",
                                             "Where does this flag belong?",
                                         ),
-                                        (Mode::Find, false) => lang.pick(
+                                        (Mode::Find | Mode::Pin, false) => lang.pick(
                                             "Hvor hører dette våpenet hjemme?",
                                             "Where does this coat of arms belong?",
                                         ),
@@ -1434,7 +1672,7 @@ impl Game {
                                     };
                                     ui.label(egui::RichText::new(text).strong().size(16.0));
                                 }
-                                (Mode::Find, Some(question))
+                                (Mode::Find | Mode::Pin, Some(question))
                                     if self.story(question.feature).is_some() =>
                                 {
                                     let story = self.story(question.feature);
@@ -1453,7 +1691,7 @@ impl Game {
                                         .size(18.0),
                                     );
                                 }
-                                (Mode::Find, Some(question)) => {
+                                (Mode::Find | Mode::Pin, Some(question)) => {
                                     ui.horizontal_wrapped(|ui| {
                                         ui.spacing_mut().item_spacing.x = 5.0;
                                         ui.label(lang.pick("Hvor ligger", "Where is"));
@@ -1502,7 +1740,7 @@ impl Game {
         let soft = |text: String| egui::RichText::new(text).small().color(palette.ink_soft);
         // I «Finn» står stedet alt i meldingen over.
         let mut where_and_when = Vec::new();
-        if self.session.config.mode == Mode::Name {
+        if matches!(self.session.config.mode, Mode::Name | Mode::Pin) {
             where_and_when.push(lang.text(&story.place).to_string());
         }
         if let Some(year) = story.year {
@@ -1631,6 +1869,37 @@ impl Game {
                                     action = Some(Action::Skip);
                                 }
                             }
+                            Mode::Pin => {
+                                let hint = match self.pin {
+                                    None => lang.pick(
+                                        "Trykk der du tror det ligger",
+                                        "Tap where you think it is",
+                                    ),
+                                    Some(_) => lang.pick(
+                                        "Trykk et annet sted for å flytte nålen",
+                                        "Tap somewhere else to move the pin",
+                                    ),
+                                };
+                                ui.label(egui::RichText::new(hint).color(palette.ink_soft));
+                                ui.horizontal(|ui| {
+                                    let label = egui::RichText::new(
+                                        lang.pick("Sett nålen", "Place the pin"),
+                                    )
+                                    .color(palette.on_accent);
+                                    let place = egui::Button::new(label).fill(palette.accent);
+                                    if ui.add_enabled(self.pin.is_some(), place).clicked()
+                                        && let Some((at, _)) = self.pin
+                                    {
+                                        action = Some(Action::Pin(at));
+                                    }
+                                    if ui
+                                        .button(lang.pick("Vis svaret", "Show the answer"))
+                                        .clicked()
+                                    {
+                                        action = Some(Action::Skip);
+                                    }
+                                });
+                            }
                             Mode::Name if self.typing => {
                                 ui.horizontal(|ui| {
                                     let field = ui.add(
@@ -1716,6 +1985,50 @@ impl Game {
         }
         (finished, area.response.rect)
     }
+}
+
+/// En avstand slik den leses: meter under én kilometer, én desimal under ti,
+/// og ellers hele kilometer.
+pub(crate) fn distance(meters: u32, lang: Lang) -> String {
+    match meters {
+        0..1000 => format!("{meters} m"),
+        1000..9950 => {
+            let tenths = (meters + 50) / 100;
+            format!("{}{}{} km", tenths / 10, lang.pick(",", "."), tenths % 10)
+        }
+        _ => {
+            let km = (meters + 500) / 1000;
+            if km < 10_000 {
+                format!("{km} km")
+            } else {
+                // Tusenskillet er et hardt mellomrom på norsk.
+                let between = lang.pick("\u{a0}", ",");
+                format!("{}{between}{:03} km", km / 1000, km % 1000)
+            }
+        }
+    }
+}
+
+/// En nål med spissen i `tip`.
+fn pin(painter: &egui::Painter, tip: egui::Pos2, color: egui::Color32, palette: &Palette) {
+    const HEAD: f32 = 7.0;
+    let head = tip - vec2(0.0, 16.0);
+    let body = |grow: f32, fill: egui::Color32| {
+        painter.add(egui::Shape::convex_polygon(
+            vec![
+                tip + vec2(0.0, grow * 1.6),
+                head + vec2(-HEAD * 0.82 - grow, HEAD * 0.55),
+                head + vec2(HEAD * 0.82 + grow, HEAD * 0.55),
+            ],
+            fill,
+            Stroke::NONE,
+        ));
+        painter.circle_filled(head, HEAD + grow, fill);
+    };
+    // Kanten i kortfargen skiller nålen fra kartet under.
+    body(1.5, palette.card);
+    body(0.0, color);
+    painter.circle_filled(head, 2.6, palette.card);
 }
 
 /// Teksten på en hovedstrek: navnet når breddegraden har et, og ellers
@@ -1867,5 +2180,24 @@ impl egui_wgpu::CallbackTrait for MapCallback {
         if let Some(renderer) = resources.get::<MapRenderer>() {
             renderer.paint(pass);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn distances_read_as_meters_then_tenths_then_whole_kilometers() {
+        let read = |meters| distance(meters, Lang::Nb);
+        assert_eq!(read(0), "0 m");
+        assert_eq!(read(999), "999 m");
+        assert_eq!(read(1000), "1,0 km");
+        assert_eq!(read(9949), "9,9 km");
+        assert_eq!(read(9950), "10 km");
+        assert_eq!(read(291_400), "291 km");
+        assert_eq!(read(12_345_678), "12\u{a0}346 km");
+        assert_eq!(distance(2_340, Lang::En), "2.3 km");
+        assert_eq!(distance(12_345_678, Lang::En), "12,346 km");
     }
 }

@@ -444,8 +444,9 @@ Valgene i dataene står i `data/emblems/POLICY-emblemer.md`.
 
 | Modus | Du får | Du gjør | Svarform |
 | --- | --- | --- | --- |
-| Finn på kartet | Et navn | Trykker på området | Trykk. Nål for punkter. |
+| Finn på kartet | Et navn | Trykker på området eller stedet | Trykk |
 | Hva heter dette? | Et uthevet område | Velger eller skriver navnet | Fire valg, eller fritekst |
+| Plasser | Et navn | Setter en nål så nær stedet du kan | Nål, og poeng etter avstand |
 | Øving | En blanding styrt av hva du kan | Som over | Som over |
 
 Temaene Flagg, Fylkesvåpen og Kommunevåpen bruker de samme brettene og modusene som Land, Fylker og Kommuner, men spør med et bilde (`Clue::Emblem`). I «Finn på kartet» får du flagget eller våpenet i stedet for navnet. I «Hva heter dette?» får du bildet i stedet for det uthevede området, og kartet viser først hvor det hører hjemme når svaret er gitt. Beste resultat lagres for seg.
@@ -458,6 +459,7 @@ Fire valg er standard på berøringsskjerm. Fritekst er standard med tastatur.
 
 - **Finn på kartet.** Riktig på første forsøk gir full uttelling. Ved feil trykk vises navnet på området du traff, så du lærer noe av bommen. Etter tre feil vises riktig svar, og spørsmålet teller som feil.
 - **Hva heter dette?** Kameraet flytter seg til området. De gale alternativene velges blant naboer og enheter i samme gruppe, så de er troverdige.
+- **Plasser.** Modusen finnes på brett som spør om steder, som byer, fjell og hovedsteder. Stedene vises ikke på kartet før de er besvart, så det er ingen prikker å velge mellom. Et trykk setter nålen, et nytt trykk flytter den, og «Sett nålen» gir svaret. Avstanden måles langs storsirkelen på kloden. Poengene går fra 100 til 0 og faller med avstanden målt mot utstrekningen til brettet: under en halv prosent av den gir full uttelling, og derfra går poengene ned til en e-del for hver åttende prosent. Minst 50 poeng teller som riktig. Beste resultat er poengsummen. Et brett med flater har ikke modusen, for en flate har ikke ett sted å måle avstanden til, og velges den likevel, spilles brettet som «Finn på kartet».
 - **Fritekst.** Alle offisielle navn godtas, også samiske og kvenske. Store og små bokstaver, bindestrek og mellomrom spiller ingen rolle. Æ, ø og å må skrives riktig, mens andre aksenter er valgfrie. Én skrivefeil i lange navn godtas og vises som «nesten», hvis ikke streng staving er slått på.
 - **Små områder.** Enheter som er for små til å treffe, får en ring rundt seg med et trykkfelt på minst 44 punkter. Det gjelder blant annet Vatikanstaten, Monaco og små øykommuner.
 - **Treffsjekk.** Et trykk treffer først en ring, så flaten det ligger i, så nærmeste flate innenfor en liten avstand.
@@ -587,6 +589,7 @@ egui kjenner igjen selve gestene. Kameramatematikken, tregheten og grensene ligg
 
 - **Bygg.** `trunk` bygger til statiske filer.
 - **Grafikk.** WebGPU når det finnes, ellers WebGL2.
+- **Oppstart.** Appen har bare katalogene i seg: navn, nivåer og brett. Kartpakker, terrenglag og emblemer hentes etter at forsiden er framme, og en runde venter på kartet sitt hvis det ikke har kommet. Mens appen selv hentes, tegner nettsiden merket, og åpningen fortsetter derfra.
 - **Offline.** En service worker lagrer app, kartpakker og skrift ved første besøk.
 - **Lagring.** Fremdrift i nettleserens lager.
 - **Publisering.** Hvilken som helst statisk vert.
@@ -594,7 +597,7 @@ egui kjenner igjen selve gestene. Kameramatematikken, tregheten og grensene ligg
 ## 13. Offline og personvern
 
 - **All data ligger i appen.** Kartpakker, skrift og tekster bygges inn. På web hentes de én gang og lagres.
-- **Appen har ingen nettverkskode.** `cargo-deny` forbyr nettverksbiblioteker i avhengighetene til appen, og CI stopper hvis ett kommer inn.
+- **Appen har ingen nettverkskode utenom dette.** Web-versjonen henter sine egne datafiler fra samme sted som siden, med nettleserens `fetch`. `cargo-deny` forbyr nettverksbiblioteker i avhengighetene til appen, og CI stopper hvis ett kommer inn.
 - **Hver utgivelse prøves i flymodus** på alle plattformer.
 - **Ingenting samles inn.** Fremdrift og innstillinger ligger bare på enheten.
 

@@ -135,6 +135,18 @@ fn main() -> Result<()> {
                         let pos = egui::pos2(x.parse()?, y.parse()?);
                         options.steps.push(screen::Step::Tap(pos));
                     }
+                    "drag" => {
+                        let at: Vec<f32> = value
+                            .split(',')
+                            .map(str::parse)
+                            .collect::<Result<_, _>>()
+                            .context("drag skrives som x1,y1,x2,y2")?;
+                        let [x1, y1, x2, y2] = at[..] else {
+                            bail!("drag skrives som x1,y1,x2,y2");
+                        };
+                        let (from, to) = (egui::pos2(x1, y1), egui::pos2(x2, y2));
+                        options.steps.push(screen::Step::Drag(from, to));
+                    }
                     "scroll" => {
                         let down = value.parse().context("scroll skal være et tall")?;
                         options.steps.push(screen::Step::Scroll(down));
@@ -161,8 +173,8 @@ fn main() -> Result<()> {
              [--theme light|dark] [--layers elevation,forest,urban] [--terrain <terrengfil>]\n          \
              [--zoom <tall>] [--at <x,y>]\n      \
              kart-tools screen <ut.png> [bredde høyde] [--theme light|dark] [--lang nb|en]\n          \
-             [--scale <tall>] [--tap <x,y>] [--scroll <punkter>] [--wait <sekunder>]\n          \
-             [--settle <sekunder>] [--film <sekunder>]"
+             [--scale <tall>] [--tap <x,y>] [--drag <x1,y1,x2,y2>] [--scroll <punkter>]\n          \
+             [--wait <sekunder>] [--settle <sekunder>] [--film <sekunder>]"
         ),
     }
 }
