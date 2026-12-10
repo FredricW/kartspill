@@ -1,9 +1,12 @@
 //! Bygger terrenglag fra GeoJSON-en `tools/pipeline/build.sh terreng` skriver
-//! og en definisjon i `data/terrain`.
+//! og en definisjon i `data/terrain`. Flatene og veiene i et utsnitt ligger
+//! i hver sin fil.
 
 use anyhow::{Context, Result, bail, ensure};
 use kart_core::pack::{Names, Source, encode_points};
-use kart_core::terrain::{Layer, LayerKind, LoadedTerrain, Region, Terrain, encode_triangles};
+use kart_core::terrain::{
+    Layer, LayerKind, LoadedTerrain, Region, RoadClass, RoadLayer, Terrain, encode_triangles,
+};
 use serde_json::Value;
 use std::collections::BTreeMap;
 
@@ -60,10 +63,36 @@ pub fn build(definition_path: &str, out_path: &str) -> Result<()> {
             elevations.is_sorted_by(|lower, higher| lower >= higher),
             "høydelagene i {path} blir ikke mindre med høyden"
         );
+        // Veiene er valgfrie. Et utsnitt uten dem har bare flater.
+        let roads = match region["roads"].as_str() {
+            Some(path) => {
+                let collection: Value = serde_json::from_str(
+                    &std::fs::read_to_string(path).with_context(|| path.to_string())?,
+                )?;
+                let roads = build_roads(&collection, unit).with_context(|| path.to_string())?;
+                ensure!(!roads.is_empty(), "{path} har ingen veier");
+                roads
+            }
+            None => Vec::new(),
+        };
+        for (layer, length) in &roads {
+            println!(
+                "  {:<16} {:>5} veier,  {:>6} punkter, {:>9.0} km, {:>4.0} kB",
+                match layer.class {
+                    RoadClass::Main => "hovedveier",
+                    RoadClass::Minor => "mindre veier",
+                },
+                layer.lines.len(),
+                layer.vertices.len() / 2,
+                length / 1e3,
+                postcard::to_allocvec(layer)?.len() as f64 / 1000.0
+            );
+        }
         regions.push(Region {
             maps,
             unit,
             layers: layers.into_iter().map(|(layer, _)| layer).collect(),
+            roads: roads.into_iter().map(|(layer, _)| layer).collect(),
         });
     }
     ensure!(!regions.is_empty(), "definisjonen har ingen utsnitt");
@@ -210,6 +239,74 @@ fn build_layers(collection: &Value, unit: f32) -> Result<Vec<(Layer, LayerStats)
     Ok(layers)
 }
 
+/// Ett lag per klasse i samlingen, med lengden i kartenheter: de mindre
+/// veiene først og hovedveiene sist. Det er rekkefølgen de tegnes i, så
+/// hovedveiene ligger øverst.
+fn build_roads(collection: &Value, unit: f32) -> Result<Vec<(RoadLayer, f64)>> {
+    let mut lines: BTreeMap<u8, Vec<&Value>> = BTreeMap::new();
+    for feature in collection["features"].as_array().into_iter().flatten() {
+        let rank = match feature["properties"]["road"].as_str() {
+            Some("minor") => 0,
+            Some("main") => 1,
+            other => bail!("ukjent veiklasse {other:?}"),
+        };
+        let geometry = &feature["geometry"];
+        let parts: Vec<&Value> = match geometry["type"].as_str() {
+            Some("LineString") => vec![&geometry["coordinates"]],
+            Some("MultiLineString") => geometry["coordinates"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .collect(),
+            // En klasse kan være tom i et utsnitt.
+            None => Vec::new(),
+            other => bail!("uventet veigeometri {other:?}"),
+        };
+        lines.entry(rank).or_default().extend(parts);
+    }
+
+    let mut layers = Vec::new();
+    for (rank, lines) in lines {
+        let mut vertices: Vec<[f32; 2]> = Vec::new();
+        let mut counts = Vec::new();
+        let mut length = 0.0;
+        for line in lines {
+            let points = snapped(line, unit)?;
+            // En vei som er kortere enn rutenettet faller sammen til ett punkt.
+            if points.len() < 2 {
+                continue;
+            }
+            length += points
+                .windows(2)
+                .map(|pair| {
+                    f64::hypot(
+                        (pair[1][0] - pair[0][0]) as f64,
+                        (pair[1][1] - pair[0][1]) as f64,
+                    )
+                })
+                .sum::<f64>();
+            counts.push(points.len() as u32);
+            vertices.extend(points);
+        }
+        if counts.is_empty() {
+            continue;
+        }
+        layers.push((
+            RoadLayer {
+                class: if rank == 0 {
+                    RoadClass::Minor
+                } else {
+                    RoadClass::Main
+                },
+                vertices: encode_points(&vertices, unit),
+                lines: counts,
+            },
+            length,
+        ));
+    }
+    Ok(layers)
+}
+
 /// Ringene i et polygon etter hverandre: først omrisset, så hullene.
 struct Rings {
     points: Vec<[f32; 2]>,
@@ -226,21 +323,7 @@ fn rings(polygon: &Value, unit: f32) -> Result<Option<Rings>> {
     let mut points: Vec<[f32; 2]> = Vec::new();
     let mut holes = Vec::new();
     for (index, ring) in polygon.as_array().into_iter().flatten().enumerate() {
-        let mut snapped: Vec<[f32; 2]> = Vec::new();
-        for at in ring.as_array().into_iter().flatten().filter_map(point) {
-            let steps = at.map(|axis| (axis / unit as f64).round());
-            ensure!(
-                (0..2)
-                    .all(|axis| (steps[axis] * unit as f64 - at[axis]).abs() <= 1e-6 * unit as f64),
-                "punktet {at:?} ligger ikke på rutenettet på {unit}. \
-                 Stemmer unit med rutenettet i tools/pipeline/build.sh?"
-            );
-            // y vokser nedover i kartet og oppover i kilden.
-            let at = [steps[0] as f32 * unit, -steps[1] as f32 * unit];
-            if snapped.last() != Some(&at) {
-                snapped.push(at);
-            }
-        }
+        let mut snapped = snapped(ring, unit)?;
         // Siste punkt i en ring gjentar det første.
         while snapped.len() > 1 && snapped.first() == snapped.last() {
             snapped.pop();
@@ -257,6 +340,26 @@ fn rings(polygon: &Value, unit: f32) -> Result<Option<Rings>> {
         points.extend(snapped);
     }
     Ok((!points.is_empty()).then_some(Rings { points, holes }))
+}
+
+/// Punktene i en ring eller en strek i kartkoordinater, uten punkter som
+/// gjentar det forrige. Punktene skal alt ligge på rutenettet.
+fn snapped(line: &Value, unit: f32) -> Result<Vec<[f32; 2]>> {
+    let mut snapped: Vec<[f32; 2]> = Vec::new();
+    for at in line.as_array().into_iter().flatten().filter_map(point) {
+        let steps = at.map(|axis| (axis / unit as f64).round());
+        ensure!(
+            (0..2).all(|axis| (steps[axis] * unit as f64 - at[axis]).abs() <= 1e-6 * unit as f64),
+            "punktet {at:?} ligger ikke på rutenettet på {unit}. \
+             Stemmer unit med rutenettet i tools/pipeline/build.sh?"
+        );
+        // y vokser nedover i kartet og oppover i kilden.
+        let at = [steps[0] as f32 * unit, -steps[1] as f32 * unit];
+        if snapped.last() != Some(&at) {
+            snapped.push(at);
+        }
+    }
+    Ok(snapped)
 }
 
 /// Om ringen har falt sammen til en strek på rutenettet.
@@ -313,6 +416,7 @@ mod tests {
             maps: vec![],
             unit: 10.0,
             layers: layers.into_iter().map(|(layer, _)| layer).collect(),
+            roads: vec![],
         };
         let loaded = LoadedTerrain::from_region(&region).unwrap();
         assert_eq!(
@@ -360,6 +464,68 @@ mod tests {
         let layers = build_layers(&collection, 10.0).unwrap();
         assert_eq!(layers.len(), 1);
         assert_eq!(layers[0].0.kind, LayerKind::Forest);
+    }
+
+    fn road(class: &str, kind: &str, coordinates: Value) -> Value {
+        serde_json::json!({
+            "type": "Feature",
+            "properties": { "road": class },
+            "geometry": { "type": kind, "coordinates": coordinates },
+        })
+    }
+
+    #[test]
+    fn roads_come_with_the_main_ones_last() {
+        let collection = collection(serde_json::json!([
+            road(
+                "main",
+                "LineString",
+                serde_json::json!([[0, 0], [30, 40], [30, 40], [30, 140]])
+            ),
+            road(
+                "minor",
+                "MultiLineString",
+                serde_json::json!([
+                    [[0, 0], [100, 0]],
+                    [[200, 0], [200, 0]],
+                    [[0, 50], [50, 50]]
+                ])
+            ),
+        ]));
+        let roads = build_roads(&collection, 10.0).unwrap();
+        let classes: Vec<RoadClass> = roads.iter().map(|(layer, _)| layer.class).collect();
+        assert_eq!(classes, [RoadClass::Minor, RoadClass::Main]);
+        // Veien som falt sammen til ett punkt er borte.
+        assert_eq!(roads[0].0.lines, [2, 2]);
+        assert_eq!(roads[0].1, 150.0);
+        // Punktet som gjentok det forrige er borte.
+        assert_eq!(roads[1].0.lines, [3]);
+        assert_eq!(roads[1].1, 150.0);
+        let region = Region {
+            maps: vec![],
+            unit: 10.0,
+            layers: vec![],
+            roads: roads.into_iter().map(|(layer, _)| layer).collect(),
+        };
+        let loaded = LoadedTerrain::from_region(&region).unwrap();
+        // y vokser nedover i kartet.
+        assert_eq!(loaded.road_segments[2], [0.0, 0.0, 30.0, -40.0]);
+    }
+
+    #[test]
+    fn roads_off_the_grid_or_of_unknown_class_stop_the_build() {
+        let off = collection(serde_json::json!([road(
+            "main",
+            "LineString",
+            serde_json::json!([[0, 0], [33, 40]])
+        )]));
+        assert!(build_roads(&off, 10.0).is_err());
+        let unknown = collection(serde_json::json!([road(
+            "sti",
+            "LineString",
+            serde_json::json!([[0, 0], [30, 40]])
+        )]));
+        assert!(build_roads(&unknown, 10.0).is_err());
     }
 
     #[test]

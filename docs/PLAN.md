@@ -47,7 +47,7 @@ Bestillingen åpner for flere lesninger. Planen bygger på disse, og de er billi
 - Android og Windows. Arkitekturen stenger dem ikke ute.
 - Kontoer, synkronisering, flerspiller og telemetri.
 - Nedlasting av nye kartpakker over nett. Formatet tillater det senere.
-- Gatekart og bildefliser. Terreng finnes bare som noen få grove lag for høyde, skog og tettbebyggelse (kapittel 8).
+- Gatekart og bildefliser. Terreng finnes bare som noen få grove lag for høyde, skog og tettbebyggelse, og veiene som streker (kapittel 8).
 - Spilling med skjermleser.
 
 ## 3. Teknologivalg
@@ -376,7 +376,7 @@ Mål for størrelse: høyst 8 MB per kartpakke. Trekantene er den største delen
 
 ### Terrenglag
 
-Høyde, skog og tettbebyggelse tegnes oppå flatene som hjelp til å kjenne seg igjen. De ligger i egne filer i `assets/terrain`, med samme oppbygning som en kartpakke: et hode, og innholdet serialisert med postcard.
+Høyde, skog og tettbebyggelse tegnes oppå flatene som hjelp til å kjenne seg igjen, og veiene som streker oppå dem igjen. De ligger i egne filer i `assets/terrain`, med samme oppbygning som en kartpakke: et hode, og innholdet serialisert med postcard.
 
 ```rust
 pub struct Terrain {
@@ -389,6 +389,7 @@ pub struct Region {
     pub maps: Vec<String>,       // kartene lagene passer til, som `datasett/kart`
     pub unit: f32,
     pub layers: Vec<Layer>,      // i den rekkefølgen de tegnes
+    pub roads: Vec<RoadLayer>,   // de minste veiene først
 }
 
 pub struct Layer {
@@ -396,12 +397,19 @@ pub struct Layer {
     pub vertices: Vec<i32>,      // x og y, delta-kodet
     pub triangles: Vec<i32>,     // indekser, delta-kodet
 }
+
+pub struct RoadLayer {
+    pub class: RoadClass,        // Main eller Minor
+    pub vertices: Vec<i32>,      // x og y, delta-kodet
+    pub lines: Vec<u32>,         // antall punkter i hver vei
+}
 ```
 
 - **Lagene ligger utenfor kartpakkene.** Fjellene flytter seg ikke når en kommunegrense gjør det. Alle utgaver av et kart deler derfor lagene, og de tre kartene over Norge har ett sett.
 - **Et kart finner lagene sine på navnet.** En test i `kart-app` stopper bygget hvis et kart mangler lag eller et sett viser til et kart som ikke finnes.
 - **Høydelagene ligger oppå hverandre.** Et lag er alt land fra en høyde og oppover. Da møtes aldri to lag kant i kant, og det blir ingen sprekker mellom dem.
 - **Lagene er klippet mot landet når de bygges.** Rendereren trenger ingen maske.
+- **Veiene har to klasser.** Spilleren velger mellom ingen veier, hovedveiene og alle. Hovedveiene er forvalgt, for de er nok til å kjenne seg igjen og lar kartet være enkelt. Veinettet til veimodusen ligger for seg i kartpakken, for det må henge sammen og ha ferjene med. Veiene her er bare til å se på, og er forenklet mer.
 
 Valgene i dataene står i `data/terrain/POLICY-terreng.md`.
 
@@ -502,7 +510,7 @@ impl Session {
 
 ### Slik tegnes kartet
 
-Rekkefølgen er hav, omgivelser, flater, terrenglag, indre grenser, kyst og ytre grenser, ringer og nåler. Grensesnittet og etiketter tegnes av egui oppå.
+Rekkefølgen er hav, omgivelser, flater, terrenglag, veier, indre grenser, kyst og ytre grenser, ringer og nåler. Grensesnittet og etiketter tegnes av egui oppå.
 
 | Del | Teknikk |
 | --- | --- |
@@ -510,7 +518,8 @@ Rekkefølgen er hav, omgivelser, flater, terrenglag, indre grenser, kyst og ytre
 | Farge per enhet | Én liten tekstur med én piksel per enhet. Når et svar gis, skrives noen få piksler, og geometrien røres ikke. |
 | Terrenglag | Trekanter i én statisk buffer per kart, tegnet med samme skygger som flatene. Hvert punkt bærer nummeret til laget sitt, og fargen ligger i en tekstur med én piksel per lag. Et lag som er slått av, tegnes ikke. |
 | Grenser | Hvert linjestykke er en instans som utvides i skjermrommet. Bredden er lik på alle zoomnivåer, og kanten utjevnes i fragmentskyggeren. |
-| Demping rundt brettet | En liten tekstur over hele kartet sier hvor sterkt det tegnes: fullt på brettet og svakere jo lenger unna, og mot kanten av kartet. Den regnes ut fra avstanden til brettet når kartet lastes, og fragmentskyggeren ganger flater, terrenglag og grenser med den. På naturkart regnes avstanden fra alle naturflatene, for landet de ligger i er omgivelser. |
+| Veier | Streker som grensene, i én buffer med klassene som vises. Fargen er dekkende, for linjestykkene overlapper i svingene. Bredden følger roten av målestokken: full på nært hold og ned til 60 % når hele kartet vises, så veiene ikke tar oppmerksomheten fra grensene. |
+| Demping rundt brettet | En liten tekstur over hele kartet sier hvor sterkt det tegnes: fullt på brettet og svakere jo lenger unna, og mot kanten av kartet. Den regnes ut fra avstanden til brettet når kartet lastes, og fragmentskyggeren ganger flater, terrenglag, veier og grenser med den. På naturkart regnes avstanden fra alle naturflatene, for landet de ligger i er omgivelser. |
 | Gradnettet bak kartet | Lengde- og breddegrader som streker fra egui, regnet ut fra projeksjonen i kartpakken, så de følger kameraet. Avstanden er en toerpotens i grader, så rutene deles i to når kartet zoomes inn, og de nye strekene kommer gradvis. Strekene har tre styrker: annenhver er vanlig, og hver åttende er en hovedstrek med gradtallet langs venstre og nedre kant av kartet. Polarsirklene og vendekretsene er stiplet og har navn. Gradtallene ligger under kartet og tegnes bare der det er hav. |
 | Krumning | Brettet ligger på en klode som er litt større enn visningen, sett rett ovenfra: avstanden `r` fra midten av visningen blir `R·sin(r/R)`. Kameraet i `kart-core` og hjørneskyggeren regner det samme, så trykk, gradnett og merker treffer kartet. Kloden følger målestokken, så krumningen blir borte når kartet zoomes inn. |
 | Ringer og nåler | Instanser med avstandsfelt, alltid like store på skjermen. |

@@ -47,6 +47,7 @@ fn main() -> Result<()> {
                     elevation: true,
                     forest: true,
                     urban: true,
+                    roads: kart_ui::Roads::Main,
                 },
                 zoom: 1.0,
                 at: [0.5, 0.5],
@@ -63,10 +64,13 @@ fn main() -> Result<()> {
                     }
                     "terrain" => options.terrain.push(value.to_string()),
                     "layers" => {
+                        const LAYERS: [&str; 5] =
+                            ["elevation", "forest", "urban", "roads", "all-roads"];
                         for layer in value.split(',') {
                             ensure!(
-                                ["elevation", "forest", "urban"].contains(&layer),
-                                "ukjent lag {layer}, bruk elevation, forest eller urban"
+                                LAYERS.contains(&layer),
+                                "ukjent lag {layer}, bruk {}",
+                                LAYERS.join(", ")
                             );
                         }
                         let has = |layer: &str| value.split(',').any(|part| part == layer);
@@ -74,6 +78,13 @@ fn main() -> Result<()> {
                             elevation: has("elevation"),
                             forest: has("forest"),
                             urban: has("urban"),
+                            roads: if has("all-roads") {
+                                kart_ui::Roads::All
+                            } else if has("roads") {
+                                kart_ui::Roads::Main
+                            } else {
+                                kart_ui::Roads::Off
+                            },
                         };
                         picked_layers = true;
                     }
@@ -170,7 +181,7 @@ fn main() -> Result<()> {
              kart-tools terrain <data/terrain/x.json> <ut.kartterreng>\n      \
              kart-tools emblems <data/emblems/x.json> <ut.kartemblem> [ark.png]\n      \
              kart-tools preview <kartpakke> <brett> <ut.png> [bredde høyde]\n          \
-             [--theme light|dark] [--layers elevation,forest,urban] [--terrain <terrengfil>]\n          \
+             [--theme light|dark] [--layers elevation,forest,urban,roads|all-roads] [--terrain <terrengfil>]\n          \
              [--zoom <tall>] [--at <x,y>]\n      \
              kart-tools screen <ut.png> [bredde høyde] [--theme light|dark] [--lang nb|en]\n          \
              [--scale <tall>] [--tap <x,y>] [--drag <x1,y1,x2,y2>] [--scroll <punkter>]\n          \

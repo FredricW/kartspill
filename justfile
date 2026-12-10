@@ -26,8 +26,9 @@ check:
     cargo check -p kart-app --target aarch64-apple-ios
 
 # Valg kommer etter bildefilen: `--theme light|dark` gir spillets farger,
-# `--layers elevation,forest,urban` tegner terrenglag, og `--zoom 4 --at
-# 0.2,0.8` går nærmere et sted på brettet.
+# `--layers elevation,forest,urban,roads` tegner terrenglag (`all-roads` gir
+# alle veiene og ikke bare hovedveiene), og `--zoom 4 --at 0.2,0.8` går
+# nærmere et sted på brettet.
 [doc("Tegner et brett til bilde uten skjerm og måler GPU-tid.")]
 preview pack board out="target/preview.png" *flags:
     cargo run --release -p kart-tools -- preview assets/packs/{{pack}}.kartpack {{board}} {{out}} {{flags}}
@@ -43,13 +44,14 @@ screen out="target/screen.png" *flags:
 # Høydemodellen ETOPO 2022 er rundt 600 MB av kildene.
 [doc("Henter kildedataene til .cache/sources. Trengs bare når kartdata skal bygges.")]
 data-fetch:
-    mkdir -p .cache/sources/ne .cache/sources/ne_places .cache/sources/ne_urban .cache/sources/stedsnavn .cache/sources/fjordkatalogen .cache/sources/etopo
+    mkdir -p .cache/sources/ne .cache/sources/ne_places .cache/sources/ne_urban .cache/sources/ne_roads .cache/sources/stedsnavn .cache/sources/fjordkatalogen .cache/sources/etopo
     cd .cache/sources && curl -sSf -o n1000.zip https://nedlasting.geonorge.no/geonorge/Basisdata/N1000Kartdata/FGDB/Basisdata_0000_Norge_25833_N1000Kartdata_FGDB.zip && unzip -o -q n1000.zip
     cd .cache/sources && curl -sSf -o stedsnavn.zip https://nedlasting.geonorge.no/geonorge/Basisdata/Stedsnavn/FGDB/Basisdata_0000_Norge_25833_Stedsnavn_FGDB.zip && unzip -o -q stedsnavn.zip -d stedsnavn
     cd .cache/sources && curl -sSf -o fjordkatalogen.zip "https://kart.miljodirektoratet.no/geoserver/fjordkatalogen/ows?service=WFS&version=1.0.0&request=GetFeature&typeName=fjordkatalogen_omrade&outputformat=SHAPE-ZIP" && unzip -o -q fjordkatalogen.zip -d fjordkatalogen
     cd .cache/sources && curl -sSf -o ne_countries.zip https://naciscdn.org/naturalearth/10m/cultural/ne_10m_admin_0_countries_swe.zip && unzip -o -q ne_countries.zip -d ne
     cd .cache/sources && curl -sSf -o ne_places.zip https://naciscdn.org/naturalearth/10m/cultural/ne_10m_populated_places.zip && unzip -o -q ne_places.zip -d ne_places
     cd .cache/sources && curl -sSf -o ne_urban.zip https://naciscdn.org/naturalearth/10m/cultural/ne_10m_urban_areas.zip && unzip -o -q ne_urban.zip -d ne_urban
+    cd .cache/sources && curl -sSf -o ne_roads.zip https://naciscdn.org/naturalearth/10m/cultural/ne_10m_roads.zip && unzip -o -q ne_roads.zip -d ne_roads
     cd .cache/sources/etopo && curl -sSf -O https://www.ngdc.noaa.gov/mgg/global/relief/ETOPO2022/data/60s/60s_surface_elev_gtif/ETOPO_2022_v1_60s_N90W180_surface.tif
     cd .cache/sources/etopo && for tile in N60E000 N75E000 N75E015 N75E030; do curl -sSf -O "https://www.ngdc.noaa.gov/mgg/global/relief/ETOPO2022/data/15s/15s_surface_elev_gtif/ETOPO_2022_v1_15s_${tile}_surface.tif"; done
     cd .cache/sources && curl -sSf -o cldr_nb.json https://raw.githubusercontent.com/unicode-org/cldr-json/main/cldr-json/cldr-localenames-full/main/nb/territories.json

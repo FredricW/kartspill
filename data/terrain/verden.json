@@ -11,7 +11,7 @@
       "url": "https://doi.org/10.25921/fd45-gt74"
     },
     {
-      "name": "Natural Earth 5.1.2 (tettbebyggelse)",
+      "name": "Natural Earth 5.1.2 (tettbebyggelse og veier)",
       "license": "Fritt",
       "attribution": "Made with Natural Earth",
       "url": "https://www.naturalearthdata.com/"
@@ -21,32 +21,38 @@
     {
       "maps": ["verden/europa"],
       "unit": 200.0,
-      "layers": ".cache/work/terreng-europa.geojson"
+      "layers": ".cache/work/terreng-europa.geojson",
+      "roads": ".cache/work/terreng-europa-veier.geojson"
     },
     {
       "maps": ["verden/afrika"],
       "unit": 400.0,
-      "layers": ".cache/work/terreng-afrika.geojson"
+      "layers": ".cache/work/terreng-afrika.geojson",
+      "roads": ".cache/work/terreng-afrika-veier.geojson"
     },
     {
       "maps": ["verden/asia"],
       "unit": 400.0,
-      "layers": ".cache/work/terreng-asia.geojson"
+      "layers": ".cache/work/terreng-asia.geojson",
+      "roads": ".cache/work/terreng-asia-veier.geojson"
     },
     {
       "maps": ["verden/nord-amerika"],
       "unit": 400.0,
-      "layers": ".cache/work/terreng-nord-amerika.geojson"
+      "layers": ".cache/work/terreng-nord-amerika.geojson",
+      "roads": ".cache/work/terreng-nord-amerika-veier.geojson"
     },
     {
       "maps": ["verden/sor-amerika"],
       "unit": 400.0,
-      "layers": ".cache/work/terreng-sor-amerika.geojson"
+      "layers": ".cache/work/terreng-sor-amerika.geojson",
+      "roads": ".cache/work/terreng-sor-amerika-veier.geojson"
     },
     {
       "maps": ["verden/oseania"],
       "unit": 400.0,
-      "layers": ".cache/work/terreng-oseania.geojson"
+      "layers": ".cache/work/terreng-oseania.geojson",
+      "roads": ".cache/work/terreng-oseania-veier.geojson"
     }
   ]
 }

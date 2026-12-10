@@ -16,7 +16,6 @@ use kart_core::route::Route;
 use kart_core::terrain::LoadedTerrain;
 use kart_render::{FLOODS, Flood, Gathering, MapRenderer, OutlineStyle};
 
-use crate::Layers;
 use crate::emblem::{self, Gallery, Picture, Slot};
 use crate::flood::Recolor;
 use crate::glide::Glide;
@@ -26,6 +25,7 @@ use crate::motion::{self, ease_out, smooth};
 use crate::text::Lang;
 use crate::theme::{self, Palette};
 use crate::touch::Touches;
+use crate::{Layers, Roads};
 
 /// Enheter som er mindre enn dette på skjermen får en ring å trykke på.
 const TINY_PX: f32 = 16.0;
@@ -1209,6 +1209,7 @@ impl Game {
                 outline_upload: self.outline_upload,
                 outline_style: self.marks.outline(palette, self.presence),
                 terrain_colors: self.terrain_colors.clone(),
+                roads: self.layers.roads,
                 terrain_upload: self.terrain_upload,
             },
         ));
@@ -1991,6 +1992,8 @@ struct MapCallback {
     outline_upload: u64,
     outline_style: OutlineStyle,
     terrain_colors: Arc<Vec<[u8; 4]>>,
+    /// Veiene som vises. Fargene deres ligger i geometrien, som grensenes.
+    roads: Roads,
     terrain_upload: u64,
 }
 
@@ -2046,6 +2049,13 @@ impl egui_wgpu::CallbackTrait for MapCallback {
         renderer.set_outline_style(self.outline_style);
         if new_map || uploaded.terrain != self.terrain_upload {
             renderer.set_terrain_colors(queue, &self.terrain_colors);
+            // Et kart uten veier fjerner dem forrige kart hadde.
+            renderer.set_roads(
+                device,
+                self.terrain.as_deref(),
+                |class| theme::road_style(self.palette, self.roads, class),
+                theme::road_thinning(&self.map),
+            );
         }
         renderer.set_gathering(self.gathering);
         renderer.set_camera(queue, &self.camera, screen.pixels_per_point);

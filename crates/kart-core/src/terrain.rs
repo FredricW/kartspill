@@ -1,5 +1,6 @@
 //! Terrenglag: høydelag, skog og tettbebyggelse som tegnes oppå flatene, så
-//! det går an å kjenne igjen fjell og daler.
+//! det går an å kjenne igjen fjell og daler, og veier som tegnes som streker
+//! oppå dem igjen.
 //!
 //! Lagene ligger i egne filer og ikke i kartpakkene. Fjellene flytter seg
 //! ikke når en kommunegrense gjør det, så alle utgaver av et kart deler dem,
@@ -13,7 +14,7 @@ use serde::{Deserialize, Serialize};
 use crate::pack::{Names, Source, decode_points};
 
 pub const MAGIC: &[u8; 8] = b"KARTTERR";
-pub const FORMAT_VERSION: u16 = 1;
+pub const FORMAT_VERSION: u16 = 2;
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Terrain {
@@ -33,6 +34,9 @@ pub struct Region {
     pub unit: f32,
     /// I den rekkefølgen de tegnes.
     pub layers: Vec<Layer>,
+    /// Veiene, i den rekkefølgen de tegnes: de minste først, så de største
+    /// ligger øverst.
+    pub roads: Vec<RoadLayer>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -52,6 +56,27 @@ pub enum LayerKind {
     Elevation(u16),
     Forest,
     Urban,
+}
+
+/// Veiene av én klasse i et utsnitt, som streker.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct RoadLayer {
+    pub class: RoadClass,
+    /// x og y for alle veiene etter hverandre, delta-kodet.
+    pub vertices: Vec<i32>,
+    /// Antall punkter i hver vei.
+    pub lines: Vec<u32>,
+}
+
+/// Hvor viktig en vei er. Spilleren velger om kartet viser hovedveiene eller
+/// alle veiene.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum RoadClass {
+    /// Veiene som binder landsdeler og land sammen, som europaveier og
+    /// riksveier.
+    Main,
+    /// Resten av veiene i kilden, som fylkesveier.
+    Minor,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -125,6 +150,11 @@ impl Terrain {
             .any(|layer| core::mem::discriminant(&layer.kind) == core::mem::discriminant(&kind))
     }
 
+    /// Om minst ett utsnitt har veier.
+    pub fn has_roads(&self) -> bool {
+        self.regions.iter().any(|region| !region.roads.is_empty())
+    }
+
     /// Lagene som passer til kartet `map` i datasettet `dataset`.
     pub fn region_for(&self, dataset: &str, map: &str) -> Option<&Region> {
         self.regions.iter().find(|region| {
@@ -159,10 +189,15 @@ pub struct LoadedTerrain {
     pub indices: Vec<u32>,
     /// Hva hvert lag er, og hvilke indekser som tegner det.
     pub layers: Vec<(LayerKind, Range<u32>)>,
+    /// Veiene som linjestykker: x og y der hvert stykke begynner og slutter.
+    pub road_segments: Vec<[f32; 4]>,
+    /// Klassen til hvert lag med veier, og hvilke linjestykker som tegner det.
+    pub roads: Vec<(RoadClass, Range<u32>)>,
 }
 
 impl LoadedTerrain {
-    /// Gir `None` hvis en trekant peker utenfor punktene i laget sitt.
+    /// Gir `None` hvis en trekant peker utenfor punktene i laget sitt, eller
+    /// veiene ikke går opp med punktene sine.
     pub fn from_region(region: &Region) -> Option<Self> {
         let mut positions = Vec::new();
         let mut vertex_layers = Vec::new();
@@ -187,11 +222,36 @@ impl LoadedTerrain {
             }
             layers.push((layer.kind, first..indices.len() as u32));
         }
+        let mut road_segments = Vec::new();
+        let mut roads = Vec::with_capacity(region.roads.len());
+        for layer in &region.roads {
+            let points = decode_points(&layer.vertices, region.unit);
+            let first = road_segments.len() as u32;
+            let mut rest = points.as_slice();
+            for &count in &layer.lines {
+                // En vei med ett punkt er ingen strek.
+                if count < 2 {
+                    return None;
+                }
+                let (line, after) = rest.split_at_checked(count as usize)?;
+                road_segments.extend(
+                    line.windows(2)
+                        .map(|pair| [pair[0][0], pair[0][1], pair[1][0], pair[1][1]]),
+                );
+                rest = after;
+            }
+            if !rest.is_empty() {
+                return None;
+            }
+            roads.push((layer.class, first..road_segments.len() as u32));
+        }
         Some(Self {
             positions,
             vertex_layers,
             indices,
             layers,
+            road_segments,
+            roads,
         })
     }
 }
@@ -224,7 +284,25 @@ mod tests {
                     layer(LayerKind::Elevation(1200), square(2.0, 4.0)),
                     layer(LayerKind::Forest, square(10.0, 6.0)),
                 ],
+                roads: vec![
+                    road(RoadClass::Minor, &[&[[0.0, 0.0], [4.0, 0.0]]]),
+                    road(
+                        RoadClass::Main,
+                        &[
+                            &[[0.0, 1.0], [2.0, 1.0], [2.0, 3.0]],
+                            &[[8.0, 8.0], [9.0, 8.5]],
+                        ],
+                    ),
+                ],
             }],
+        }
+    }
+
+    fn road(class: RoadClass, lines: &[&[[f32; 2]]]) -> RoadLayer {
+        RoadLayer {
+            class,
+            vertices: encode_points(&lines.concat(), 0.5),
+            lines: lines.iter().map(|line| line.len() as u32).collect(),
         }
     }
 
@@ -300,6 +378,37 @@ mod tests {
     }
 
     #[test]
+    fn roads_unpack_to_segments_that_stay_within_their_line() {
+        let terrain = tiny_terrain();
+        assert!(terrain.has_roads());
+        let loaded = LoadedTerrain::from_region(&terrain.regions[0]).unwrap();
+        assert_eq!(
+            loaded.roads,
+            [(RoadClass::Minor, 0..1), (RoadClass::Main, 1..4)]
+        );
+        // Slutten av én vei henger ikke sammen med begynnelsen av den neste.
+        assert_eq!(
+            loaded.road_segments,
+            [
+                [0.0, 0.0, 4.0, 0.0],
+                [0.0, 1.0, 2.0, 1.0],
+                [2.0, 1.0, 2.0, 3.0],
+                [8.0, 8.0, 9.0, 8.5],
+            ]
+        );
+    }
+
+    #[test]
+    fn roads_that_do_not_add_up_are_rejected() {
+        let mut terrain = tiny_terrain();
+        // Hovedveiene har fem punkter: for mange, for få, og en vei med ett.
+        for lines in [vec![3, 3], vec![3], vec![4, 1]] {
+            terrain.regions[0].roads[1].lines = lines;
+            assert!(LoadedTerrain::from_region(&terrain.regions[0]).is_none());
+        }
+    }
+
+    #[test]
     fn triangle_indices_survive_delta_coding() {
         let indices = [0, 1, 2, 0, 2, 3, 70_000, 5, 69_999];
         let region = Region {
@@ -310,6 +419,7 @@ mod tests {
                 vertices: encode_points(&vec![[0.0, 0.0]; 70_001], 1.0),
                 triangles: encode_triangles(&indices),
             }],
+            roads: vec![],
         };
         let loaded = LoadedTerrain::from_region(&region).unwrap();
         assert_eq!(loaded.indices, indices);

@@ -11,7 +11,7 @@
       "url": "https://doi.org/10.25921/fd45-gt74"
     },
     {
-      "name": "N1000 Kartdata (skog og tettbebyggelse)",
+      "name": "N1000 Kartdata (skog, tettbebyggelse og veier)",
       "license": "CC BY 4.0",
       "attribution": "© Kartverket",
       "url": "https://kartkatalog.geonorge.no/metadata/n1000-kartdata/aee42bb6-d0e9-4d70-86fe-6ea76c381055"
@@ -21,7 +21,8 @@
     {
       "maps": ["norge/norge", "norge-natur/land", "norge-natur/fjord"],
       "unit": 20.0,
-      "layers": ".cache/work/terreng-norge.geojson"
+      "layers": ".cache/work/terreng-norge.geojson",
+      "roads": ".cache/work/terreng-norge-veier.geojson"
     }
   ]
 }

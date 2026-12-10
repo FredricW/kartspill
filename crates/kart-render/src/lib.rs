@@ -2,7 +2,8 @@
 //!
 //! Geometrien lastes opp én gang per kart. Zoom og panorering endrer bare en
 //! liten uniform, og farge per enhet ligger i en tekstur med én piksel per enhet.
-//! Terrenglagene tegnes på samme måte, med én piksel per lag.
+//! Terrenglagene tegnes på samme måte, med én piksel per lag. Veiene er
+//! streker som grensene, og ligger mellom terrenglagene og grensene.
 //!
 //! To ting beveger seg på et ferdig kart. En enhet som bytter farge kan gjøre
 //! det fra et punkt og utover, se [`MapRenderer::set_color_change`]. Og rundt
@@ -16,10 +17,10 @@ use kart_core::fade::Fade;
 use kart_core::map::{CONTEXT, LoadedMap};
 use kart_core::outline::Ring;
 use kart_core::pack::Side;
-use kart_core::terrain::LoadedTerrain;
+use kart_core::terrain::{LoadedTerrain, RoadClass};
 use wgpu::util::DeviceExt as _;
 
-/// Hvordan en grense tegnes.
+/// Hvordan en grense eller en vei tegnes.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct LineStyle {
     /// Bredde i skjermpunkter.
@@ -76,8 +77,9 @@ struct Globals {
     outline_dash: f32,
     outline_phase: f32,
     flood_edge: f32,
+    road_width: f32,
     /// Fyller ut til størrelsen skyggeren regner med.
-    padding: [f32; 3],
+    padding: [f32; 2],
 }
 
 /// Så mange fargeendringer kan bre seg over kartet samtidig.
@@ -132,6 +134,38 @@ impl OutlineStyle {
     };
 }
 
+/// Hvordan veiene blir tynnere når kartet vises langt unna. Da ligger de
+/// tett, og fulle bredder ville gjort kartet urolig.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct RoadThinning {
+    /// Skjermpunkter per kartenhet der veiene får full bredde. Lenger unna
+    /// blir de tynnere.
+    pub full_at: f32,
+    /// Så tynne blir de på det minste, som andel av full bredde.
+    pub thinnest: f32,
+}
+
+impl RoadThinning {
+    /// Full bredde uansett avstand.
+    pub const NONE: Self = Self {
+        full_at: 0.0,
+        thinnest: 1.0,
+    };
+
+    /// Andelen av full bredde veiene tegnes med når kameraet har `scale`
+    /// skjermpunkter per kartenhet. Bredden følger roten av målestokken, så
+    /// den endrer seg rolig mens kartet zoomes.
+    pub fn width_at(self, scale: f32) -> f32 {
+        if self.full_at <= 0.0 {
+            return 1.0;
+        }
+        (scale / self.full_at)
+            .max(0.0)
+            .sqrt()
+            .clamp(self.thinnest.clamp(0.0, 1.0), 1.0)
+    }
+}
+
 /// Hvor langt kartet er kommet i å samle seg. Brikkene glir på plass i en
 /// bølge fra `origin` og utover, og grensene og terrenget tegnes inn bak dem.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -156,6 +190,7 @@ impl Gathering {
 pub struct MapRenderer {
     fill_pipeline: wgpu::RenderPipeline,
     line_pipeline: wgpu::RenderPipeline,
+    road_pipeline: wgpu::RenderPipeline,
     outline_pipeline: wgpu::RenderPipeline,
     bind_group_layout: wgpu::BindGroupLayout,
     fade_layout: wgpu::BindGroupLayout,
@@ -169,6 +204,9 @@ pub struct MapRenderer {
     globals: wgpu::Buffer,
     scene: Option<Scene>,
     terrain: Option<TerrainScene>,
+    /// Linjestykkene i veiene, og hvor mange de er.
+    roads: Option<(wgpu::Buffer, u32)>,
+    road_thinning: RoadThinning,
     resolved: Option<Resolved>,
 }
 
@@ -371,16 +409,13 @@ impl MapRenderer {
                 attributes: &wgpu::vertex_attr_array![0 => Float32x2, 1 => Uint32],
             })],
         );
-        let line_pipeline = pipeline(
-            "map lines",
-            "vs_line",
-            "fs_line",
-            &[Some(wgpu::VertexBufferLayout {
-                array_stride: size_of::<LineInstance>() as u64,
-                step_mode: wgpu::VertexStepMode::Instance,
-                attributes: &wgpu::vertex_attr_array![0 => Float32x4, 1 => Float32, 2 => Unorm8x4],
-            })],
-        );
+        let line_buffers = [Some(wgpu::VertexBufferLayout {
+            array_stride: size_of::<LineInstance>() as u64,
+            step_mode: wgpu::VertexStepMode::Instance,
+            attributes: &wgpu::vertex_attr_array![0 => Float32x4, 1 => Float32, 2 => Unorm8x4],
+        })];
+        let line_pipeline = pipeline("map lines", "vs_line", "fs_line", &line_buffers);
+        let road_pipeline = pipeline("map roads", "vs_road", "fs_line", &line_buffers);
         let outline_pipeline = pipeline(
             "map outline",
             "vs_outline",
@@ -467,6 +502,7 @@ impl MapRenderer {
         Self {
             fill_pipeline,
             line_pipeline,
+            road_pipeline,
             outline_pipeline,
             bind_group_layout,
             fade: FadeScene::new(device, &fade_layout, &fade_sampler, None),
@@ -479,6 +515,8 @@ impl MapRenderer {
             globals,
             scene: None,
             terrain: None,
+            roads: None,
+            road_thinning: RoadThinning::NONE,
             resolved,
         }
     }
@@ -653,7 +691,7 @@ impl MapRenderer {
     }
 
     /// Setter hvor sterkt kartet tegnes på hvert sted, eller full styrke
-    /// overalt. Styrken gjelder flater, terrenglag og grenser.
+    /// overalt. Styrken gjelder flater, terrenglag, veier og grenser.
     pub fn set_fade(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, fade: Option<&Fade>) {
         self.fade = FadeScene::new(
             device,
@@ -724,6 +762,50 @@ impl MapRenderer {
         }
         write_colors(queue, &terrain.colors, colors, colors, &[]);
         terrain.visible = colors.iter().map(|color| color[3] > 0).collect();
+    }
+
+    /// Laster opp veiene som tegnes oppå terrenglagene og under grensene,
+    /// eller fjerner dem. `style` sier hvordan veiene i hver klasse tegnes,
+    /// og `None` for dem som ikke skal tegnes. Fargen skal være dekkende:
+    /// linjestykkene ligger oppå hverandre der veien svinger, så en
+    /// gjennomsiktig strek ville blitt ujevn. Bredden er den veiene har på
+    /// nært hold, og `thinning` sier hvordan de tynnes lenger unna. Det
+    /// gjelder fra neste [`Self::set_camera`].
+    pub fn set_roads(
+        &mut self,
+        device: &wgpu::Device,
+        terrain: Option<&LoadedTerrain>,
+        style: impl Fn(RoadClass) -> Option<LineStyle>,
+        thinning: RoadThinning,
+    ) {
+        self.road_thinning = thinning;
+        let mut lines: Vec<LineInstance> = Vec::new();
+        let roads = terrain.map_or(&[][..], |terrain| &terrain.roads);
+        for (class, range) in roads {
+            let Some(style) = style(*class) else {
+                continue;
+            };
+            let range = range.start as usize..range.end as usize;
+            let segments = terrain
+                .and_then(|terrain| terrain.road_segments.get(range))
+                .unwrap_or_default();
+            lines.extend(segments.iter().map(|&segment| LineInstance {
+                segment,
+                width: style.width,
+                color: style.color,
+            }));
+        }
+        self.roads = (!lines.is_empty()).then(|| {
+            (
+                buffer(
+                    device,
+                    "map roads",
+                    bytemuck::cast_slice(&lines),
+                    wgpu::BufferUsages::VERTEX,
+                ),
+                lines.len() as u32,
+            )
+        });
     }
 
     /// En tekstur med tre piksler per farge, se [`write_colors`], og
@@ -831,7 +913,8 @@ impl MapRenderer {
             outline_dash: outline.dash,
             outline_phase: outline.phase.rem_euclid(1.0),
             flood_edge: FLOOD_EDGE / camera.scale.max(f32::MIN_POSITIVE),
-            padding: [0.0; 3],
+            road_width: self.road_thinning.width_at(camera.scale),
+            padding: [0.0; 2],
         };
         queue.write_buffer(&self.globals, 0, bytemuck::bytes_of(&globals));
     }
@@ -963,8 +1046,11 @@ impl MapRenderer {
             }
             pass.set_bind_group(0, &scene.bind_group, &[]);
         }
-        if let Some((lines, count)) = &scene.lines {
-            pass.set_pipeline(&self.line_pipeline);
+        // Veiene ligger under grensene, som er det spillet spør om.
+        let roads = self.roads.iter().map(|roads| (&self.road_pipeline, roads));
+        let borders = scene.lines.iter().map(|lines| (&self.line_pipeline, lines));
+        for (pipeline, (lines, count)) in roads.chain(borders) {
+            pass.set_pipeline(pipeline);
             pass.set_vertex_buffer(0, lines.slice(..));
             pass.draw(0..6, 0..*count);
         }
@@ -1103,4 +1189,25 @@ fn write_colors(
             depth_or_array_layers: 1,
         },
     );
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn roads_thin_with_distance_down_to_a_floor() {
+        let thinning = RoadThinning {
+            full_at: 4.0,
+            thinnest: 0.4,
+        };
+        assert_eq!(thinning.width_at(4.0), 1.0);
+        // Nærmere enn full bredde blir de ikke bredere.
+        assert_eq!(thinning.width_at(40.0), 1.0);
+        // En firedel av målestokken gir halve bredden.
+        assert_eq!(thinning.width_at(1.0), 0.5);
+        assert_eq!(thinning.width_at(0.01), 0.4);
+        assert_eq!(thinning.width_at(0.0), 0.4);
+        assert_eq!(RoadThinning::NONE.width_at(0.01), 1.0);
+    }
 }

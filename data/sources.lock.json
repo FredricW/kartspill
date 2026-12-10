@@ -100,5 +100,11 @@
     "license": "Fritt, Natural Earth 5.1.2",
     "sha256": "2c593114e954ce1adb297ddee5465f05d9e81fa0a26deb13f8500d58a00d7051",
     "retrieved": "2026-12-07"
+  },
+  "ne_roads.zip": {
+    "url": "https://naciscdn.org/naturalearth/10m/cultural/ne_10m_roads.zip",
+    "license": "Fritt, Natural Earth 5.1.2",
+    "sha256": "880b235383a1e1ccf33f4ea6f82b6755a2ffbce07e3974e412b43e88fe954ae9",
+    "retrieved": "2026-12-10"
   }
 }

@@ -301,8 +301,8 @@ veier() {
   (cd "$root" && tools/pipeline/punkter.py steder)
 }
 
-# Terrenglag: høyde, skog og tettbebyggelse som tegnes oppå kartene. De
-# kjøres etter kartene, fordi lagene klippes mot landet i dem.
+# Terrenglag: høyde, skog, tettbebyggelse og veier som tegnes oppå kartene.
+# De kjøres etter kartene, fordi lagene klippes mot landet i dem.
 
 # Høydebånd fra en høydemodell, som flater med feltene `lo` og `hi`.
 #   $1 utsnitt, $2 høydemodell, $3 projeksjon, $4 utsnittet som
@@ -380,11 +380,23 @@ terrengfil() {
     -o force "$work/terreng-$name.geojson"
 }
 
-# Norge: høyde fra ETOPO 2022, skog og tettbebyggelse fra N1000.
+# Gjør veiene i et utsnitt om til filen `kart-tools terrain` leser. Kilden
+# har feltet `road`, som er "main" for hovedveier og "minor" for resten.
+# Veiene i hver klasse slås sammen til lange streker, så de forenkles jevnt
+# og filen blir liten. Til slutt legges punktene på rutenettet til utsnittet.
+#   $1 utsnitt, $2 kilde, $3 forenkling i meter, $4 rutenett i meter
+veilag() {
+  "$ms" "$2" \
+    -dissolve road \
+    -simplify interval="$3" \
+    -o force precision="$4" "$work/terreng-$1-veier.geojson"
+}
+
+# Norge: høyde fra ETOPO 2022, skog, tettbebyggelse og veier fra N1000.
 terreng_norge() {
   local gdb level
   gdb="$(ls -d "$src"/*N1000Kartdata*.gdb)"
-  rm -f "$work"/n1000-{skog,tettsted}.geojson
+  rm -f "$work"/n1000-{skog,tettsted,bilveg}.geojson
   ogr2ogr -f GeoJSON "$work/n1000-skog.geojson" "$gdb" N1000_Arealdekke_omrade \
     -where "objtype='Skog'" -select objtype 2>/dev/null
   ogr2ogr -f GeoJSON "$work/n1000-tettsted.geojson" "$gdb" N1000_Arealdekke_omrade \
@@ -415,9 +427,21 @@ terreng_norge() {
   "$ms" "$work/n1000-tettsted.geojson" -dissolve -o force "$work/terreng-norge-tettsted-full.geojson"
   terrenglag norge tettsted 80 0 20 'layer="urban"'
   terrengfil norge 300 600 1200 1800 skog tettsted
+
+  # Europa- og riksveiene er hovedveier, og fylkesveiene er resten. Ferjene
+  # er ikke med, så en vei slutter ved kaia. Broer og tunneler er veier, så
+  # veiene klippes ikke mot landet.
+  ogr2ogr -f GeoJSON "$work/n1000-bilveg.geojson" "$gdb" N1000_Samferdsel_senterlinje \
+    -select vegkategori \
+    -where "objtype='Veglenke' AND typeveg='enkelBilveg' AND vegkategori IN ('E','R','F')" 2>/dev/null
+  "$ms" "$work/n1000-bilveg.geojson" \
+    -each 'road = vegkategori=="F" ? "minor" : "main"' \
+    -o force "$work/terreng-norge-veier-full.geojson"
+  veilag norge "$work/terreng-norge-veier-full.geojson" 200 20
 }
 
-# Verdensdelene: høyde fra ETOPO 2022 og tettbebyggelse fra Natural Earth.
+# Verdensdelene: høyde fra ETOPO 2022, tettbebyggelse og veier fra Natural
+# Earth.
 terreng_verden() {
   local name cell grid level
   for name in europa afrika asia nord-amerika sor-amerika oseania; do
@@ -448,6 +472,20 @@ terreng_verden() {
       -o "$work/terreng-$name-tettsted-full.geojson"
     terrenglag "$name" tettsted "$((cell / 3))" "$((cell * cell))" "$grid" 'layer="urban"'
     terrengfil "$name" 500 1000 2000 4000 tettsted
+    # Natural Earth gir hver vei en rang, der 3 er de viktigste. Slaget står
+    # bare for noen verdensdeler, så rangen bestemmer: rang 3 er hovedveier,
+    # og resten går til og med rang 6. Enda mindre veier blir et tett nett i
+    # denne målestokken. Ferjer er ikke med, og veiene klippes mot landet, så
+    # ingen vei ligger igjen på en øy kartet har tatt bort.
+    "$ms" "$src/ne_roads/ne_10m_roads.shp" \
+      -filter 'type.indexOf("Ferry") != 0 && scalerank <= 6' \
+      -each 'road = scalerank == 3 ? "main" : "minor"' \
+      -filter-fields road \
+      -proj "$(projeksjon "$name")" \
+      -clip bbox="$(utsnitt "$name")" \
+      -clip "$work/terreng-$name-land.geojson" \
+      -o force "$work/terreng-$name-veier-full.geojson"
+    veilag "$name" "$work/terreng-$name-veier-full.geojson" "$cell" "$grid"
   done
 }
 
