@@ -206,7 +206,7 @@ mod tests {
     use kart_core::terrain::LoadedTerrain;
 
     /// Et kart finner lagene sine på navnet. Et navn som er skrevet feil gir
-    /// et kart uten terreng, og ingen feilmelding.
+    /// et kart uten terreng og veier, og ingen feilmelding.
     #[test]
     fn every_map_has_terrain_that_fits_it() {
         let packs: Vec<Pack> = PACKS
@@ -227,17 +227,30 @@ mod tests {
                 assert_eq!(regions.len(), 1, "{name} skal ha ett sett terrenglag");
                 let loaded = LoadedTerrain::from_region(regions[0]).unwrap();
                 assert!(!loaded.indices.is_empty(), "{name} har tomme terrenglag");
-                // Lagene er klippet mot landet på kartet, så de ligger innenfor det.
+                // Lagene er klippet mot landet på kartet, så de ligger innenfor
+                // det. Veiene i Norge går over bruer, men ikke ut av kartet.
                 let slack = regions[0].unit;
                 let [min_x, min_y, max_x, max_y] = map.bounds;
-                for point in &loaded.positions {
+                let inside = |point: [f32; 2]| {
+                    point[0] >= min_x - slack
+                        && point[0] <= max_x + slack
+                        && point[1] >= min_y - slack
+                        && point[1] <= max_y + slack
+                };
+                for &point in &loaded.positions {
                     assert!(
-                        point[0] >= min_x - slack
-                            && point[0] <= max_x + slack
-                            && point[1] >= min_y - slack
-                            && point[1] <= max_y + slack,
+                        inside(point),
                         "{name} har terreng utenfor kartet ved {point:?}"
                     );
+                }
+                assert!(!loaded.roads.is_empty(), "{name} har ingen veier");
+                for &[from_x, from_y, to_x, to_y] in &loaded.road_segments {
+                    for point in [[from_x, from_y], [to_x, to_y]] {
+                        assert!(
+                            inside(point),
+                            "{name} har en vei utenfor kartet ved {point:?}"
+                        );
+                    }
                 }
             }
         }

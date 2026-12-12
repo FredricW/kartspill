@@ -1,8 +1,9 @@
 # Valg i terrenglagene
 
-Terrenglagene er høyde, skog og tettbebyggelse som tegnes oppå kartene, så
-det går an å kjenne igjen fjell og daler. De er en hjelp til å finne fram og
-skal være grove. Hvert lag kan slås av og på i innstillingene.
+Terrenglagene er høyde, skog, tettbebyggelse og veier som tegnes oppå kartene,
+så det går an å kjenne igjen fjell, daler og hvor folk ferdes. De er en hjelp
+til å finne fram og skal være grove. Hvert lag kan slås av og på i
+innstillingene.
 
 Lagene ligger i `assets/terrain`, i egne filer og ikke i kartpakkene. Alle
 utgaver av et kart deler dem, og de tre kartene over Norge har ett sett.
@@ -35,6 +36,30 @@ så verdensdelene har ikke dette laget.
 - **Norge.** Tettbebyggelse og industriområder i N1000.
 - **Verdensdelene.** Byflatene i Natural Earth som er minst 100 km². Mindre
   byer blir prikker som støyer mer enn de hjelper i den målestokken.
+
+## Veier
+
+Veiene er streker i to klasser: hovedveier og resten. Spilleren velger
+mellom ingen veier, hovedveiene og alle. Hovedveiene er forvalgt, for de er
+nok til å kjenne seg igjen og lar kartet være enkelt.
+
+- **Norge.** Bilveiene i Kartverkets N1000. Europaveier og riksveier er
+  hovedveier, og fylkesveiene er resten. Kommunale og private veier er ikke
+  med: N1000 har bare et utvalg av dem, og de sier lite om landet. Veiene er
+  forenklet til omtrent 200 meter.
+- **Verdensdelene.** Veiene i Natural Earth, som gir hver vei en rang for
+  hvor viktig den er. Slaget (motorvei, hovedvei) står bare for noen
+  verdensdeler, så rangen bestemmer: den øverste rangen (3) er hovedveier,
+  og resten går til og med rang 6. Enda mindre veier blir et tett nett i den
+  målestokken. Veiene er forenklet like grovt som høydelagene.
+- **Ferjer er ikke med.** En vei slutter ved kaia og fortsetter på den andre
+  siden.
+- **Broer og tunneler er veier.** Derfor klippes ikke veiene i Norge mot
+  landet. I verdensdelene klippes de, så ingen vei ligger igjen på en øy
+  kartet har tatt bort. Da forsvinner også broene over sund, som er for
+  korte til å synes.
+- **Veiene til veimodusen er noe annet.** De ligger i kartpakken, henger
+  sammen i ett nett og har ferjene med. Veiene her er bare til å se på.
 
 ## Mot kyst og vann
 

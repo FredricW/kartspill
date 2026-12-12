@@ -23,7 +23,7 @@ use egui::vec2;
 use kart_core::emblem::Emblems;
 use kart_core::game::{Clue, Mode, SessionConfig};
 use kart_core::pack::{Pack, Section};
-use kart_core::terrain::{LayerKind, LoadedTerrain, Terrain};
+use kart_core::terrain::{LayerKind, LoadedTerrain, RoadClass, Terrain};
 use serde::{Deserialize, Serialize};
 
 pub use brand::{NAME, app_icon};
@@ -77,6 +77,7 @@ pub struct Layers {
     pub elevation: bool,
     pub forest: bool,
     pub urban: bool,
+    pub roads: Roads,
 }
 
 impl Default for Layers {
@@ -85,13 +86,35 @@ impl Default for Layers {
             elevation: true,
             forest: false,
             urban: false,
+            roads: Roads::default(),
         }
     }
 }
 
 impl Layers {
     pub fn any(self) -> bool {
-        self.elevation || self.forest || self.urban
+        self.elevation || self.forest || self.urban || self.roads != Roads::Off
+    }
+}
+
+/// Hvilke veier kartet viser. Hovedveiene er nok til å kjenne seg igjen, og
+/// lar kartet være enkelt.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Roads {
+    Off,
+    #[default]
+    Main,
+    All,
+}
+
+impl Roads {
+    /// Om veiene i en klasse vises.
+    pub fn shows(self, class: RoadClass) -> bool {
+        match self {
+            Self::Off => false,
+            Self::Main => class == RoadClass::Main,
+            Self::All => true,
+        }
     }
 }
 
@@ -791,11 +814,11 @@ impl App {
         cancel
     }
 
-    /// «Bare Norge» når bare noen av settene med terrenglag har et lag av
-    /// dette slaget, og `None` når alle eller ingen har det.
-    fn only_in(&self, kind: LayerKind, lang: Lang) -> Option<String> {
+    /// «Bare Norge» når bare noen av settene med terrenglag har et lag som
+    /// `has` kjenner igjen, og `None` når alle eller ingen har det.
+    fn only_in(&self, has: impl Fn(&Terrain) -> bool, lang: Lang) -> Option<String> {
         let (with, without): (Vec<_>, Vec<_>) =
-            self.terrain.iter().partition(|terrain| terrain.has(kind));
+            self.terrain.iter().partition(|terrain| has(terrain));
         if with.is_empty() || without.is_empty() {
             return None;
         }
@@ -855,7 +878,8 @@ impl App {
                         list(&heights, lang.pick("og", "and"))
                     )
                 }));
-                let forest = self.only_in(LayerKind::Forest, lang).unwrap_or_else(|| {
+                let has_forest = |terrain: &Terrain| terrain.has(LayerKind::Forest);
+                let forest = self.only_in(has_forest, lang).unwrap_or_else(|| {
                     lang.pick("Der det vokser skog", "Where forest grows")
                         .to_string()
                 });
@@ -896,6 +920,28 @@ impl App {
                     for line in about {
                         ui.label(egui::RichText::new(line).small().color(palette.ink_soft));
                     }
+                }
+                // Veiene har tre valg, så de får en rad med valg og ingen bryter.
+                if self.terrain.iter().any(Terrain::has_roads) {
+                    ui.add_space(10.0);
+                    let roads = [
+                        (Roads::Off, lang.pick("Av", "Off")),
+                        (Roads::Main, lang.pick("Hovedveier", "Main roads")),
+                        (Roads::All, lang.pick("Alle", "All")),
+                    ];
+                    let name = lang.pick("Veier", "Roads");
+                    let current = self.settings.layers.roads;
+                    if let Some(picked) = choice(ui, palette, name, current, &roads) {
+                        self.settings.layers.roads = picked;
+                    }
+                    let about = self.only_in(Terrain::has_roads, lang).unwrap_or_else(|| {
+                        lang.pick(
+                            "Hovedveier er europa- og riksveier i Norge og de største veiene ellers",
+                            "Main roads are European and national roads in Norway and the largest roads elsewhere",
+                        )
+                        .to_string()
+                    });
+                    ui.label(egui::RichText::new(about).small().color(palette.ink_soft));
                 }
             });
 

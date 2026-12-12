@@ -7,11 +7,11 @@ use egui::{Color32, Stroke};
 use kart_core::fade::Fade;
 use kart_core::map::LoadedMap;
 use kart_core::pack::Side;
-use kart_core::terrain::{LayerKind, LoadedTerrain};
-use kart_render::LineStyle;
+use kart_core::terrain::{LayerKind, LoadedTerrain, RoadClass};
+use kart_render::{LineStyle, RoadThinning};
 use serde::{Deserialize, Serialize};
 
-use crate::Layers;
+use crate::{Layers, Roads};
 
 /// Minste trykkfelt, i skjermpunkter.
 pub const TOUCH: f32 = 44.0;
@@ -87,6 +87,10 @@ pub struct Palette {
     pub relief: [u8; 4],
     pub forest: [u8; 4],
     pub urban: [u8; 4],
+    /// Hovedveiene og de mindre veiene. Fargene er dekkende, og ligger nær
+    /// flatene, så veiene ikke tar oppmerksomheten fra grensene.
+    pub road: [u8; 4],
+    pub road_minor: [u8; 4],
 }
 
 const fn rgb(hex: u32) -> Color32 {
@@ -133,6 +137,8 @@ pub static DARK: Palette = Palette {
     relief: veil(0xc8d3f5, 20),
     forest: veil(0x9ece6a, 36),
     urban: veil(0xe0af68, 150),
+    road: map(0xa88c62),
+    road_minor: map(0x6e6557),
 };
 
 pub static LIGHT: Palette = Palette {
@@ -166,6 +172,8 @@ pub static LIGHT: Palette = Palette {
     relief: veil(0x1f2a44, 26),
     forest: veil(0x2f7d3a, 50),
     urban: veil(0x8a4b2a, 140),
+    road: map(0xab6a47),
+    road_minor: map(0xc4a48c),
 };
 
 /// Fargen til en strek i gradnettet på nivået [`kart_core::graticule`] gir
@@ -330,6 +338,35 @@ pub fn terrain_colors(palette: &Palette, shown: Layers, terrain: &LoadedTerrain)
         .collect()
 }
 
+/// Hvordan veiene i en klasse tegnes på nært hold, eller `None` når
+/// innstillingene skjuler dem.
+pub fn road_style(palette: &Palette, shown: Roads, class: RoadClass) -> Option<LineStyle> {
+    shown.shows(class).then_some(match class {
+        RoadClass::Main => LineStyle {
+            width: 1.2,
+            color: palette.road,
+        },
+        RoadClass::Minor => LineStyle {
+            width: 0.7,
+            color: palette.road_minor,
+        },
+    })
+}
+
+/// Så mange skjermpunkter bredt er hele kartet når veiene får full bredde.
+const ROADS_FULL: f32 = 4000.0;
+
+/// Hvordan veiene tynnes når kartet vises langt unna. Når hele kartet er på
+/// skjermen, ligger de tett og skal ikke ta oppmerksomheten fra grensene.
+pub fn road_thinning(map: &LoadedMap) -> RoadThinning {
+    let [min_x, min_y, max_x, max_y] = map.bounds;
+    let extent = (max_x - min_x).max(max_y - min_y).max(f32::MIN_POSITIVE);
+    RoadThinning {
+        full_at: ROADS_FULL / extent,
+        thinnest: 0.6,
+    }
+}
+
 /// Et kort: flate med tynn ramme og avrundede hjørner.
 pub fn card(palette: &Palette) -> egui::Frame {
     egui::Frame::NONE
@@ -361,6 +398,8 @@ mod tests {
                 (LayerKind::Forest, 0..0),
                 (LayerKind::Urban, 0..0),
             ],
+            road_segments: vec![],
+            roads: vec![],
         }
     }
 
@@ -370,6 +409,7 @@ mod tests {
             elevation: true,
             forest: false,
             urban: true,
+            roads: Roads::Off,
         };
         let colors = terrain_colors(&LIGHT, shown, &terrain());
         assert_eq!(colors[2], [0; 4]);
@@ -380,11 +420,29 @@ mod tests {
     }
 
     #[test]
+    fn roads_follow_the_setting_and_are_opaque() {
+        let shown = |roads, class| road_style(&LIGHT, roads, class).is_some();
+        assert!(!shown(Roads::Off, RoadClass::Main));
+        assert!(shown(Roads::Main, RoadClass::Main));
+        assert!(!shown(Roads::Main, RoadClass::Minor));
+        assert!(shown(Roads::All, RoadClass::Main));
+        assert!(shown(Roads::All, RoadClass::Minor));
+        for palette in [&LIGHT, &DARK] {
+            let main = road_style(palette, Roads::All, RoadClass::Main).unwrap();
+            let minor = road_style(palette, Roads::All, RoadClass::Minor).unwrap();
+            // Linjestykkene overlapper, så en gjennomsiktig vei ville blitt ujevn.
+            assert_eq!((main.color[3], minor.color[3]), (255, 255));
+            assert!(main.width > minor.width);
+        }
+    }
+
+    #[test]
     fn alpha_is_multiplied_into_the_color() {
         let all = Layers {
             elevation: true,
             forest: true,
             urban: true,
+            roads: Roads::Off,
         };
         for palette in [&LIGHT, &DARK] {
             for color in terrain_colors(palette, all, &terrain()) {

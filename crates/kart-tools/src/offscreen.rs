@@ -150,6 +150,12 @@ pub fn preview(pack_path: &str, board_id: &str, out_path: &str, options: &Option
     if let (Some(terrain), Some(palette)) = (&terrain, palette) {
         let colors = theme::terrain_colors(palette, options.layers, terrain);
         renderer.set_terrain_colors(&queue, &colors);
+        renderer.set_roads(
+            &device,
+            Some(terrain),
+            |class| theme::road_style(palette, options.layers.roads, class),
+            theme::road_thinning(&map),
+        );
     }
     // Omgivelsene svinner hen slik de gjør i spillet.
     let fade = theme::fade(&map, board.section == Section::Nature, |unit| {

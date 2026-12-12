@@ -45,6 +45,9 @@ struct Globals {
     glint_origin: vec2<f32>,
     glint_radius: f32,
     glint_width: f32,
+    // Hvor mye av bredden sin veiene tegnes med. De er tynnere når kartet
+    // vises langt unna.
+    road_width: f32,
 };
 
 @group(0) @binding(0) var<uniform> globals: Globals;
@@ -283,14 +286,7 @@ fn line_corner(corner: u32, segment: vec4<f32>, width: f32) -> Corner {
     return Corner(position_px / half_viewport, at_b);
 }
 
-// Hvert linjestykke er én instans.
-@vertex
-fn vs_line(
-    @builtin(vertex_index) corner: u32,
-    @location(0) segment: vec4<f32>,
-    @location(1) width: f32,
-    @location(2) color: vec4<f32>,
-) -> LineOutput {
+fn line_vertex(corner: u32, segment: vec4<f32>, width: f32, color: vec4<f32>) -> LineOutput {
     let placed = line_corner(corner, segment, width);
     var out: LineOutput;
     out.position = vec4<f32>(placed.clip, 0.0, 1.0);
@@ -300,6 +296,29 @@ fn vs_line(
     out.shown = inked(end);
     out.at = end;
     return out;
+}
+
+// Hvert linjestykke er én instans.
+@vertex
+fn vs_line(
+    @builtin(vertex_index) corner: u32,
+    @location(0) segment: vec4<f32>,
+    @location(1) width: f32,
+    @location(2) color: vec4<f32>,
+) -> LineOutput {
+    return line_vertex(corner, segment, width, color);
+}
+
+// En vei er en strek som en grense, men bredden følger hvor nært kartet
+// vises.
+@vertex
+fn vs_road(
+    @builtin(vertex_index) corner: u32,
+    @location(0) segment: vec4<f32>,
+    @location(1) width: f32,
+    @location(2) color: vec4<f32>,
+) -> LineOutput {
+    return line_vertex(corner, segment, width * globals.road_width, color);
 }
 
 @fragment
