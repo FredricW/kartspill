@@ -77,9 +77,13 @@ struct Globals {
     outline_dash: f32,
     outline_phase: f32,
     flood_edge: f32,
+    glint_strength: f32,
+    glint_origin: [f32; 2],
+    glint_radius: f32,
+    glint_width: f32,
     road_width: f32,
     /// Fyller ut til størrelsen skyggeren regner med.
-    padding: [f32; 2],
+    padding: f32,
 }
 
 /// Så mange fargeendringer kan bre seg over kartet samtidig.
@@ -103,6 +107,29 @@ impl Flood {
     pub const DONE: Self = Self {
         origin: [0.0; 2],
         radius: 1e30,
+    };
+}
+
+/// En lysning som går over kartet som et bånd fra et punkt og utover. Den
+/// lyser opp fargene der den er og lar dem være som de var etterpå.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Glint {
+    pub origin: [f32; 2],
+    /// Hvor langt fronten er kommet, i kartenheter.
+    pub radius: f32,
+    /// Hvor langt bak fronten lyset rekker, i kartenheter.
+    pub width: f32,
+    /// Hvor sterkt lyset er der det er sterkest. 0 er ingen lysning.
+    pub strength: f32,
+}
+
+impl Glint {
+    /// Ingen lysning.
+    pub const NONE: Self = Self {
+        origin: [0.0; 2],
+        radius: 0.0,
+        width: 1.0,
+        strength: 0.0,
     };
 }
 
@@ -198,6 +225,9 @@ pub struct MapRenderer {
     fade: FadeScene,
     gathering: Gathering,
     floods: [Flood; FLOODS],
+    glint: Glint,
+    /// Enhetene lysningen faller på.
+    lit: Vec<bool>,
     /// Linjestykkene i omrisset, og hvor mange de er.
     outline: Option<(wgpu::Buffer, u32)>,
     outline_style: OutlineStyle,
@@ -510,6 +540,8 @@ impl MapRenderer {
             fade_sampler,
             gathering: Gathering::DONE,
             floods: [Flood::DONE; FLOODS],
+            glint: Glint::NONE,
+            lit: Vec::new(),
             outline: None,
             outline_style: OutlineStyle::NONE,
             globals,
@@ -646,13 +678,25 @@ impl MapRenderer {
         if colors.len() as u32 != scene.color_count || before.len() != colors.len() {
             return;
         }
-        write_colors(queue, &scene.colors, colors, before, floods);
+        write_colors(queue, &scene.colors, colors, before, floods, &self.lit);
     }
 
     /// Setter hvor langt fargeendringene er kommet. Gjelder fra neste
     /// [`Self::set_camera`].
     pub fn set_floods(&mut self, floods: [Flood; FLOODS]) {
         self.floods = floods;
+    }
+
+    /// Setter lysningen som går over kartet. Gjelder fra neste
+    /// [`Self::set_camera`].
+    pub fn set_glint(&mut self, glint: Glint) {
+        self.glint = glint;
+    }
+
+    /// Setter hvilke enheter lysningen faller på. Enheter som ikke er nevnt
+    /// får ikke noe lys. Gjelder fra neste [`Self::set_color_change`].
+    pub fn set_lit(&mut self, lit: Vec<bool>) {
+        self.lit = lit;
     }
 
     /// Laster opp omrisset som tegnes oppå kartet, eller fjerner det. Det
@@ -760,7 +804,15 @@ impl MapRenderer {
         if colors.len() != terrain.visible.len() {
             return;
         }
-        write_colors(queue, &terrain.colors, colors, colors, &[]);
+        // Terrenget tar imot lysningen sammen med flatene det ligger på.
+        write_colors(
+            queue,
+            &terrain.colors,
+            colors,
+            colors,
+            &[],
+            &vec![true; colors.len()],
+        );
         terrain.visible = colors.iter().map(|color| color[3] > 0).collect();
     }
 
@@ -913,8 +965,12 @@ impl MapRenderer {
             outline_dash: outline.dash,
             outline_phase: outline.phase.rem_euclid(1.0),
             flood_edge: FLOOD_EDGE / camera.scale.max(f32::MIN_POSITIVE),
+            glint_strength: self.glint.strength.max(0.0),
+            glint_origin: self.glint.origin,
+            glint_radius: self.glint.radius,
+            glint_width: self.glint.width.max(f32::MIN_POSITIVE),
             road_width: self.road_thinning.width_at(camera.scale),
-            padding: [0.0; 2],
+            padding: 0.0,
         };
         queue.write_buffer(&self.globals, 0, bytemuck::bytes_of(&globals));
     }
@@ -1159,10 +1215,12 @@ fn write_colors(
     colors: &[[u8; 4]],
     before: &[[u8; 4]],
     floods: &[u8],
+    lit: &[bool],
 ) {
     let follows = (0..colors.len()).map(|index| {
         let flood = floods.get(index).copied().unwrap_or(NO_FLOOD);
-        [flood, 0, 0, 0]
+        let lit = lit.get(index).copied().unwrap_or(false);
+        [flood, if lit { u8::MAX } else { 0 }, 0, 0]
     });
     let rows: Vec<[u8; 4]> = colors
         .iter()

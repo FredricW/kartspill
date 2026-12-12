@@ -16,13 +16,15 @@ use crate::motion::{ease_out, smooth};
 use crate::theme::{self, Palette};
 
 /// Navnet på spillet, slik det står i merket.
-pub const NAME: &str = "KARTOTEKET";
+pub const NAME: &str = "STEDSANS";
 
 /// Merket på forsiden: bredden på kloden, avstanden til navnet og skriften.
 const MARK: f32 = 30.0;
 const GAP: f32 = 10.0;
 const TEXT: f32 = 22.0;
 const SPACING: f32 = 2.0;
+/// Radien til kloden i ikonet, som andel av bredden.
+const ICON: f32 = 0.34;
 /// Hvor mye større navnet er i åpningen, og avstanden fra kloden ned til det.
 const HERO_TEXT: f32 = 1.5;
 const HERO_GAP: f32 = 30.0;
@@ -234,6 +236,13 @@ pub(crate) fn show(ui: &egui::Ui, slot: Rect, palette: &Palette, opening: Option
     let mut text = Shape::galley(Pos2::ZERO, word, palette.ink);
     text.transform(TSTransform::new(at.to_vec2(), scale));
     painter.add(text);
+}
+
+/// Ikonet til appen: merket slik det står på forsiden, midt på en flate i
+/// bakgrunnsfargen. `kart-tools icons` tegner det til bildefilene.
+pub fn app_icon(painter: &Painter, rect: Rect, palette: &Palette) {
+    painter.rect_filled(rect, 0.0, palette.bg);
+    mark(painter, rect.center(), rect.width() * ICON, palette, DRAWN);
 }
 
 /// Kloden mens noe hentes: bare omrisset og gradnettet, og den dreier.

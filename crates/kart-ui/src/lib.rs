@@ -26,7 +26,7 @@ use kart_core::pack::{Pack, Section};
 use kart_core::terrain::{LayerKind, LoadedTerrain, RoadClass, Terrain};
 use serde::{Deserialize, Serialize};
 
-pub use brand::NAME;
+pub use brand::{NAME, app_icon};
 pub use kart_render::MapRenderer;
 use motion::Entrance;
 use text::Lang;
@@ -185,7 +185,6 @@ enum Screen {
     /// Runden venter på kartet sitt.
     Fetching(Round),
     Game(Box<game::Game>),
-    Result(game::Summary),
 }
 
 /// Det som skal skje når skjermen som står nå har svunnet hen.
@@ -718,23 +717,19 @@ impl App {
                         if most >= best.1 && score >= best.0 || most > best.1 {
                             *best = (score, most);
                         }
-                        after_game = Some(Pending::Show(Screen::Result(summary)));
                     }
+                    game::Outcome::Again => {
+                        let (pack, config) = game.round();
+                        after_game = Some(Pending::Start(Round::new(
+                            pack,
+                            config.board,
+                            config.mode,
+                            config.clue,
+                        )));
+                    }
+                    game::Outcome::Home => after_game = Some(Pending::Show(Screen::Home)),
                 }
             }
-            Screen::Result(summary) => match result(ui, summary, lang) {
-                Some(true) => {
-                    let config = &summary.config;
-                    next = Some(Pending::Start(Round::new(
-                        summary.pack,
-                        config.board,
-                        config.mode,
-                        config.clue,
-                    )));
-                }
-                Some(false) => next = Some(Pending::Show(Screen::Home)),
-                None => {}
-            },
         }
 
         if let Some(pending) = after_game {
@@ -1272,92 +1267,6 @@ fn best_key(pack: &Pack, config: &SessionConfig) -> String {
         "{}@{}/{}/{mode}{clue}",
         pack.meta.dataset, pack.meta.valid_from, pack.boards[config.board].id
     )
-}
-
-/// Resultatskjermen. Gir `Some(true)` for ny runde og `Some(false)` for start.
-fn result(ui: &mut egui::Ui, summary: &game::Summary, lang: Lang) -> Option<bool> {
-    let palette = theme::palette(ui.ctx());
-    let mut choice = None;
-    page(ui, palette, |ui| {
-        ui.heading(summary.board_name.to_uppercase());
-        let headline = match summary.points {
-            Some((points, most)) => format!(
-                "{points} {} {most} {}",
-                lang.pick("av", "of"),
-                lang.pick("poeng", "points")
-            ),
-            None => format!(
-                "{} {} {} {}",
-                summary.first_try,
-                lang.pick("av", "of"),
-                summary.total,
-                lang.pick("riktige på første forsøk", "right on the first try")
-            ),
-        };
-        ui.label(egui::RichText::new(headline).size(17.0).strong());
-        if let Some(meters) = summary.mean_meters.filter(|_| summary.points.is_some()) {
-            ui.label(theme::label(
-                &format!(
-                    "{} {} {}",
-                    lang.pick("I snitt", "On average"),
-                    game::distance(meters, lang),
-                    lang.pick("unna", "away")
-                ),
-                palette.ink_soft,
-            ));
-        }
-        let seconds = summary.seconds.round() as u64;
-        ui.label(theme::label(
-            &format!(
-                "{} {}:{:02}",
-                lang.pick("Tid", "Time"),
-                seconds / 60,
-                seconds % 60
-            ),
-            palette.ink_soft,
-        ));
-        if !summary.missed.is_empty() {
-            ui.add_space(6.0);
-            ui.label(theme::label(
-                lang.pick("Disse bør du øve på", "Worth practising"),
-                palette.bad,
-            ));
-            ui.label(summary.missed.join(", "));
-        }
-        ui.add_space(10.0);
-        let size = vec2(ui.available_width(), theme::TOUCH + 4.0);
-        if ui
-            .add(
-                egui::Button::new(
-                    egui::RichText::new(lang.pick("SPILL IGJEN", "PLAY AGAIN"))
-                        .color(palette.on_accent),
-                )
-                .fill(palette.accent)
-                .min_size(size),
-            )
-            .clicked()
-        {
-            choice = Some(true);
-        }
-        if ui
-            .add(egui::Button::new(lang.pick("TIL START", "HOME")).min_size(size))
-            .clicked()
-        {
-            choice = Some(false);
-        }
-    });
-    if ui.input(|i| i.key_pressed(egui::Key::Enter)) {
-        choice = Some(true);
-    }
-    if ui.input(|i| i.key_pressed(egui::Key::Escape)) {
-        choice = Some(false);
-    }
-    choice
-}
-
-/// En side med rulling og en smal kolonne midt på skjermen.
-fn page(ui: &mut egui::Ui, palette: &Palette, add: impl FnOnce(&mut egui::Ui)) {
-    Column::new(ui, palette, "page").scroll(ui, add);
 }
 
 /// Den smale kolonnen midt på skjermen som sidene står i. Et hode kan stå

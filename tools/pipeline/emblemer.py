@@ -29,7 +29,7 @@ from pathlib import Path
 
 SOURCES = Path(".cache/sources/emblemer")
 CREDITS = Path("data/emblems")
-AGENT = {"User-Agent": "kartspill-pipeline/1.0"}
+AGENT = {"User-Agent": "stedsans-pipeline/1.0"}
 
 # Nivå: registeret kodene står i, egenskapen i Wikidata som bærer koden, det
 # som står foran koden der, egenskapen som bærer bildet, og høyden bildet

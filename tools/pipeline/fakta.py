@@ -19,7 +19,7 @@ from pathlib import Path
 
 SOURCES = Path(".cache/sources")
 WORK = Path(".cache/work")
-AGENT = {"User-Agent": "kartspill-pipeline/1.0", "Content-Type": "application/json"}
+AGENT = {"User-Agent": "stedsans-pipeline/1.0", "Content-Type": "application/json"}
 # Året SSB-tallene gjelder for: folketall og areal per 1. januar.
 SSB_YEAR = "2026"
 # En flate hører til et fylke når minst så mye av den ligger der.

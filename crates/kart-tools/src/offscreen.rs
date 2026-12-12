@@ -27,6 +27,10 @@ pub struct Options {
     pub zoom: f32,
     /// Midten av bildet som andel av brettet, fra øverst til venstre.
     pub at: [f32; 2],
+    /// Legg brettet på en klode med samme radius som i spillet, så det
+    /// krummer mot kantene. Spillet gir brettet litt mindre plass, så
+    /// krumningen er ikke helt den samme. Tidsmålingen bruker et flatt kart.
+    pub globe: bool,
 }
 
 pub fn preview(pack_path: &str, board_id: &str, out_path: &str, options: &Options) -> Result<()> {
@@ -276,6 +280,10 @@ pub fn preview(pack_path: &str, board_id: &str, out_path: &str, options: &Option
     times.sort_by(f64::total_cmp);
 
     let mut shown = fit;
+    if options.globe {
+        let half_diagonal = (width as f32 / 2.0).hypot(height as f32 / 2.0);
+        shown = shown.on_globe(kart_ui::theme::GLOBE * half_diagonal);
+    }
     shown.scale = fit.scale * options.zoom;
     shown.center = [
         bounds[0] + (bounds[2] - bounds[0]) * options.at[0],

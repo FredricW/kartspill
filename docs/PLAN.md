@@ -556,7 +556,7 @@ egui kjenner igjen selve gestene. Kameramatematikken, tregheten og grensene ligg
 | Hjem | Temafliser i seksjonene Norge og Verden, og brettene du sist spilte. |
 | Tema | Brettene i ett tema. Modus velges med faner, antall spørsmål i hodet og svarform under fanene. Et tema med ett brett får et ark på forsiden i stedet. |
 | Spill | Kartet fyller skjermen. Spørsmål øverst, svarvalg nederst, og hvor langt du er kommet i runden i kanten. |
-| Resultat | Treffprosent, tid og feilene dine vist på kartet. Knapp for å øve på feilene. |
+| Resultat | Ingen egen skjerm. Når runden er ferdig, blir kartet stående med svarene på, og kortene viser poeng og tid og knapper for ny runde og start. Kartet kan flyttes og zoomes, og et trykk på en forekomst viser hvordan det gikk med den. I «Plasser» står nålen der den ble satt. |
 | Fremdrift | Kunnskapskart og tall per brett. |
 | Innstillinger | Kartlag, språk, kartversjon, tema, lyd, haptikk, streng staving og nullstilling. |
 | Om | Kilder, lisenser og navngiving. |
@@ -861,7 +861,6 @@ Disse står åpne. Planen har et forslag til hver, så arbeidet kan starte uten 
 
 | Spørsmål | Forslag |
 | --- | --- |
-| Hva skal spillet hete? | «Kartspill» er arbeidsnavn. «Stedsans» er et forslag. |
 | Hvilke land skal det spørres om? | 196, slik kapittel 6 beskriver. |
 | Hvilke språk? | Bokmål og engelsk. Samiske og kvenske navn godtas som svar. |
 | Hvilke eldre utgaver skal med? | 2020, i tillegg til 2026 og 2028. |
