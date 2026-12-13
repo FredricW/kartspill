@@ -8,7 +8,7 @@ use kart_core::fade::Fade;
 use kart_core::map::LoadedMap;
 use kart_core::pack::Side;
 use kart_core::terrain::{LayerKind, LoadedTerrain, RoadClass};
-use kart_render::{LineStyle, RoadThinning};
+use kart_render::{LineStyle, RoadThinning, Ties};
 use serde::{Deserialize, Serialize};
 
 use crate::Layers;
@@ -362,6 +362,14 @@ pub fn road_style(palette: &Palette, shown: Layers, class: RoadClass) -> Option<
     })
 }
 
+/// Svillene på jernbanen. De er det som skiller sporet fra veiene for den som
+/// ikke ser forskjell på fargene.
+pub const RAIL_TIES: Ties = Ties {
+    every: 9.0,
+    thick: 1.1,
+    reach: 4.6,
+};
+
 /// Så mange skjermpunkter bredt er hele kartet når veiene får full bredde.
 const ROADS_FULL: f32 = 4000.0;
 
@@ -475,6 +483,11 @@ mod tests {
             assert_eq!(rail.color[3], 255);
             assert!(rail.width > main.width);
             assert_ne!(rail.color, main.color);
+            // Fargen alene skiller dem ikke for alle. Svillene rekker ut på
+            // begge sider av sporet, og de står tettere enn de er lange nok
+            // til å gro sammen.
+            assert!(RAIL_TIES.reach > 2.0 * rail.width);
+            const { assert!(RAIL_TIES.every > 4.0 * RAIL_TIES.thick) };
         }
     }
 

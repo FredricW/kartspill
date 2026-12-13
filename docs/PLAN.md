@@ -414,7 +414,7 @@ pub struct RoadLayer {
 - **Høydelagene ligger oppå hverandre.** Et lag er alt land fra en høyde og oppover. Da møtes aldri to lag kant i kant, og det blir ingen sprekker mellom dem.
 - **Lagene er klippet mot landet når de bygges.** Rendereren trenger ingen maske.
 - **Veiene har to klasser.** Spilleren velger mellom ingen veier, hovedveiene og alle. Hovedveiene er forvalgt, for de er nok til å kjenne seg igjen og lar kartet være enkelt. Veinettet til veimodusen ligger for seg i kartpakken, for det må henge sammen og ha ferjene med. Veiene her er bare til å se på, og er forenklet mer.
-- **Jernbanen er en tredje klasse streker.** Den har sin egen bryter og er slått av til vanlig. Brett som spør om stasjoner viser den uansett, for stasjonene ligger langs den. Stasjonene selv er steder i kartpakken.
+- **Jernbanen er en tredje klasse streker.** Den tegnes med sviller på tvers, så den skiller seg fra veiene på formen og ikke bare på fargen. Svillene ligger fast på kartet, og avstanden mellom dem dobles og halveres med målestokken (`kart_render::Ties`). Den har sin egen bryter og er slått av til vanlig. Brett som spør om stasjoner viser den uansett, for stasjonene ligger langs den. Stasjonene selv er steder i kartpakken.
 
 Valgene i dataene står i `data/terrain/POLICY-terreng.md`.
 

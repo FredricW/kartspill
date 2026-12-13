@@ -2655,6 +2655,7 @@ impl egui_wgpu::CallbackTrait for MapCallback {
                 self.terrain.as_deref(),
                 |class| theme::road_style(self.palette, self.lines, class),
                 theme::road_thinning(&self.map),
+                theme::RAIL_TIES,
             );
         }
         renderer.set_gathering(self.gathering);

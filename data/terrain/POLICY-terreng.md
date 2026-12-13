@@ -69,6 +69,11 @@ nok til å kjenne seg igjen og lar kartet være enkelt.
   for stasjonene på jernbanebrettene skal ligge på dem.
 - **Slått av til vanlig.** Kartet er enklere uten, og hovedveiene viser alt
   hvor folk ferdes. Brettene som spør om stasjoner viser jernbanen uansett.
+- **Sviller på tvers.** Jernbanen tegnes som en strek med korte tverrstreker,
+  slik kart pleier å vise den. Fargen alene skilte den ikke godt nok fra
+  veiene, særlig for den som ser dårlig forskjell på farger. Svillene står
+  fast på kartet og holder omtrent samme avstand på skjermen. Når kartet
+  zoomes ut, tones annenhver sville bort før avstanden dobles.
 - **Bykartene og verdensdelene har ikke jernbane.** I en by ville T-bane og
   trikk hørt med, og de er ikke i kilden.
 - **Broer og tunneler er spor**, som for veiene.
