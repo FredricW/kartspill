@@ -1,0 +1,28 @@
+{
+  "name": {
+    "nb": "Hele verden",
+    "en": "The whole world"
+  },
+  "sources": [
+    {
+      "name": "ETOPO 2022 (høyde)",
+      "license": "Fritt",
+      "attribution": "NOAA National Centers for Environmental Information",
+      "url": "https://doi.org/10.25921/fd45-gt74"
+    },
+    {
+      "name": "Natural Earth 5.1.2 (tettbebyggelse og veier)",
+      "license": "Fritt",
+      "attribution": "Made with Natural Earth",
+      "url": "https://www.naturalearthdata.com/"
+    }
+  ],
+  "regions": [
+    {
+      "maps": ["verden-natur/verden"],
+      "unit": 500.0,
+      "layers": ".cache/work/terreng-verden.geojson",
+      "roads": ".cache/work/terreng-verden-veier.geojson"
+    }
+  ]
+}

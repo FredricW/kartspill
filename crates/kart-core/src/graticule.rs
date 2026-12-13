@@ -311,12 +311,15 @@ mod tests {
                 })
                 .unwrap_or_else(|| panic!("streken følger ingen grad: {geo:?}"));
             // Stegene er toerpotenser, så verdien er et helt antall
-            // 1024-deler av en grad.
+            // 1024-deler av en grad. Med hele verden på skjermen er en
+            // femdel av en slik del mindre enn skjermpunktene skiller.
             let parts = geo[0][fixed] * 1024.0;
             let named = line.circle.is_some_and(|circle| circle != Circle::Equator);
-            assert!(named || (parts - parts.round()).abs() < 0.05, "{geo:?}");
+            assert!(named || (parts - parts.round()).abs() < 0.2, "{geo:?}");
             assert_eq!(fixed, (line.axis == Axis::Parallel) as usize);
-            assert!((geo[0][fixed] - line.degrees).abs() < 1e-3, "{geo:?}");
+            // Øst for datolinjen teller projeksjonen videre forbi 180 grader.
+            let turns = (geo[0][fixed] - line.degrees) / 360.0;
+            assert!((turns - turns.round()).abs() < 1e-5, "{geo:?}");
             let inside = |point: &[f32; 2]| {
                 (0.0..=viewport[0]).contains(&point[0]) && (0.0..=viewport[1]).contains(&point[1])
             };
@@ -381,6 +384,11 @@ mod tests {
         };
         assert!(check(laea, [14.0, 53.0], 0.00015) > 10);
         assert!(check(laea, [-20.0, 64.5], 0.002) > 10);
+        // Hele verden i Equal Earth, med hjørnene av skjermen utenfor
+        // kartet, og tett på Japan ved kanten av det.
+        let world = Projection::EqualEarth { lon: 11.0 };
+        assert!(check(world, [11.0, 0.0], 0.000022) > 10);
+        assert!(check(world, [138.0, 36.0], 0.0003) > 10);
     }
 
     #[test]

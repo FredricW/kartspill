@@ -39,6 +39,8 @@ pub(crate) enum Theme {
     Capitals,
     /// Landene, spurt etter med flagget.
     Flags,
+    /// Verdenshavene og randhavene på et kart over hele verden.
+    Seas,
 }
 
 impl Theme {
@@ -57,7 +59,7 @@ impl Theme {
         Self::Events,
         Self::Route,
     ];
-    const WORLD: [Self; 3] = [Self::Countries, Self::Capitals, Self::Flags];
+    const WORLD: [Self; 4] = [Self::Countries, Self::Capitals, Self::Flags, Self::Seas];
 
     /// Temaet med de samme brettene spurt etter med navn, for et tema som
     /// spør med flagg eller våpen.
@@ -105,6 +107,7 @@ impl Theme {
             "hendelse" => Self::Events,
             "land" => Self::Countries,
             "hovedstad" => Self::Capitals,
+            "hav" | "verdenshav" => Self::Seas,
             _ => match board.id.split('-').next()? {
                 "fjorder" => Self::Fjords,
                 "innsjoer" => Self::Lakes,
@@ -133,6 +136,7 @@ impl Theme {
             Self::Route => lang.pick("Vei", "Road"),
             Self::Countries => lang.pick("Land", "Countries"),
             Self::Capitals => lang.pick("Hovedsteder", "Capitals"),
+            Self::Seas => lang.pick("Hav", "Seas"),
         }
     }
 
@@ -154,6 +158,7 @@ impl Theme {
             Self::Route => &icon::ROUTE,
             Self::Countries => &icon::COUNTRIES,
             Self::Capitals => &icon::CAPITALS,
+            Self::Seas => &icon::SEAS,
         }
     }
 
@@ -176,6 +181,7 @@ impl Theme {
             Self::Route => (0xf7768e, 0xc23a50),
             Self::Countries => (0x9ece6a, 0x2f7d3a),
             Self::Capitals => (0xff86d0, 0xb02a86),
+            Self::Seas => (0x66c2ff, 0x0b63a6),
         };
         let hex: u32 = if dark { in_dark } else { in_light };
         Color32::from_rgb((hex >> 16) as u8, (hex >> 8) as u8, hex as u8)

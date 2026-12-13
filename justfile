@@ -49,7 +49,7 @@ icons:
 # Høydemodellen ETOPO 2022 er rundt 600 MB av kildene og N250 rundt 300 MB.
 [doc("Henter kildedataene til .cache/sources. Trengs bare når kartdata skal bygges.")]
 data-fetch:
-    mkdir -p .cache/sources/ne .cache/sources/ne_places .cache/sources/ne_urban .cache/sources/ne_roads .cache/sources/stedsnavn .cache/sources/fjordkatalogen .cache/sources/etopo .cache/sources/grunnkretser .cache/sources/n250
+    mkdir -p .cache/sources/ne .cache/sources/ne_places .cache/sources/ne_urban .cache/sources/ne_roads .cache/sources/ne_marine .cache/sources/stedsnavn .cache/sources/fjordkatalogen .cache/sources/etopo .cache/sources/grunnkretser .cache/sources/n250
     cd .cache/sources && curl -sSf -o n1000.zip https://nedlasting.geonorge.no/geonorge/Basisdata/N1000Kartdata/FGDB/Basisdata_0000_Norge_25833_N1000Kartdata_FGDB.zip && unzip -o -q n1000.zip
     cd .cache/sources && curl -sSf -o stedsnavn.zip https://nedlasting.geonorge.no/geonorge/Basisdata/Stedsnavn/FGDB/Basisdata_0000_Norge_25833_Stedsnavn_FGDB.zip && unzip -o -q stedsnavn.zip -d stedsnavn
     cd .cache/sources && curl -sSf -o grunnkretser.zip https://nedlasting.geonorge.no/geonorge/Basisdata/Grunnkretser/FGDB/Basisdata_0000_Norge_25833_Grunnkretser_FGDB.zip && unzip -o -q grunnkretser.zip -d grunnkretser
@@ -59,6 +59,7 @@ data-fetch:
     cd .cache/sources && curl -sSf -o ne_places.zip https://naciscdn.org/naturalearth/10m/cultural/ne_10m_populated_places.zip && unzip -o -q ne_places.zip -d ne_places
     cd .cache/sources && curl -sSf -o ne_urban.zip https://naciscdn.org/naturalearth/10m/cultural/ne_10m_urban_areas.zip && unzip -o -q ne_urban.zip -d ne_urban
     cd .cache/sources && curl -sSf -o ne_roads.zip https://naciscdn.org/naturalearth/10m/cultural/ne_10m_roads.zip && unzip -o -q ne_roads.zip -d ne_roads
+    cd .cache/sources && curl -sSf -o ne_marine.zip https://naciscdn.org/naturalearth/10m/physical/ne_10m_geography_marine_polys.zip && unzip -o -q ne_marine.zip -d ne_marine
     cd .cache/sources/etopo && curl -sSf -O https://www.ngdc.noaa.gov/mgg/global/relief/ETOPO2022/data/60s/60s_surface_elev_gtif/ETOPO_2022_v1_60s_N90W180_surface.tif
     cd .cache/sources/etopo && for tile in N60E000 N75E000 N75E015 N75E030; do curl -sSf -O "https://www.ngdc.noaa.gov/mgg/global/relief/ETOPO2022/data/15s/15s_surface_elev_gtif/ETOPO_2022_v1_15s_${tile}_surface.tif"; done
     cd .cache/sources && curl -sSf -o cldr_nb.json https://raw.githubusercontent.com/unicode-org/cldr-json/main/cldr-json/cldr-localenames-full/main/nb/territories.json
@@ -76,15 +77,17 @@ emblems:
     cargo run --release -p kart-tools -- emblems data/emblems/norge.json assets/emblems/norge.kartemblem target/emblemer-norge.png
 
 # Bygger kartpakkene i assets/packs og terrenglagene i assets/terrain. Krever
-# GDAL, Python 3, og `bun install` i tools/pipeline. Navn på hovedsteder,
-# stedet til norske byer, bydelsinndelingen og tall fra SSB hentes fra nettet
-# første gang og lagres i .cache/sources.
+# GDAL, Python 3, og `bun install` i tools/pipeline. Navn på hovedsteder og
+# hav, stedet til norske byer, bydelsinndelingen og tall fra SSB hentes fra
+# nettet første gang og lagres i .cache/sources.
 data: 
     tools/pipeline/build.sh
     cargo run --release -p kart-tools -- pack data/datasets/verden.json assets/packs/verden-2026.kartpack
     cargo run --release -p kart-tools -- pack data/datasets/norge.json assets/packs/norge-2026.kartpack
     cargo run --release -p kart-tools -- pack data/datasets/norge-bydeler.json assets/packs/norge-bydeler-2026.kartpack
     cargo run --release -p kart-tools -- pack data/datasets/norge-natur.json assets/packs/norge-natur-2026.kartpack
+    cargo run --release -p kart-tools -- pack data/datasets/verden-natur.json assets/packs/verden-natur-2026.kartpack
     cargo run --release -p kart-tools -- terrain data/terrain/verden.json assets/terrain/verden.kartterreng
     cargo run --release -p kart-tools -- terrain data/terrain/norge.json assets/terrain/norge.kartterreng
     cargo run --release -p kart-tools -- terrain data/terrain/norge-bydeler.json assets/terrain/norge-bydeler.kartterreng
+    cargo run --release -p kart-tools -- terrain data/terrain/verden-natur.json assets/terrain/verden-natur.kartterreng
