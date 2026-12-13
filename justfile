@@ -46,12 +46,14 @@ screen out="target/screen.png" *flags:
 icons:
     cargo run --release -p kart-tools -- icons platforms/web
 
-# Høydemodellen ETOPO 2022 er rundt 600 MB av kildene.
+# Høydemodellen ETOPO 2022 er rundt 600 MB av kildene og N250 rundt 300 MB.
 [doc("Henter kildedataene til .cache/sources. Trengs bare når kartdata skal bygges.")]
 data-fetch:
-    mkdir -p .cache/sources/ne .cache/sources/ne_places .cache/sources/ne_urban .cache/sources/ne_roads .cache/sources/stedsnavn .cache/sources/fjordkatalogen .cache/sources/etopo
+    mkdir -p .cache/sources/ne .cache/sources/ne_places .cache/sources/ne_urban .cache/sources/ne_roads .cache/sources/stedsnavn .cache/sources/fjordkatalogen .cache/sources/etopo .cache/sources/grunnkretser .cache/sources/n250
     cd .cache/sources && curl -sSf -o n1000.zip https://nedlasting.geonorge.no/geonorge/Basisdata/N1000Kartdata/FGDB/Basisdata_0000_Norge_25833_N1000Kartdata_FGDB.zip && unzip -o -q n1000.zip
     cd .cache/sources && curl -sSf -o stedsnavn.zip https://nedlasting.geonorge.no/geonorge/Basisdata/Stedsnavn/FGDB/Basisdata_0000_Norge_25833_Stedsnavn_FGDB.zip && unzip -o -q stedsnavn.zip -d stedsnavn
+    cd .cache/sources && curl -sSf -o grunnkretser.zip https://nedlasting.geonorge.no/geonorge/Basisdata/Grunnkretser/FGDB/Basisdata_0000_Norge_25833_Grunnkretser_FGDB.zip && unzip -o -q grunnkretser.zip -d grunnkretser
+    cd .cache/sources && curl -sSf -o n250.zip https://nedlasting.geonorge.no/geonorge/Basisdata/N250Kartdata/FGDB/Basisdata_0000_Norge_25833_N250Kartdata_FGDB.zip && unzip -o -q n250.zip -d n250
     cd .cache/sources && curl -sSf -o fjordkatalogen.zip "https://kart.miljodirektoratet.no/geoserver/fjordkatalogen/ows?service=WFS&version=1.0.0&request=GetFeature&typeName=fjordkatalogen_omrade&outputformat=SHAPE-ZIP" && unzip -o -q fjordkatalogen.zip -d fjordkatalogen
     cd .cache/sources && curl -sSf -o ne_countries.zip https://naciscdn.org/naturalearth/10m/cultural/ne_10m_admin_0_countries_swe.zip && unzip -o -q ne_countries.zip -d ne
     cd .cache/sources && curl -sSf -o ne_places.zip https://naciscdn.org/naturalearth/10m/cultural/ne_10m_populated_places.zip && unzip -o -q ne_places.zip -d ne_places
@@ -75,12 +77,14 @@ emblems:
 
 # Bygger kartpakkene i assets/packs og terrenglagene i assets/terrain. Krever
 # GDAL, Python 3, og `bun install` i tools/pipeline. Navn på hovedsteder,
-# stedet til norske byer og tall fra SSB hentes fra nettet første gang og
-# lagres i .cache/sources.
+# stedet til norske byer, bydelsinndelingen og tall fra SSB hentes fra nettet
+# første gang og lagres i .cache/sources.
 data: 
     tools/pipeline/build.sh
     cargo run --release -p kart-tools -- pack data/datasets/verden.json assets/packs/verden-2026.kartpack
     cargo run --release -p kart-tools -- pack data/datasets/norge.json assets/packs/norge-2026.kartpack
+    cargo run --release -p kart-tools -- pack data/datasets/norge-bydeler.json assets/packs/norge-bydeler-2026.kartpack
     cargo run --release -p kart-tools -- pack data/datasets/norge-natur.json assets/packs/norge-natur-2026.kartpack
     cargo run --release -p kart-tools -- terrain data/terrain/verden.json assets/terrain/verden.kartterreng
     cargo run --release -p kart-tools -- terrain data/terrain/norge.json assets/terrain/norge.kartterreng
+    cargo run --release -p kart-tools -- terrain data/terrain/norge-bydeler.json assets/terrain/norge-bydeler.kartterreng

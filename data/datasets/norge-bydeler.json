@@ -1,0 +1,122 @@
+{
+  "dataset": "norge-bydeler",
+  "valid_from": "2026-01-01",
+  "label": "2026",
+  "revision": 1,
+  "facts": ".cache/work/norge-bydeler-fakta.json",
+  "maps": [
+    {
+      "id": "oslo",
+      "topojson": ".cache/work/bydeler-oslo.topojson",
+      "projection": { "laea": [59.9, 10.8] },
+      "unit": 1.0
+    },
+    {
+      "id": "oslo-2028",
+      "topojson": ".cache/work/bydeler-oslo-2028.topojson",
+      "projection": { "laea": [59.9, 10.8] },
+      "unit": 1.0
+    },
+    {
+      "id": "bergen",
+      "topojson": ".cache/work/bydeler-bergen.topojson",
+      "projection": { "laea": [60.35, 5.4] },
+      "unit": 1.0
+    },
+    {
+      "id": "stavanger",
+      "topojson": ".cache/work/bydeler-stavanger.topojson",
+      "projection": { "laea": [58.95, 5.7] },
+      "unit": 1.0
+    }
+  ],
+  "expect_units": 42,
+  "names": "source",
+  "sources": [
+    {
+      "name": "Statistiske enheter grunnkretser (flatene til bydelene)",
+      "license": "CC BY 4.0",
+      "attribution": "© Kartverket",
+      "url": "https://kartkatalog.geonorge.no/metadata/statistiske-enheter-grunnkretser/51d279f8-e2be-4f5e-9f72-1a53f7535ec1"
+    },
+    {
+      "name": "N250 Kartdata (kystlinjen)",
+      "license": "CC BY 4.0",
+      "attribution": "© Kartverket",
+      "url": "https://kartkatalog.geonorge.no/metadata/n250-kartdata/442cae64-b447-478d-b384-545bc1d9ab48"
+    },
+    {
+      "name": "Statistisk sentralbyrå (bydelsinndelingen, klassifikasjon 103, og folketall, tabell 10826 og 04317)",
+      "license": "NLOD 2.0",
+      "attribution": "© Statistisk sentralbyrå",
+      "url": "https://www.ssb.no/klass/klassifikasjoner/103"
+    },
+    {
+      "name": "Oslo kommune (koblingstabell til bydelene fra 2028, desember 2026)",
+      "license": "Ikke oppgitt",
+      "attribution": "Oslo kommune, Byrådsavdeling for finans",
+      "url": "https://www.oslo.kommune.no/statistikk/slik-regner-du-om-statistikk-til-de-nye-bydelene/"
+    }
+  ],
+  "unit_level": {
+    "id": "bydel",
+    "name": {
+      "nb": "Bydeler",
+      "en": "Districts"
+    }
+  },
+  "parent_level": null,
+  "alt": {
+    "030102": ["Løkka"],
+    "030104": ["Sankt Hanshaugen"],
+    "110303": ["Eiganes", "Våland", "Eiganes Våland"],
+    "oslo-2028-06": ["Groruddalen"]
+  },
+  "boards": [
+    {
+      "id": "bydeler-oslo",
+      "name": {
+        "nb": "Bydeler i Oslo",
+        "en": "Districts of Oslo"
+      },
+      "level": 0,
+      "map": "oslo",
+      "codes": [
+        "030101", "030102", "030103", "030104", "030105", "030106", "030107", "030108",
+        "030109", "030110", "030111", "030112", "030113", "030114", "030115"
+      ]
+    },
+    {
+      "id": "bydeler-oslo-2028",
+      "name": {
+        "nb": "Bydeler i Oslo fra 2028",
+        "en": "Districts of Oslo from 2028"
+      },
+      "level": 0,
+      "map": "oslo-2028",
+      "codes": [
+        "oslo-2028-01", "oslo-2028-02", "oslo-2028-03", "oslo-2028-04",
+        "oslo-2028-05", "oslo-2028-06", "oslo-2028-07", "oslo-2028-08"
+      ]
+    },
+    {
+      "id": "bydeler-bergen",
+      "name": {
+        "nb": "Bydeler i Bergen",
+        "en": "Districts of Bergen"
+      },
+      "level": 0,
+      "map": "bergen"
+    },
+    {
+      "id": "bydeler-stavanger",
+      "name": {
+        "nb": "Bydeler i Stavanger",
+        "en": "Districts of Stavanger"
+      },
+      "level": 0,
+      "map": "stavanger",
+      "codes": ["110301", "110302", "110303", "110304", "110305", "110306", "110307"]
+    }
+  ]
+}

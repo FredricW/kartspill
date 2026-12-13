@@ -1,0 +1,40 @@
+{
+  "name": {
+    "nb": "Norske byer",
+    "en": "Norwegian cities"
+  },
+  "sources": [
+    {
+      "name": "ETOPO 2022 (høyde)",
+      "license": "Fritt",
+      "attribution": "NOAA National Centers for Environmental Information",
+      "url": "https://doi.org/10.25921/fd45-gt74"
+    },
+    {
+      "name": "N250 Kartdata (skog, tettbebyggelse og veier)",
+      "license": "CC BY 4.0",
+      "attribution": "© Kartverket",
+      "url": "https://kartkatalog.geonorge.no/metadata/n250-kartdata/442cae64-b447-478d-b384-545bc1d9ab48"
+    }
+  ],
+  "regions": [
+    {
+      "maps": ["norge-bydeler/oslo", "norge-bydeler/oslo-2028"],
+      "unit": 5.0,
+      "layers": ".cache/work/terreng-bydeler-oslo.geojson",
+      "roads": ".cache/work/terreng-bydeler-oslo-veier.geojson"
+    },
+    {
+      "maps": ["norge-bydeler/bergen"],
+      "unit": 5.0,
+      "layers": ".cache/work/terreng-bydeler-bergen.geojson",
+      "roads": ".cache/work/terreng-bydeler-bergen-veier.geojson"
+    },
+    {
+      "maps": ["norge-bydeler/stavanger"],
+      "unit": 5.0,
+      "layers": ".cache/work/terreng-bydeler-stavanger.geojson",
+      "roads": ".cache/work/terreng-bydeler-stavanger-veier.geojson"
+    }
+  ]
+}

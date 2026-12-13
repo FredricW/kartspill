@@ -63,6 +63,10 @@ projeksjon() {
     nord-amerika) laea 42 -96 ;;
     sor-amerika) laea -21 -60 ;;
     oseania) laea -17 152 ;;
+    # Bykartene har sentrum i byen, så nord er opp.
+    oslo | oslo-2028) laea 59.9 10.8 ;;
+    bergen) laea 60.35 5.4 ;;
+    stavanger) laea 58.95 5.7 ;;
   esac
 }
 
@@ -275,6 +279,79 @@ natur() {
     -o "$work/natur-fjord.topojson" format=topojson no-quantization
 }
 
+# Bydelene i de største byene, med ett kart per by. Flatene er Kartverkets
+# grunnkretser, slått sammen etter SSBs bydelsinndeling og klippet mot sjøen
+# i N250. N1000 er for grovt til et kart over én by. Nabokommunene er
+# bakgrunn, og de er også grunnkretser, så grensen mot byen passer.
+#
+# Hvert kart har en flatetro projeksjon med sentrum i byen (`projeksjon`),
+# så nord er opp. I UTM-sone 33 ligger Bergen og Stavanger åtte grader på
+# skrå.
+#   $1 kart, $2 kommunenummer, $3 tabellen med bydelen til hver krets når
+#   kartet har en annen inndeling enn dagens
+bydelskart() {
+  local id="$1" nummer="$2" tabell="${3:-$work/bydeler-kretser.csv}" kretser n250 projeksjon utsnitt
+  kretser="$(ls -d "$src"/grunnkretser/*.gdb)"
+  n250="$(ls -d "$src"/n250/*.gdb)"
+  projeksjon="$(projeksjon "$id")"
+  rm -f "$work/bydeler-$id"-*.geojson
+  ogr2ogr -f GeoJSON -t_srs "$projeksjon" "$work/bydeler-$id-kretser.geojson" "$kretser" Grunnkrets \
+    -where "kommunenummer = '$nummer'"
+  # Utsnittet er kommunen med seks kilometer rundt.
+  utsnitt="$(ogrinfo -so -al "$work/bydeler-$id-kretser.geojson" \
+    | sed -n 's/^Extent: (\(.*\), \(.*\)) - (\(.*\), \(.*\))$/\1 \2 \3 \4/p' \
+    | awk '{ printf "%d %d %d %d", $1 - 6000, $2 - 6000, $3 + 6000, $4 + 6000 }')"
+  # shellcheck disable=SC2086
+  ogr2ogr -f GeoJSON -t_srs "$projeksjon" "$work/bydeler-$id-naboer.geojson" "$kretser" Grunnkrets \
+    -where "kommunenummer <> '$nummer'" -spat $utsnitt -spat_srs "$projeksjon" -clipdst $utsnitt
+  # shellcheck disable=SC2086
+  ogr2ogr -f GeoJSON -t_srs "$projeksjon" "$work/bydeler-$id-hav.geojson" "$n250" N250_Arealdekke_omrade \
+    -where "objtype = 'Havflate'" -spat $utsnitt -spat_srs "$projeksjon" -clipdst $utsnitt 2>/dev/null
+
+  # En krets uten bydel blir en enhet uten kode, og da stopper `kart-tools
+  # pack`. Holmer under fem mål blir borte.
+  "$ms" "$work/bydeler-$id-kretser.geojson" \
+    -join "$tabell" keys=grunnkretsnummer,krets string-fields=krets,bydel \
+    -erase "$work/bydeler-$id-hav.geojson" \
+    -dissolve bydel copy-fields=navn \
+    -filter-slivers min-area=5000 \
+    -filter-islands min-area=5000 \
+    -each 'kind="unit", code=bydel, name=navn, parent="", parent_name=""' \
+    -filter-fields kind,code,name,parent,parent_name \
+    -o "$work/bydeler-$id-land.geojson"
+  "$ms" "$work/bydeler-$id-naboer.geojson" \
+    -erase "$work/bydeler-$id-hav.geojson" \
+    -dissolve kommunenummer \
+    -filter-slivers min-area=20000 \
+    -filter-islands min-area=20000 \
+    -each 'kind="context", code=kommunenummer, name=kommunenummer, parent="", parent_name=""' \
+    -filter-fields kind,code,name,parent,parent_name \
+    -o "$work/bydeler-$id-omland.geojson"
+
+  # Byen og nabokommunene forenkles sammen, så grensen mellom dem blir lik
+  # på begge sider.
+  "$ms" -i "$work/bydeler-$id-land.geojson" "$work/bydeler-$id-omland.geojson" combine-files \
+    -merge-layers force name=map \
+    -simplify dp interval=10 keep-shapes \
+    -clean \
+    -o "$work/bydeler-$id.topojson" format=topojson no-quantization
+  # Arealet av land og ferskvann til faktaene, før flatene forenkles.
+  "$ms" "$work/bydeler-$id-land.geojson" \
+    -each 'km2 = this.area / 1e6' \
+    -filter-fields code,km2 \
+    -o "$work/bydeler-$id-areal.csv"
+}
+
+bydeler() {
+  (cd "$root" && tools/pipeline/bydeler.py)
+  bydelskart oslo 0301
+  # Oslo slik byen deles fra 2028, av de samme kretsene.
+  bydelskart oslo-2028 0301 "$work/bydeler-oslo-2028-kretser.csv"
+  bydelskart bergen 4601
+  bydelskart stavanger 1103
+  (cd "$root" && tools/pipeline/fakta.py bydeler)
+}
+
 # Veinettet i N1000: europa-, riks- og fylkesveier med bilferjer. Sammen
 # henger de i ett nett, så appen kan regne ut ruter selv. Stedene er byene og
 # tettstedene i N1000, som rutene går mellom og forbi.
@@ -440,6 +517,55 @@ terreng_norge() {
   veilag norge "$work/terreng-norge-veier-full.geojson" 200 20
 }
 
+# Ett bykart: skog, tettbebyggelse og veier fra N250, og høyde fra ETOPO
+# 2022. Lagene dekker kommunen, og veiene hele kartet.
+#   $1 kart
+terreng_by() {
+  local name="bydeler-$1" n250 projeksjon utsnitt level
+  n250="$(ls -d "$src"/n250/*.gdb)"
+  projeksjon="$(projeksjon "$1")"
+  utsnitt="$("$ms" "$work/$name.topojson" -info 2>&1 | sed -n 's/^Bounds: *//p')"
+  "$ms" "$work/$name.topojson" -filter 'kind=="unit"' -dissolve \
+    -o force "$work/terreng-$name-land.geojson"
+
+  gdalbuildvrt -q -overwrite "$work/etopo-norge.vrt" "$src"/etopo/ETOPO_2022_v1_15s_*.tif
+  hoydeband "$name" "$work/etopo-norge.vrt" "$projeksjon" "$utsnitt" 200 100 200 300 500
+  for level in 100 200 300 500; do
+    hoydelag "$name" "$level"
+    terrenglag "$name" "$level" 80 250000 5 "layer=\"elevation\", min=$level"
+  done
+  rm -f "$work/terreng-$name"-{skog,tettsted,veier}-full.geojson
+  # shellcheck disable=SC2086
+  ogr2ogr -f GeoJSON -t_srs "$projeksjon" "$work/terreng-$name-skog-full.geojson" "$n250" N250_Arealdekke_omrade \
+    -where "objtype = 'Skog'" -select objtype \
+    -spat ${utsnitt//,/ } -spat_srs "$projeksjon" -clipdst ${utsnitt//,/ } 2>/dev/null
+  terrenglag "$name" skog 40 100000 5 'layer="forest"'
+  # shellcheck disable=SC2086
+  ogr2ogr -f GeoJSON -t_srs "$projeksjon" "$work/terreng-$name-tettsted-full.geojson" "$n250" N250_Arealdekke_omrade \
+    -where "objtype IN ('Tettbebyggelse','BymessigBebyggelse','Industriområde')" -select objtype \
+    -spat ${utsnitt//,/ } -spat_srs "$projeksjon" -clipdst ${utsnitt//,/ } 2>/dev/null
+  terrenglag "$name" tettsted 30 0 5 'layer="urban"'
+  terrengfil "$name" 100 200 300 500 skog tettsted
+
+  # Veiene deles som i Norge: europa- og riksveier er hovedveier, og
+  # fylkesveiene er resten.
+  # shellcheck disable=SC2086
+  ogr2ogr -f GeoJSON -t_srs "$projeksjon" "$work/terreng-$name-veier-full.geojson" "$n250" N250_Samferdsel_senterlinje \
+    -select vegkategori \
+    -where "objtype='Veglenke' AND typeveg='enkelBilveg' AND vegkategori IN ('E','R','F')" \
+    -spat ${utsnitt//,/ } -spat_srs "$projeksjon" -clipdst ${utsnitt//,/ } 2>/dev/null
+  "$ms" "$work/terreng-$name-veier-full.geojson" \
+    -each 'road = vegkategori=="F" ? "minor" : "main"' \
+    -o force "$work/terreng-$name-veier-klasser.geojson"
+  veilag "$name" "$work/terreng-$name-veier-klasser.geojson" 20 5
+}
+
+terreng_bydeler() {
+  terreng_by oslo
+  terreng_by bergen
+  terreng_by stavanger
+}
+
 # Verdensdelene: høyde fra ETOPO 2022, tettbebyggelse og veier fra Natural
 # Earth.
 terreng_verden() {
@@ -489,7 +615,7 @@ terreng_verden() {
   done
 }
 
-terreng() { terreng_norge; terreng_verden; }
+terreng() { terreng_norge; terreng_bydeler; terreng_verden; }
 
 # Tallene spillet viser om en forekomst når svaret er gitt. Kjøres etter
 # kartene, fordi den leser filene de skriver.
@@ -515,11 +641,12 @@ fakta() {
 
 case "${1:-alle}" in
   norge) norge ;;
-  europa | afrika | asia | oseania | verden | hovedsteder | byer | natur | veier | fakta | terreng) "$1" ;;
+  europa | afrika | asia | oseania | verden | hovedsteder | byer | bydeler | natur | veier | fakta | terreng) "$1" ;;
   nord-amerika) nord_amerika ;;
   sor-amerika) sor_amerika ;;
   terreng-norge) terreng_norge ;;
+  terreng-bydeler) terreng_bydeler ;;
   terreng-verden) terreng_verden ;;
-  alle) norge; byer; veier; natur; verden; fakta; terreng ;;
-  *) echo "bruk: build.sh [norge|natur|verden|<verdensdel>|fakta|terreng|alle]" >&2; exit 1 ;;
+  alle) norge; byer; bydeler; veier; natur; verden; fakta; terreng ;;
+  *) echo "bruk: build.sh [norge|bydeler|natur|verden|<verdensdel>|fakta|terreng|alle]" >&2; exit 1 ;;
 esac

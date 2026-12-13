@@ -410,6 +410,18 @@ pub(crate) static TOWNS: Icon = Icon::new(
     ],
 );
 
+/// En by sett ovenfra: sentrum i midten og bydelene rundt.
+pub(crate) static DISTRICTS: Icon = Icon::new(
+    BOX,
+    &[
+        Part::Area("M32 8c13 0 24 11 24 24S45 56 32 56 8 45 8 32 19 8 32 8z"),
+        Part::Line(
+            "M39.5 34.7L54.6 40.2M31.3 40L29.9 55.9M24.5 34.7L9.4 40.2M26.9 25.9L16.6 13.6M36 25.1L44 11.2",
+        ),
+        Part::Ring(32.0, 32.0, 8.0, false),
+    ],
+);
+
 pub(crate) static MOUNTAINS: Icon = Icon::new(
     BOX,
     &[
@@ -523,12 +535,13 @@ pub(crate) static CAPITALS: Icon = Icon::new(
 mod tests {
     use super::*;
 
-    const ALL: [&Icon; 14] = [
+    const ALL: [&Icon; 15] = [
         &BACK,
         &SETTINGS,
         &COUNTIES,
         &MUNICIPALITIES,
         &TOWNS,
+        &DISTRICTS,
         &MOUNTAINS,
         &FJORDS,
         &LAKES,
