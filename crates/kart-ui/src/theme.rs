@@ -11,7 +11,7 @@ use kart_core::terrain::{LayerKind, LoadedTerrain, RoadClass};
 use kart_render::{LineStyle, RoadThinning};
 use serde::{Deserialize, Serialize};
 
-use crate::{Layers, Roads};
+use crate::Layers;
 
 /// Minste trykkfelt, i skjermpunkter.
 pub const TOUCH: f32 = 44.0;
@@ -91,6 +91,9 @@ pub struct Palette {
     /// flatene, så veiene ikke tar oppmerksomheten fra grensene.
     pub road: [u8; 4],
     pub road_minor: [u8; 4],
+    /// Jernbanen. Den skiller seg fra veiene og grensene, for på brettene
+    /// med stasjoner er det den spilleren ser etter.
+    pub rail: [u8; 4],
 }
 
 const fn rgb(hex: u32) -> Color32 {
@@ -139,6 +142,7 @@ pub static DARK: Palette = Palette {
     urban: veil(0xe0af68, 150),
     road: map(0xa88c62),
     road_minor: map(0x6e6557),
+    rail: map(0xe8e4d8),
 };
 
 pub static LIGHT: Palette = Palette {
@@ -174,6 +178,7 @@ pub static LIGHT: Palette = Palette {
     urban: veil(0x8a4b2a, 140),
     road: map(0xab6a47),
     road_minor: map(0xc4a48c),
+    rail: map(0x2b2f3a),
 };
 
 /// Fargen til en strek i gradnettet på nivået [`kart_core::graticule`] gir
@@ -338,9 +343,9 @@ pub fn terrain_colors(palette: &Palette, shown: Layers, terrain: &LoadedTerrain)
         .collect()
 }
 
-/// Hvordan veiene i en klasse tegnes på nært hold, eller `None` når
-/// innstillingene skjuler dem.
-pub fn road_style(palette: &Palette, shown: Roads, class: RoadClass) -> Option<LineStyle> {
+/// Hvordan veiene i en klasse eller jernbanen tegnes på nært hold, eller
+/// `None` når lagene som er slått på, skjuler dem.
+pub fn road_style(palette: &Palette, shown: Layers, class: RoadClass) -> Option<LineStyle> {
     shown.shows(class).then_some(match class {
         RoadClass::Main => LineStyle {
             width: 1.2,
@@ -349,6 +354,10 @@ pub fn road_style(palette: &Palette, shown: Roads, class: RoadClass) -> Option<L
         RoadClass::Minor => LineStyle {
             width: 0.7,
             color: palette.road_minor,
+        },
+        RoadClass::Rail => LineStyle {
+            width: 1.6,
+            color: palette.rail,
         },
     })
 }
@@ -386,6 +395,7 @@ pub fn label(text: &str, color: Color32) -> egui::RichText {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::Roads;
 
     fn terrain() -> LoadedTerrain {
         LoadedTerrain {
@@ -410,6 +420,7 @@ mod tests {
             forest: false,
             urban: true,
             roads: Roads::Off,
+            rails: false,
         };
         let colors = terrain_colors(&LIGHT, shown, &terrain());
         assert_eq!(colors[2], [0; 4]);
@@ -421,18 +432,49 @@ mod tests {
 
     #[test]
     fn roads_follow_the_setting_and_are_opaque() {
-        let shown = |roads, class| road_style(&LIGHT, roads, class).is_some();
+        let layers = |roads, rails| Layers {
+            roads,
+            rails,
+            ..Layers::default()
+        };
+        let shown = |roads, class| road_style(&LIGHT, layers(roads, false), class).is_some();
         assert!(!shown(Roads::Off, RoadClass::Main));
         assert!(shown(Roads::Main, RoadClass::Main));
         assert!(!shown(Roads::Main, RoadClass::Minor));
         assert!(shown(Roads::All, RoadClass::Main));
         assert!(shown(Roads::All, RoadClass::Minor));
         for palette in [&LIGHT, &DARK] {
-            let main = road_style(palette, Roads::All, RoadClass::Main).unwrap();
-            let minor = road_style(palette, Roads::All, RoadClass::Minor).unwrap();
+            let main = road_style(palette, layers(Roads::All, false), RoadClass::Main).unwrap();
+            let minor = road_style(palette, layers(Roads::All, false), RoadClass::Minor).unwrap();
             // Linjestykkene overlapper, så en gjennomsiktig vei ville blitt ujevn.
             assert_eq!((main.color[3], minor.color[3]), (255, 255));
             assert!(main.width > minor.width);
+        }
+    }
+
+    #[test]
+    fn rails_have_their_own_switch_and_stand_out_from_the_roads() {
+        let shown = |roads, rails| {
+            let layers = Layers {
+                roads,
+                rails,
+                ..Layers::default()
+            };
+            road_style(&LIGHT, layers, RoadClass::Rail).is_some()
+        };
+        assert!(!shown(Roads::All, false));
+        assert!(shown(Roads::Off, true));
+        for palette in [&LIGHT, &DARK] {
+            let all = Layers {
+                roads: Roads::All,
+                rails: true,
+                ..Layers::default()
+            };
+            let rail = road_style(palette, all, RoadClass::Rail).unwrap();
+            let main = road_style(palette, all, RoadClass::Main).unwrap();
+            assert_eq!(rail.color[3], 255);
+            assert!(rail.width > main.width);
+            assert_ne!(rail.color, main.color);
         }
     }
 
@@ -443,6 +485,7 @@ mod tests {
             forest: true,
             urban: true,
             roads: Roads::Off,
+            rails: false,
         };
         for palette in [&LIGHT, &DARK] {
             for color in terrain_colors(palette, all, &terrain()) {

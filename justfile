@@ -47,13 +47,16 @@ icons:
     cargo run --release -p kart-tools -- icons platforms/web
 
 # Høydemodellen ETOPO 2022 er rundt 600 MB av kildene og N250 rundt 300 MB.
+# Rutedataene fra Entur er 110 MB og pakkes ut til 1 GB.
 [doc("Henter kildedataene til .cache/sources. Trengs bare når kartdata skal bygges.")]
 data-fetch:
-    mkdir -p .cache/sources/ne .cache/sources/ne_places .cache/sources/ne_urban .cache/sources/ne_roads .cache/sources/stedsnavn .cache/sources/fjordkatalogen .cache/sources/etopo .cache/sources/grunnkretser .cache/sources/n250
+    mkdir -p .cache/sources/ne .cache/sources/ne_places .cache/sources/ne_urban .cache/sources/ne_roads .cache/sources/stedsnavn .cache/sources/fjordkatalogen .cache/sources/etopo .cache/sources/grunnkretser .cache/sources/n250 .cache/sources/banenettverk .cache/sources/entur
     cd .cache/sources && curl -sSf -o n1000.zip https://nedlasting.geonorge.no/geonorge/Basisdata/N1000Kartdata/FGDB/Basisdata_0000_Norge_25833_N1000Kartdata_FGDB.zip && unzip -o -q n1000.zip
     cd .cache/sources && curl -sSf -o stedsnavn.zip https://nedlasting.geonorge.no/geonorge/Basisdata/Stedsnavn/FGDB/Basisdata_0000_Norge_25833_Stedsnavn_FGDB.zip && unzip -o -q stedsnavn.zip -d stedsnavn
     cd .cache/sources && curl -sSf -o grunnkretser.zip https://nedlasting.geonorge.no/geonorge/Basisdata/Grunnkretser/FGDB/Basisdata_0000_Norge_25833_Grunnkretser_FGDB.zip && unzip -o -q grunnkretser.zip -d grunnkretser
     cd .cache/sources && curl -sSf -o n250.zip https://nedlasting.geonorge.no/geonorge/Basisdata/N250Kartdata/FGDB/Basisdata_0000_Norge_25833_N250Kartdata_FGDB.zip && unzip -o -q n250.zip -d n250
+    cd .cache/sources && curl -sSf -o banenettverk.zip https://nedlasting.geonorge.no/geonorge/Samferdsel/Banenettverk/FGDB/Samferdsel_0000_Norge_25833_Banenettverk_FGDB.zip && unzip -o -q banenettverk.zip -d banenettverk
+    cd .cache/sources && curl -sSf -o entur_gtfs.zip https://storage.googleapis.com/marduk-production/outbound/gtfs/rb_norway-aggregated-gtfs-basic.zip && unzip -o -q entur_gtfs.zip -d entur
     cd .cache/sources && curl -sSf -o fjordkatalogen.zip "https://kart.miljodirektoratet.no/geoserver/fjordkatalogen/ows?service=WFS&version=1.0.0&request=GetFeature&typeName=fjordkatalogen_omrade&outputformat=SHAPE-ZIP" && unzip -o -q fjordkatalogen.zip -d fjordkatalogen
     cd .cache/sources && curl -sSf -o ne_countries.zip https://naciscdn.org/naturalearth/10m/cultural/ne_10m_admin_0_countries_swe.zip && unzip -o -q ne_countries.zip -d ne
     cd .cache/sources && curl -sSf -o ne_places.zip https://naciscdn.org/naturalearth/10m/cultural/ne_10m_populated_places.zip && unzip -o -q ne_places.zip -d ne_places

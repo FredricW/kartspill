@@ -1,7 +1,7 @@
 # Valg i terrenglagene
 
-Terrenglagene er høyde, skog, tettbebyggelse og veier som tegnes oppå kartene,
-så det går an å kjenne igjen fjell, daler og hvor folk ferdes. De er en hjelp
+Terrenglagene er høyde, skog, tettbebyggelse, veier og jernbane som tegnes
+oppå kartene, så det går an å kjenne igjen fjell, daler og hvor folk ferdes. De er en hjelp
 til å finne fram og skal være grove. Hvert lag kan slås av og på i
 innstillingene.
 
@@ -60,6 +60,19 @@ nok til å kjenne seg igjen og lar kartet være enkelt.
   korte til å synes.
 - **Veiene til veimodusen er noe annet.** De ligger i kartpakken, henger
   sammen i ett nett og har ferjene med. Veiene her er bare til å se på.
+
+## Jernbane
+
+- **Norge.** Sporene i drift fra Bane NORs banenettverk, både banene med
+  persontog og godsbanene. Nedlagte baner, museumsbaner og T-bane er ikke
+  med. Sporene er forenklet til omtrent 100 meter, halvparten av veiene,
+  for stasjonene på jernbanebrettene skal ligge på dem.
+- **Slått av til vanlig.** Kartet er enklere uten, og hovedveiene viser alt
+  hvor folk ferdes. Brettene som spør om stasjoner viser jernbanen uansett.
+- **Bykartene og verdensdelene har ikke jernbane.** I en by ville T-bane og
+  trikk hørt med, og de er ikke i kilden.
+- **Broer og tunneler er spor**, som for veiene.
+- Valgene for stasjonene står i `data/datasets/POLICY-baner.md`.
 
 ## Mot kyst og vann
 

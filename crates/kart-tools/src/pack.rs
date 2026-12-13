@@ -335,7 +335,8 @@ pub fn build(definition_path: &str, out_path: &str) -> Result<()> {
         }
     }
 
-    // Hendelser har også et `theme`, så et brett kan ta dem som hører sammen.
+    // Steder og hendelser kan også ha et `theme`, så et brett kan ta dem som
+    // hører sammen.
     let mut themes: BTreeMap<(usize, String), String> = BTreeMap::new();
 
     // Punktnivåer: steder med navn, lagt oppå et flatenivå.
@@ -374,6 +375,10 @@ pub fn build(definition_path: &str, out_path: &str) -> Result<()> {
                 );
                 if let Some(rank) = properties["rank"].as_f64() {
                     ranks.insert((levels.len(), code.to_string()), rank);
+                }
+                // Et punkt kan ha et `theme`, som hendelsene.
+                if let Some(theme) = properties["theme"].as_str() {
+                    themes.insert((levels.len(), code.to_string()), theme.to_string());
                 }
                 features.entry(code.to_string()).or_insert(Names {
                     nb: name("name_nb"),
@@ -506,7 +511,7 @@ pub fn build(definition_path: &str, out_path: &str) -> Result<()> {
         let mut all: Vec<u32> = (0..levels[level].features.len() as u32)
             .filter(|&feature| on_map.is_none_or(|on_map| on_map[feature as usize]))
             .collect();
-        // `theme` begrenser brettet til ett slag flater eller hendelser.
+        // `theme` begrenser brettet til ett slag flater, steder eller hendelser.
         if let Some(theme) = board["theme"].as_str() {
             ensure!(
                 level == 0 || levels[level].backdrop.is_some(),

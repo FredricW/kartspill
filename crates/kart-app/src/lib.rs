@@ -267,4 +267,63 @@ mod tests {
             assert!(known, "terrenglagene viser til {name}, som ikke finnes");
         }
     }
+
+    /// Stasjonene ligger i kartpakken og sporene i terrenglagene. De kommer
+    /// fra samme kilde, og en stasjon som ikke ligger på et spor som tegnes,
+    /// betyr at de to er bygd av ulike utgaver.
+    #[test]
+    fn every_station_lies_on_the_railway_that_is_drawn() {
+        use kart_core::terrain::RoadClass;
+        // Sporene er forenklet til 100 meter og lagt på et rutenett.
+        const REACH: f32 = 250.0;
+        let terrain: Vec<Terrain> = TERRAIN
+            .iter()
+            .map(|asset| Terrain::decode(asset.bytes).unwrap())
+            .collect();
+        let mut stations = 0;
+        for pack in PACKS.iter().map(|asset| Pack::decode(asset.bytes).unwrap()) {
+            let Some(level) = pack.levels.iter().position(|level| level.id == "stasjon") else {
+                continue;
+            };
+            for board in pack
+                .boards
+                .iter()
+                .filter(|board| board.level == level as u32)
+            {
+                let map = &pack.maps[board.map as usize];
+                let region = terrain
+                    .iter()
+                    .find_map(|terrain| terrain.region_for(&pack.meta.dataset, &map.id))
+                    .unwrap();
+                let loaded = LoadedTerrain::from_region(region).unwrap();
+                let rails: Vec<[f32; 4]> = loaded
+                    .roads
+                    .iter()
+                    .filter(|(class, _)| *class == RoadClass::Rail)
+                    .flat_map(|(_, range)| {
+                        &loaded.road_segments[range.start as usize..range.end as usize]
+                    })
+                    .copied()
+                    .collect();
+                assert!(!rails.is_empty(), "{} har ingen jernbane", map.id);
+                for &feature in &board.features {
+                    let at = map.anchors[level][feature as usize];
+                    let away = rails
+                        .iter()
+                        .map(|&[ax, ay, bx, by]| {
+                            let (dx, dy) = (bx - ax, by - ay);
+                            let along = ((at[0] - ax) * dx + (at[1] - ay) * dy)
+                                / (dx * dx + dy * dy).max(f32::MIN_POSITIVE);
+                            let along = along.clamp(0.0, 1.0);
+                            (at[0] - ax - along * dx).hypot(at[1] - ay - along * dy)
+                        })
+                        .fold(f32::MAX, f32::min);
+                    let name = &pack.levels[level].features[feature as usize].names.nb;
+                    assert!(away <= REACH, "{name} ligger {away:.0} m fra sporet");
+                    stations += 1;
+                }
+            }
+        }
+        assert!(stations > 0, "ingen brett spør om stasjoner");
+    }
 }

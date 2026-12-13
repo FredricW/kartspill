@@ -480,6 +480,17 @@ pub(crate) static ROUTE: Icon = Icon::new(
     ],
 );
 
+/// Et tog sett forfra, på sporet.
+pub(crate) static STATIONS: Icon = Icon::new(
+    BOX,
+    &[
+        Part::Area("M20 8h24c5 0 8 3 8 8v24c0 5-3 8-8 8H20c-5 0-8-3-8-8V16c0-5 3-8 8-8z"),
+        Part::Line("M19 16h26v14H19zM23 48l-7 10M41 48l7 10M19 54h26"),
+        Part::Speck(21.0, 39.0, 2.2),
+        Part::Speck(43.0, 39.0, 2.2),
+    ],
+);
+
 /// Et kalenderblad med en merket dag.
 pub(crate) static EVENTS: Icon = Icon::new(
     BOX,
@@ -535,7 +546,7 @@ pub(crate) static CAPITALS: Icon = Icon::new(
 mod tests {
     use super::*;
 
-    const ALL: [&Icon; 15] = [
+    const ALL: [&Icon; 16] = [
         &BACK,
         &SETTINGS,
         &COUNTIES,
@@ -549,6 +560,7 @@ mod tests {
         &GLACIERS,
         &ROUTE,
         &ROUTE_WIDE,
+        &STATIONS,
         &COUNTRIES,
         &CAPITALS,
     ];

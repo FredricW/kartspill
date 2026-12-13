@@ -2,7 +2,8 @@
 """Lager faktafilene som `kart-tools pack` leser: tallene spillet viser om
 en forekomst når svaret er gitt.
 
-    fakta.py norge    folketall og areal per kommune (SSB), høyden til fjell
+    fakta.py norge    folketall og areal per kommune (SSB), høyden til fjell,
+                      banene hver stasjon ligger på
     fakta.py natur    arealet til innsjøer, øyer og isbreer, og fylket de ligger i
     fakta.py bydeler  folketall (SSB) og areal per bydel
     fakta.py verden   folketall, areal og hovedstad per land
@@ -106,7 +107,13 @@ def norge():
         for peak in peaks
         if peak["properties"]["rank"] > 0
     }
-    write("norge", {"kommune": kommuner, "fjell": fjell})
+    # Banene en stasjon ligger på står der andre steder har fylket.
+    stations = json.loads((WORK / "norge-stasjoner.geojson").read_text())["features"]
+    stasjoner = {
+        station["properties"]["code"]: {"within": station["properties"]["lines"]}
+        for station in stations
+    }
+    write("norge", {"kommune": kommuner, "fjell": fjell, "stasjon": stasjoner})
 
 
 def natur():
