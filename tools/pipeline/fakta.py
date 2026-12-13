@@ -6,6 +6,7 @@ en forekomst når svaret er gitt.
     fakta.py natur    arealet til innsjøer, øyer og isbreer, og fylket de ligger i
     fakta.py bydeler  folketall (SSB) og areal per bydel
     fakta.py verden   folketall, areal og hovedstad per land
+    fakta.py usa      folketall, areal og hovedstad per delstat
 
 En faktafil er `{nivå: {kode: {population, area, height, within, capital}}}`.
 Svar fra nettet lagres i .cache/sources, så neste bygg ikke trenger nett.
@@ -23,6 +24,8 @@ WORK = Path(".cache/work")
 AGENT = {"User-Agent": "stedsans-pipeline/1.0", "Content-Type": "application/json"}
 # Året SSB-tallene gjelder for: folketall og areal per 1. januar.
 SSB_YEAR = "2026"
+# Året Census Bureaus anslag for delstatene i USA gjelder for, per 1. juli.
+CENSUS_YEAR = "2025"
 # En flate hører til et fylke når minst så mye av den ligger der.
 MIN_SHARE = 0.15
 
@@ -241,8 +244,47 @@ def verden():
     write("verden", {"land": land})
 
 
+def usa():
+    """Delstatene i USA. Folketallet er Census Bureaus anslag per 1. juli
+    (filen hentes av `just data-fetch`), og arealet er flaten på kartet."""
+    with open(WORK / "usa-areal.csv", newline="") as file:
+        states = list(csv.DictReader(file))
+    with open(SOURCES / "census" / f"NST-EST{CENSUS_YEAR}-ALLDATA.csv", newline="") as file:
+        # Radene med SUMLEV 040 er delstatene, Washington D.C. og Puerto Rico.
+        people = {
+            row["NAME"]: int(row[f"POPESTIMATE{CENSUS_YEAR}"])
+            for row in csv.DictReader(file)
+            if row["SUMLEV"] == "040"
+        }
+    with open(WORK / "usa-hovedsteder.csv", newline="") as file:
+        capital_of = {row["ADM1NAME"]: row["NAME"] for row in csv.DictReader(file)}
+
+    delstat = {}
+    for state in sorted(states, key=lambda state: state["code"]):
+        name = state["name"]
+        if name not in people:
+            sys.exit(f"Census Bureau mangler folketall for {name} i {CENSUS_YEAR}")
+        fact = {
+            "population": int(round_to(people[name], 3)),
+            "area": int(round_to(float(state["km2"]), 3)),
+        }
+        # Washington D.C. er hovedstaden i landet og har ingen egen.
+        if name in capital_of:
+            fact["capital"] = {"nb": capital_of[name], "en": capital_of[name]}
+        elif state["code"] != "US-DC":
+            sys.exit(f"Natural Earth mangler hovedstaden i {name}")
+        delstat[state["code"]] = fact
+    write("usa", {"delstat": delstat})
+
+
 if __name__ == "__main__":
-    commands = {"norge": norge, "natur": natur, "bydeler": bydeler, "verden": verden}
+    commands = {
+        "norge": norge,
+        "natur": natur,
+        "bydeler": bydeler,
+        "verden": verden,
+        "usa": usa,
+    }
     if len(sys.argv) != 2 or sys.argv[1] not in commands:
         sys.exit(__doc__)
     commands[sys.argv[1]]()
