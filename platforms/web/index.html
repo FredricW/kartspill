@@ -32,8 +32,15 @@
       /* eframe kjenner ikke trygt område på web, så siden holder lerretet unna hakk og hjemstrek. */
       body {
         box-sizing: border-box;
-        padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+        padding: var(--top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
       }
+      /* Safari 26 legger en uskarphet over toppen av siden, under statuslinja.
+         Den forsvinner bare når et ugjennomsiktig, fast element i full bredde
+         dekker toppkanten, for da fyller Safari stripa med elementets farge.
+         Stripa må være over 10 piksler høy, og lerretet starter under den. */
+      :root { --top: max(env(safe-area-inset-top), 12px); }
+      #topp { position: fixed; top: 0; left: 0; right: 0; height: var(--top); background: #f2f0ea; pointer-events: none; }
+      @media (prefers-color-scheme: dark) { #topp { background: #0e1016; } }
       canvas { display: block; width: 100%; height: 100%; }
       /* Lastesiden ligger oppå lerretet til spillet, på samme plass. */
       #loader {
@@ -45,6 +52,7 @@
     </style>
   </head>
   <body>
+    <div id="topp"></div>
     <canvas id="kart"></canvas>
     <div id="loader"><canvas></canvas></div>
     <script>
@@ -54,6 +62,7 @@
       window.kartSetBackground = (color, dark) => {
         document.documentElement.style.background = color;
         document.body.style.background = color;
+        document.getElementById("topp").style.background = color;
         for (const meta of document.querySelectorAll('meta[name="theme-color"]')) {
           meta.removeAttribute("media");
           meta.content = color;
