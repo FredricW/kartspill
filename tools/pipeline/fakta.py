@@ -42,9 +42,10 @@ def write(name, facts):
     print(f"{path}: " + ", ".join(f"{len(codes)} {level}" for level, codes in facts.items()))
 
 
-def ssb(table, query, is_region=lambda code: len(code) == 4):
+def ssb(table, query, is_region=lambda code: len(code) == 4, dimension="Region"):
     """Henter en SSB-tabell og gir `{region: sum av verdiene}`. Uten
-    `is_region` er regionene kommunenumre."""
+    `is_region` er regionene kommunenumre. `dimension` er navnet tabellen
+    har på regionene."""
     body = {
         "query": [
             {"code": code, "selection": {"filter": kind, "values": values}}
@@ -60,7 +61,7 @@ def ssb(table, query, is_region=lambda code: len(code) == 4):
     with urllib.request.urlopen(request, timeout=60) as response:
         data = json.load(response)
     # Regionen er første dimensjon. Resten summeres.
-    regions = data["dimension"]["Region"]["category"]["index"]
+    regions = data["dimension"][dimension]["category"]["index"]
     per_region = len(data["value"]) // len(regions)
     totals = {}
     for code, index in regions.items():
@@ -144,7 +145,7 @@ def natur():
 
 def bydeler():
     area = {}
-    for city in ("oslo", "bergen", "stavanger"):
+    for city in ("oslo", "oslo-2028", "bergen", "stavanger"):
         with open(WORK / f"bydeler-{city}-areal.csv", newline="") as file:
             # Kartene er flatetro, så arealet kan måles rett i dem.
             for row in csv.DictReader(file):
@@ -164,12 +165,55 @@ def bydeler():
             is_region=lambda code: True,
         ),
     )
+    coming = oslo_2028()
     bydel = {}
     for code, km2 in sorted(area.items()):
-        if region(code) not in population:
+        if code in coming:
+            people = coming[code]
+        elif region(code) in population:
+            people = population[region(code)]
+        else:
             sys.exit(f"SSB mangler folketall for bydelen {code} i {SSB_YEAR}")
-        bydel[code] = {"population": population[region(code)], "area": round(km2, 1)}
+        bydel[code] = {"population": people, "area": round(km2, 1)}
     write("norge-bydeler", {"bydel": bydel})
+
+
+def oslo_2028():
+    """Folketallet i bydelene Oslo får i 2028: de som bor i hver grunnkrets i
+    dag, lagt i den nye bydelen. I en krets den nye grensen går gjennom,
+    deles de etter andelene Oslo kommune har regnet ut."""
+    per_krets = cached(
+        SOURCES / f"ssb_oslo_grunnkretser_folketall_{SSB_YEAR}.json",
+        lambda: ssb(
+            "04317",
+            [("Grunnkretser", "all", ["0301*"]), ("Tid", "item", [SSB_YEAR])],
+            is_region=lambda code: True,
+            dimension="Grunnkretser",
+        ),
+    )
+    with open(WORK / "bydeler-oslo-2028-kretser.csv", newline="") as file:
+        whole = {row["krets"]: row["bydel"] for row in csv.DictReader(file)}
+    people = {}
+    seen = set()
+    with open(WORK / "bydeler-oslo-2028-andeler.csv", newline="") as file:
+        for row in csv.DictReader(file):
+            krets, share = row["krets"], row["andel"]
+            # Uten andel bor det ingen der i kommunens tall. Har SSB likevel
+            # noen, legges de i bydelen hele kretsen står i.
+            if share == "":
+                share = 1.0 if whole[krets] == row["bydel"] else 0.0
+            here = float(share) * per_krets.get(krets, 0)
+            people[row["bydel"]] = people.get(row["bydel"], 0) + here
+            seen.add(krets)
+    # Kretsen 9999 er de uten fast bosted og hører ikke til noen bydel.
+    missing = sorted(
+        krets
+        for krets, count in per_krets.items()
+        if count and krets not in seen and not krets.endswith("9999")
+    )
+    if missing:
+        sys.exit(f"kretser med folk, men uten bydel i 2028: {missing}")
+    return {code: round(count) for code, count in people.items() if code.startswith("oslo-2028")}
 
 
 def verden():

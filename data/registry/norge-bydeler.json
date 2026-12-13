@@ -33,7 +33,15 @@
     "bydel:460105": "norge-bydeler-00031",
     "bydel:460106": "norge-bydeler-00032",
     "bydel:460107": "norge-bydeler-00033",
-    "bydel:460108": "norge-bydeler-00034"
+    "bydel:460108": "norge-bydeler-00034",
+    "bydel:oslo-2028-01": "norge-bydeler-00035",
+    "bydel:oslo-2028-02": "norge-bydeler-00036",
+    "bydel:oslo-2028-03": "norge-bydeler-00037",
+    "bydel:oslo-2028-04": "norge-bydeler-00038",
+    "bydel:oslo-2028-05": "norge-bydeler-00039",
+    "bydel:oslo-2028-06": "norge-bydeler-00040",
+    "bydel:oslo-2028-07": "norge-bydeler-00041",
+    "bydel:oslo-2028-08": "norge-bydeler-00042"
   },
-  "next": 35
+  "next": 43
 }

@@ -19,7 +19,7 @@
   ],
   "regions": [
     {
-      "maps": ["norge-bydeler/oslo"],
+      "maps": ["norge-bydeler/oslo", "norge-bydeler/oslo-2028"],
       "unit": 5.0,
       "layers": ".cache/work/terreng-bydeler-oslo.geojson",
       "roads": ".cache/work/terreng-bydeler-oslo-veier.geojson"

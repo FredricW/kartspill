@@ -12,6 +12,12 @@
       "unit": 1.0
     },
     {
+      "id": "oslo-2028",
+      "topojson": ".cache/work/bydeler-oslo-2028.topojson",
+      "projection": { "laea": [59.9, 10.8] },
+      "unit": 1.0
+    },
+    {
       "id": "bergen",
       "topojson": ".cache/work/bydeler-bergen.topojson",
       "projection": { "laea": [60.35, 5.4] },
@@ -24,7 +30,7 @@
       "unit": 1.0
     }
   ],
-  "expect_units": 34,
+  "expect_units": 42,
   "names": "source",
   "sources": [
     {
@@ -40,10 +46,16 @@
       "url": "https://kartkatalog.geonorge.no/metadata/n250-kartdata/442cae64-b447-478d-b384-545bc1d9ab48"
     },
     {
-      "name": "Statistisk sentralbyrå (bydelsinndelingen, klassifikasjon 103, og folketall, tabell 10826)",
+      "name": "Statistisk sentralbyrå (bydelsinndelingen, klassifikasjon 103, og folketall, tabell 10826 og 04317)",
       "license": "NLOD 2.0",
       "attribution": "© Statistisk sentralbyrå",
       "url": "https://www.ssb.no/klass/klassifikasjoner/103"
+    },
+    {
+      "name": "Oslo kommune (koblingstabell til bydelene fra 2028, desember 2026)",
+      "license": "Ikke oppgitt",
+      "attribution": "Oslo kommune, Byrådsavdeling for finans",
+      "url": "https://www.oslo.kommune.no/statistikk/slik-regner-du-om-statistikk-til-de-nye-bydelene/"
     }
   ],
   "unit_level": {
@@ -57,7 +69,8 @@
   "alt": {
     "030102": ["Løkka"],
     "030104": ["Sankt Hanshaugen"],
-    "110303": ["Eiganes", "Våland", "Eiganes Våland"]
+    "110303": ["Eiganes", "Våland", "Eiganes Våland"],
+    "oslo-2028-06": ["Groruddalen"]
   },
   "boards": [
     {
@@ -71,6 +84,19 @@
       "codes": [
         "030101", "030102", "030103", "030104", "030105", "030106", "030107", "030108",
         "030109", "030110", "030111", "030112", "030113", "030114", "030115"
+      ]
+    },
+    {
+      "id": "bydeler-oslo-2028",
+      "name": {
+        "nb": "Bydeler i Oslo fra 2028",
+        "en": "Districts of Oslo from 2028"
+      },
+      "level": 0,
+      "map": "oslo-2028",
+      "codes": [
+        "oslo-2028-01", "oslo-2028-02", "oslo-2028-03", "oslo-2028-04",
+        "oslo-2028-05", "oslo-2028-06", "oslo-2028-07", "oslo-2028-08"
       ]
     },
     {

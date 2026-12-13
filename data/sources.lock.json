@@ -130,5 +130,17 @@
     "license": "NLOD 2.0, © Statistisk sentralbyrå",
     "sha256": "806a9f1187d8a847cb04248e24082b19f1fe30451e47704a5e1dcfb230773a59",
     "retrieved": "2026-12-13"
+  },
+  "oslo_bydeler_2028.xlsx": {
+    "url": "https://www.oslo.kommune.no/get-file/2808770/b4e8f51bfe9b2559c8ac921b3a8425e7b3280edafab191bb8b7276994a8ce994 (koblingstabell til bydelene fra 2028, versjonen fra 10. desember 2026, hentet av tools/pipeline/bydeler.py)",
+    "license": "Ikke oppgitt, Oslo kommune, Byrådsavdeling for finans",
+    "sha256": "9fe65957b92659eb2d901656873d890fd0683dbaaaceeb9f73d36c4a9522170b",
+    "retrieved": "2026-12-13"
+  },
+  "ssb_oslo_grunnkretser_folketall_2026.json": {
+    "url": "https://data.ssb.no/api/v0/no/table/04317 (folketall per grunnkrets i Oslo 1. januar 2026, hentet av tools/pipeline/fakta.py)",
+    "license": "NLOD 2.0, © Statistisk sentralbyrå",
+    "sha256": "72e220b4f05acef255a957b54b18eec031019b0a2a153aca8842fb0631937b59",
+    "retrieved": "2026-12-13"
   }
 }

@@ -64,7 +64,7 @@ projeksjon() {
     sor-amerika) laea -21 -60 ;;
     oseania) laea -17 152 ;;
     # Bykartene har sentrum i byen, så nord er opp.
-    oslo) laea 59.9 10.8 ;;
+    oslo | oslo-2028) laea 59.9 10.8 ;;
     bergen) laea 60.35 5.4 ;;
     stavanger) laea 58.95 5.7 ;;
   esac
@@ -287,9 +287,10 @@ natur() {
 # Hvert kart har en flatetro projeksjon med sentrum i byen (`projeksjon`),
 # så nord er opp. I UTM-sone 33 ligger Bergen og Stavanger åtte grader på
 # skrå.
-#   $1 kart, $2 kommunenummer
+#   $1 kart, $2 kommunenummer, $3 tabellen med bydelen til hver krets når
+#   kartet har en annen inndeling enn dagens
 bydelskart() {
-  local id="$1" nummer="$2" kretser n250 projeksjon utsnitt
+  local id="$1" nummer="$2" tabell="${3:-$work/bydeler-kretser.csv}" kretser n250 projeksjon utsnitt
   kretser="$(ls -d "$src"/grunnkretser/*.gdb)"
   n250="$(ls -d "$src"/n250/*.gdb)"
   projeksjon="$(projeksjon "$id")"
@@ -310,7 +311,7 @@ bydelskart() {
   # En krets uten bydel blir en enhet uten kode, og da stopper `kart-tools
   # pack`. Holmer under fem mål blir borte.
   "$ms" "$work/bydeler-$id-kretser.geojson" \
-    -join "$work/bydeler-kretser.csv" keys=grunnkretsnummer,krets string-fields=krets,bydel \
+    -join "$tabell" keys=grunnkretsnummer,krets string-fields=krets,bydel \
     -erase "$work/bydeler-$id-hav.geojson" \
     -dissolve bydel copy-fields=navn \
     -filter-slivers min-area=5000 \
@@ -344,6 +345,8 @@ bydelskart() {
 bydeler() {
   (cd "$root" && tools/pipeline/bydeler.py)
   bydelskart oslo 0301
+  # Oslo slik byen deles fra 2028, av de samme kretsene.
+  bydelskart oslo-2028 0301 "$work/bydeler-oslo-2028-kretser.csv"
   bydelskart bergen 4601
   bydelskart stavanger 1103
   (cd "$root" && tools/pipeline/fakta.py bydeler)
