@@ -39,6 +39,9 @@ pub(crate) enum Theme {
     Capitals,
     /// Landene, spurt etter med flagget.
     Flags,
+    /// Delstatene i et land, med ett kart per land. USA er det eneste landet
+    /// foreløpig, så tittelen på flisen sier det.
+    States,
 }
 
 impl Theme {
@@ -57,7 +60,7 @@ impl Theme {
         Self::Events,
         Self::Route,
     ];
-    const WORLD: [Self; 3] = [Self::Countries, Self::Capitals, Self::Flags];
+    const WORLD: [Self; 4] = [Self::Countries, Self::Capitals, Self::Flags, Self::States];
 
     /// Temaet med de samme brettene spurt etter med navn, for et tema som
     /// spør med flagg eller våpen.
@@ -105,6 +108,7 @@ impl Theme {
             "hendelse" => Self::Events,
             "land" => Self::Countries,
             "hovedstad" => Self::Capitals,
+            "delstat" => Self::States,
             _ => match board.id.split('-').next()? {
                 "fjorder" => Self::Fjords,
                 "innsjoer" => Self::Lakes,
@@ -133,6 +137,16 @@ impl Theme {
             Self::Route => lang.pick("Vei", "Road"),
             Self::Countries => lang.pick("Land", "Countries"),
             Self::Capitals => lang.pick("Hovedsteder", "Capitals"),
+            Self::States => lang.pick("Delstater i USA", "US states"),
+        }
+    }
+
+    /// Det temaet teller opp, som i «50 delstater». Det er tittelen, uten
+    /// landet når tittelen sier hvor forekomstene ligger.
+    fn noun(self, lang: Lang) -> &'static str {
+        match self {
+            Self::States => lang.pick("Delstater", "States"),
+            _ => self.title(lang),
         }
     }
 
@@ -154,6 +168,7 @@ impl Theme {
             Self::Route => &icon::ROUTE,
             Self::Countries => &icon::COUNTRIES,
             Self::Capitals => &icon::CAPITALS,
+            Self::States => &icon::STATES,
         }
     }
 
@@ -176,6 +191,7 @@ impl Theme {
             Self::Route => (0xf7768e, 0xc23a50),
             Self::Countries => (0x9ece6a, 0x2f7d3a),
             Self::Capitals => (0xff86d0, 0xb02a86),
+            Self::States => (0x5fb3ff, 0x1565c0),
         };
         let hex: u32 = if dark { in_dark } else { in_light };
         Color32::from_rgb((hex >> 16) as u8, (hex >> 8) as u8, hex as u8)
@@ -271,7 +287,7 @@ impl App {
                 [(pack, board)] => format!(
                     "{} {}",
                     self.packs[pack].boards[board].features.len(),
-                    theme.title(lang).to_lowercase()
+                    theme.noun(lang).to_lowercase()
                 ),
                 ref many => format!("{} {}", many.len(), lang.pick("brett", "boards")),
             }
@@ -292,7 +308,7 @@ impl App {
                 let what = match theme {
                     Theme::Route if board.level == 0 => lang.pick("kommuner", "municipalities"),
                     Theme::Route => lang.pick("steder", "places"),
-                    _ => theme.title(lang),
+                    _ => theme.noun(lang),
                 };
                 let config = SessionConfig {
                     board: board_index,
@@ -1039,5 +1055,43 @@ mod tests {
             }
         }
         assert_eq!(boards, 3);
+    }
+
+    /// Brettet med delstatene spør om de 50. Washington D.C. tegnes, men er
+    /// ikke en delstat. Navnene godtas på begge språk.
+    #[test]
+    fn the_states_board_asks_about_the_fifty_states() {
+        use kart_core::names::{Match, matches};
+
+        let path = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../assets/packs/usa-2026.kartpack"
+        );
+        let pack = Pack::decode(&std::fs::read(path).unwrap()).unwrap();
+        let [board] = &pack.boards[..] else {
+            panic!("ventet ett brett, fant {}", pack.boards.len());
+        };
+        assert_eq!(Theme::of(&pack, board), Some(Theme::States));
+        let states = &pack.levels[board.level as usize].features;
+        let asked: Vec<&str> = board
+            .features
+            .iter()
+            .map(|&feature| states[feature as usize].code.as_str())
+            .collect();
+        assert_eq!(asked.len(), 50);
+        assert!(!asked.contains(&"US-DC"));
+        assert!(states.iter().any(|state| state.code == "US-DC"));
+
+        let names = |code: &str| &states.iter().find(|s| s.code == code).unwrap().names;
+        assert_eq!(names("US-ND").nb, "Nord-Dakota");
+        assert_eq!(names("US-ND").en, "North Dakota");
+        for (code, answer) in [
+            ("US-ND", "north dakota"),
+            ("US-SC", "Sør Carolina"),
+            ("US-WV", "Vest-Virginia"),
+            ("US-CA", "Kalifornia"),
+        ] {
+            assert_eq!(matches(answer, names(code), true), Match::Exact, "{answer}");
+        }
     }
 }

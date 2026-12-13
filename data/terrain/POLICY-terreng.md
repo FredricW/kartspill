@@ -85,3 +85,17 @@ for grove til en by. De står i `norge-bydeler.json`, med ett sett per by.
   Nabokommunene har ikke terreng. Veiene går over hele kartet.
 - **Tettbebyggelsen dekker det meste av en by.** Laget er slått av til
   vanlig, som på de andre kartene.
+
+## USA
+
+Kartet over delstatene i `usa` har egne lag i `usa.json`, laget på samme måte
+som lagene til verdensdelene: høyde fra ETOPO 2022 med 60 buesekunder, og
+byflater og veier fra Natural Earth.
+
+- **Like fint som Europa.** Høydemodellen jevnes ut til 3 km, for spilleren
+  går nær de små delstatene i nordøst.
+- **Trinnene er 500, 1000, 2000 og 3000 meter.** Bare noen få topper i USA
+  når 4000 meter, så det øverste trinnet er senket til 3000 og viser Rocky
+  Mountains, Sierra Nevada og Alaska Range.
+- **Lagene dekker delstatene.** Canada, Mexico og de andre landene rundt har
+  ikke terreng, og veiene slutter ved grensen.
