@@ -26,7 +26,7 @@ check:
     cargo check -p kart-app --target aarch64-apple-ios
 
 # Valg kommer etter bildefilen: `--theme light|dark` gir spillets farger,
-# `--layers elevation,forest,urban,roads` tegner terrenglag (`all-roads` gir
+# `--layers elevation,ice,forest,urban,roads` tegner terrenglag (`all-roads` gir
 # alle veiene og ikke bare hovedveiene), og `--zoom 4 --at 0.2,0.8` går
 # nærmere et sted på brettet.
 [doc("Tegner et brett til bilde uten skjerm og måler GPU-tid.")]
@@ -47,20 +47,27 @@ icons:
     cargo run --release -p kart-tools -- icons platforms/web
 
 # Høydemodellen ETOPO 2022 er rundt 600 MB av kildene og N250 rundt 300 MB.
+# Kartdataene fra Norsk Polarinstitutt er rundt 75 MB, og det meste er kartet
+# i 1:250 000, som bare høydepunktene og veiene brukes fra.
 [doc("Henter kildedataene til .cache/sources. Trengs bare når kartdata skal bygges.")]
 data-fetch:
-    mkdir -p .cache/sources/ne .cache/sources/ne_places .cache/sources/ne_urban .cache/sources/ne_roads .cache/sources/stedsnavn .cache/sources/fjordkatalogen .cache/sources/etopo .cache/sources/grunnkretser .cache/sources/n250
+    mkdir -p .cache/sources/ne .cache/sources/ne_places .cache/sources/ne_urban .cache/sources/ne_roads .cache/sources/stedsnavn .cache/sources/fjordkatalogen .cache/sources/etopo .cache/sources/grunnkretser .cache/sources/n250 .cache/sources/npolar
     cd .cache/sources && curl -sSf -o n1000.zip https://nedlasting.geonorge.no/geonorge/Basisdata/N1000Kartdata/FGDB/Basisdata_0000_Norge_25833_N1000Kartdata_FGDB.zip && unzip -o -q n1000.zip
     cd .cache/sources && curl -sSf -o stedsnavn.zip https://nedlasting.geonorge.no/geonorge/Basisdata/Stedsnavn/FGDB/Basisdata_0000_Norge_25833_Stedsnavn_FGDB.zip && unzip -o -q stedsnavn.zip -d stedsnavn
     cd .cache/sources && curl -sSf -o grunnkretser.zip https://nedlasting.geonorge.no/geonorge/Basisdata/Grunnkretser/FGDB/Basisdata_0000_Norge_25833_Grunnkretser_FGDB.zip && unzip -o -q grunnkretser.zip -d grunnkretser
     cd .cache/sources && curl -sSf -o n250.zip https://nedlasting.geonorge.no/geonorge/Basisdata/N250Kartdata/FGDB/Basisdata_0000_Norge_25833_N250Kartdata_FGDB.zip && unzip -o -q n250.zip -d n250
+    cd .cache/sources/npolar && curl -sSf -o NP_S1000_SHP.zip https://api.npolar.no/dataset/63730e2e-b7a6-4d14-b341-c661ccdc5254/attachment/776d4f50-ce52-43fa-89bc-a6477c773205/_blob && unzip -o -q NP_S1000_SHP.zip -d NP_S1000_SHP
+    cd .cache/sources/npolar && curl -sSf -o S250_SHP.zip https://api.npolar.no/dataset/a23acc28-288b-49ba-ac6d-025d1fdee246/attachment/663eeae6-67ae-4c7f-a4ff-3d1fc8930efb/_blob && unzip -o -q S250_SHP.zip 'S250_SHP/S250_Hoydepunkt_p.*' 'S250_SHP/S250_TekniskSituasjon_l.*' -d S250_SHP
+    cd .cache/sources/npolar && curl -sSf -o J50_SHP.zip https://api.npolar.no/dataset/3d1b17f3-a22e-478e-8e5d-4a1118a1e8b0/attachment/e7722be4-0734-4a1d-95f1-064d99d8dbf9/_blob && unzip -o -q J50_SHP.zip -d J50_SHP
+    cd .cache/sources/npolar && curl -sSf -o NP_S0_Stedsnavn_FileGDB.zip https://api.npolar.no/dataset/f8e14c1b-a91b-45db-9a27-7ec652a801c9/attachment/96565f6f-93d4-4e8f-accb-4d03f0cc92dc/_blob && unzip -o -q NP_S0_Stedsnavn_FileGDB.zip -d NP_S0_Stedsnavn_FileGDB
+    cd .cache/sources/npolar && curl -sSf -o NP_J0_Stedsnavn_FileGDB.zip https://api.npolar.no/dataset/3534b12b-cdbb-469e-90ba-b50b797ded36/attachment/93938daa-cae7-48e1-995f-08d377f6c827/_blob && unzip -o -q NP_J0_Stedsnavn_FileGDB.zip -d NP_J0_Stedsnavn_FileGDB
     cd .cache/sources && curl -sSf -o fjordkatalogen.zip "https://kart.miljodirektoratet.no/geoserver/fjordkatalogen/ows?service=WFS&version=1.0.0&request=GetFeature&typeName=fjordkatalogen_omrade&outputformat=SHAPE-ZIP" && unzip -o -q fjordkatalogen.zip -d fjordkatalogen
     cd .cache/sources && curl -sSf -o ne_countries.zip https://naciscdn.org/naturalearth/10m/cultural/ne_10m_admin_0_countries_swe.zip && unzip -o -q ne_countries.zip -d ne
     cd .cache/sources && curl -sSf -o ne_places.zip https://naciscdn.org/naturalearth/10m/cultural/ne_10m_populated_places.zip && unzip -o -q ne_places.zip -d ne_places
     cd .cache/sources && curl -sSf -o ne_urban.zip https://naciscdn.org/naturalearth/10m/cultural/ne_10m_urban_areas.zip && unzip -o -q ne_urban.zip -d ne_urban
     cd .cache/sources && curl -sSf -o ne_roads.zip https://naciscdn.org/naturalearth/10m/cultural/ne_10m_roads.zip && unzip -o -q ne_roads.zip -d ne_roads
     cd .cache/sources/etopo && curl -sSf -O https://www.ngdc.noaa.gov/mgg/global/relief/ETOPO2022/data/60s/60s_surface_elev_gtif/ETOPO_2022_v1_60s_N90W180_surface.tif
-    cd .cache/sources/etopo && for tile in N60E000 N75E000 N75E015 N75E030; do curl -sSf -O "https://www.ngdc.noaa.gov/mgg/global/relief/ETOPO2022/data/15s/15s_surface_elev_gtif/ETOPO_2022_v1_15s_${tile}_surface.tif"; done
+    cd .cache/sources/etopo && for tile in N60E000 N75E000 N75E015 N75E030 N75W015 N90E000 N90E015 N90E030; do curl -sSf -O "https://www.ngdc.noaa.gov/mgg/global/relief/ETOPO2022/data/15s/15s_surface_elev_gtif/ETOPO_2022_v1_15s_${tile}_surface.tif"; done
     cd .cache/sources && curl -sSf -o cldr_nb.json https://raw.githubusercontent.com/unicode-org/cldr-json/main/cldr-json/cldr-localenames-full/main/nb/territories.json
     cd .cache/sources && curl -sSf -o cldr_en.json https://raw.githubusercontent.com/unicode-org/cldr-json/main/cldr-json/cldr-localenames-full/main/en/territories.json
 
@@ -77,14 +84,16 @@ emblems:
 
 # Bygger kartpakkene i assets/packs og terrenglagene i assets/terrain. Krever
 # GDAL, Python 3, og `bun install` i tools/pipeline. Navn på hovedsteder,
-# stedet til norske byer, bydelsinndelingen og tall fra SSB hentes fra nettet
-# første gang og lagres i .cache/sources.
+# stedet til norske byer, bydelsinndelingen, tall fra SSB og høyden til
+# fjellene på Svalbard hentes fra nettet første gang og lagres i .cache/sources.
 data: 
     tools/pipeline/build.sh
     cargo run --release -p kart-tools -- pack data/datasets/verden.json assets/packs/verden-2026.kartpack
     cargo run --release -p kart-tools -- pack data/datasets/norge.json assets/packs/norge-2026.kartpack
     cargo run --release -p kart-tools -- pack data/datasets/norge-bydeler.json assets/packs/norge-bydeler-2026.kartpack
     cargo run --release -p kart-tools -- pack data/datasets/norge-natur.json assets/packs/norge-natur-2026.kartpack
+    cargo run --release -p kart-tools -- pack data/datasets/svalbard.json assets/packs/svalbard-2026.kartpack
     cargo run --release -p kart-tools -- terrain data/terrain/verden.json assets/terrain/verden.kartterreng
     cargo run --release -p kart-tools -- terrain data/terrain/norge.json assets/terrain/norge.kartterreng
     cargo run --release -p kart-tools -- terrain data/terrain/norge-bydeler.json assets/terrain/norge-bydeler.kartterreng
+    cargo run --release -p kart-tools -- terrain data/terrain/svalbard.json assets/terrain/svalbard.kartterreng

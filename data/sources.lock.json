@@ -142,5 +142,65 @@
     "license": "NLOD 2.0, © Statistisk sentralbyrå",
     "sha256": "72e220b4f05acef255a957b54b18eec031019b0a2a153aca8842fb0631937b59",
     "retrieved": "2026-12-13"
+  },
+  "npolar/NP_S1000_SHP.zip": {
+    "url": "https://api.npolar.no/dataset/63730e2e-b7a6-4d14-b341-c661ccdc5254/attachment/776d4f50-ce52-43fa-89bc-a6477c773205/_blob",
+    "license": "CC BY 4.0, © Norsk Polarinstitutt, doi:10.21334/npolar.2014.63730e2e",
+    "sha256": "ce9a8c7f3d0dfb36c32d9a619a1c9b186aea02467e2420ac9e2a219e87ca9283",
+    "retrieved": "2026-12-13"
+  },
+  "npolar/S250_SHP.zip": {
+    "url": "https://api.npolar.no/dataset/a23acc28-288b-49ba-ac6d-025d1fdee246/attachment/663eeae6-67ae-4c7f-a4ff-3d1fc8930efb/_blob",
+    "license": "CC BY 4.0, © Norsk Polarinstitutt, doi:10.21334/npolar.2014.a23acc28",
+    "sha256": "45eddd853bca35f5e240468d0872239539dd168e4269023344e56a2fc3f1bc40",
+    "retrieved": "2026-12-13"
+  },
+  "npolar/J50_SHP.zip": {
+    "url": "https://api.npolar.no/dataset/3d1b17f3-a22e-478e-8e5d-4a1118a1e8b0/attachment/e7722be4-0734-4a1d-95f1-064d99d8dbf9/_blob",
+    "license": "CC BY 4.0, © Norsk Polarinstitutt, doi:10.21334/npolar.2024.3d1b17f3",
+    "sha256": "c3e06833affc45d22a68aee32b19e32e3d3d482339bc03db29209816150e426d",
+    "retrieved": "2026-12-13"
+  },
+  "npolar/NP_S0_Stedsnavn_FileGDB.zip": {
+    "url": "https://api.npolar.no/dataset/f8e14c1b-a91b-45db-9a27-7ec652a801c9/attachment/96565f6f-93d4-4e8f-accb-4d03f0cc92dc/_blob",
+    "license": "CC BY 4.0, © Norsk Polarinstitutt, doi:10.21334/npolar.2014.f8e14c1b",
+    "sha256": "e530ee3a3bcd6eab4c8ce8901b1e4fa3014275c05f38496a7f142e4a8c4e28eb",
+    "retrieved": "2026-12-13"
+  },
+  "npolar/NP_J0_Stedsnavn_FileGDB.zip": {
+    "url": "https://api.npolar.no/dataset/3534b12b-cdbb-469e-90ba-b50b797ded36/attachment/93938daa-cae7-48e1-995f-08d377f6c827/_blob",
+    "license": "CC BY 4.0, © Norsk Polarinstitutt, doi:10.21334/npolar.2014.3534b12b",
+    "sha256": "b957cd06e5224ccc63938af695a0c60d0b1e9bdedfdc67724e8bc1d75b093b9a",
+    "retrieved": "2026-12-13"
+  },
+  "npolar/stedsnavn_fjell.json": {
+    "url": "https://api.npolar.no/placename/ (høyden til fjellene på Svalbard, ett oppslag per fjell, hentet av tools/pipeline/svalbard.py)",
+    "license": "CC BY 4.0, © Norsk Polarinstitutt, doi:10.21334/npolar.2011.a2813eb6",
+    "sha256": "f717a02df0953a766fe14ae1fa9d7400c6a0b78f7a1de2479e2b7e47a4d7c750",
+    "retrieved": "2026-12-13"
+  },
+  "etopo/ETOPO_2022_v1_15s_N75W015_surface.tif": {
+    "url": "https://www.ngdc.noaa.gov/mgg/global/relief/ETOPO2022/data/15s/15s_surface_elev_gtif/ETOPO_2022_v1_15s_N75W015_surface.tif",
+    "license": "Fritt, NOAA National Centers for Environmental Information, doi:10.25921/fd45-gt74",
+    "sha256": "0dc9885aaea2bb63a50ec26bbb9f14f8fb7081b5ef8d9a831450f818f667cfce",
+    "retrieved": "2026-12-13"
+  },
+  "etopo/ETOPO_2022_v1_15s_N90E000_surface.tif": {
+    "url": "https://www.ngdc.noaa.gov/mgg/global/relief/ETOPO2022/data/15s/15s_surface_elev_gtif/ETOPO_2022_v1_15s_N90E000_surface.tif",
+    "license": "Fritt, NOAA National Centers for Environmental Information, doi:10.25921/fd45-gt74",
+    "sha256": "1e6637454b277e5d8e26408c350314aae0ef1325d7a6edb57c4d97310d70ed82",
+    "retrieved": "2026-12-13"
+  },
+  "etopo/ETOPO_2022_v1_15s_N90E015_surface.tif": {
+    "url": "https://www.ngdc.noaa.gov/mgg/global/relief/ETOPO2022/data/15s/15s_surface_elev_gtif/ETOPO_2022_v1_15s_N90E015_surface.tif",
+    "license": "Fritt, NOAA National Centers for Environmental Information, doi:10.25921/fd45-gt74",
+    "sha256": "294d1f4b6948728fbb9a7ad944a4e601d5b7442a953a5a490d433c26751e2cff",
+    "retrieved": "2026-12-13"
+  },
+  "etopo/ETOPO_2022_v1_15s_N90E030_surface.tif": {
+    "url": "https://www.ngdc.noaa.gov/mgg/global/relief/ETOPO2022/data/15s/15s_surface_elev_gtif/ETOPO_2022_v1_15s_N90E030_surface.tif",
+    "license": "Fritt, NOAA National Centers for Environmental Information, doi:10.25921/fd45-gt74",
+    "sha256": "2e89945ce1cafd3b0d46c8951cd7fdbf6fefcc5d788531b514041b1f0f5d6ab6",
+    "retrieved": "2026-12-13"
   }
 }

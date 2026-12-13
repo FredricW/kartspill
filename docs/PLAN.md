@@ -230,6 +230,7 @@ Oppskrifter finnes bare i pipelinen. Appen leser alltid komplette kartpakker.
 | Kommune- og fylkesgrenser | Kartverket, «Administrative enheter kommuner» og «fylker» | CC BY 4.0 | Oppdateres årlig. Referansedato 2026-01-01. Fast nedlastingsadresse for GeoJSON i EPSG:25833. |
 | Eldre inndelinger | Kartverket, «Administrative enheter – historiske versjoner» | CC BY 4.0 | 37 datasett. Samlet per år for 1997–2018, og egne for kommuner og fylker for 2019–2026. |
 | Bydeler | Kartverket, «Statistiske enheter grunnkretser», og SSB Klass, klassifikasjon 103 | CC BY 4.0 og NLOD 2.0 | Lagt til 2026-12-13. 34 enheter i Oslo, Bergen og Stavanger, og brettene spør om 30 av dem. SSB har en tabell over hvilken bydel hver grunnkrets hører til. Kystlinjen er N250. De åtte bydelene Oslo får i 2028, er åtte enheter til, etter koblingstabellen fra Oslo kommune, som ikke oppgir lisens. |
+| Svalbard og Jan Mayen | Norsk Polarinstitutt, kartdata (S1000, S250 og J50) og stedsnavn (S0 og J0) | CC BY 4.0 | Lagt til 2026-12-13. Lastes ned som filer fra data.npolar.no. Lisensen står i DataCite for hvert datasett og i lisensfilen som følger med, og den filen skal følge avledede data. 27 øyer, og rundt 470 steder valgt etter målestokken navnet står i. Høyden til fjell slås opp i stedsnavnregisteret på nett. |
 | Kystlinje og hav | Kartverket, N250 og N1000 Kartdata | Åpne data | N1000 har lagene `N1000_Arealdekke_omrade`, `N1000_Arealdekke_grense` og `N1000_AdministrativeOmråder_omrade`. Bare FGDB, GML, PostGIS og SOSI. |
 | Numre, navn og endringer over tid | SSB Klass, klassifikasjon 131 og 104 | SSBs vilkår, bekreftes i Fase 1 | API-et gir alle utgaver med gyldighetsdato og en endringstabell mellom to datoer. |
 | Landegrenser | Natural Earth 5.1.2, 1:10 mill. | Fritt, ingen vilkår | Siste utgivelse er fra mai 2022. |
@@ -239,7 +240,7 @@ Oppskrifter finnes bare i pipelinen. Appen leser alltid komplette kartpakker.
 | Landnavn på norsk og engelsk | Unicode CLDR | Unicode-lisensen | Ikke hentet i dag. |
 | Skrift | Inter | SIL OFL 1.1 | Ikke hentet i dag. |
 
-Navngiving av Kartverket og SSB vises på en egen skjerm i appen, i README og i metadataene til hver kartpakke.
+Navngiving av Kartverket, Norsk Polarinstitutt og SSB vises på en egen skjerm i appen, i README og i metadataene til hver kartpakke.
 
 ### Fallgruver i dataene
 
@@ -377,7 +378,7 @@ Mål for størrelse: høyst 8 MB per kartpakke. Trekantene er den største delen
 
 ### Terrenglag
 
-Høyde, skog og tettbebyggelse tegnes oppå flatene som hjelp til å kjenne seg igjen, og veiene som streker oppå dem igjen. De ligger i egne filer i `assets/terrain`, med samme oppbygning som en kartpakke: et hode, og innholdet serialisert med postcard.
+Høyde, isbreer, skog og tettbebyggelse tegnes oppå flatene som hjelp til å kjenne seg igjen, og veiene som streker oppå dem igjen. De ligger i egne filer i `assets/terrain`, med samme oppbygning som en kartpakke: et hode, og innholdet serialisert med postcard.
 
 ```rust
 pub struct Terrain {
@@ -394,7 +395,7 @@ pub struct Region {
 }
 
 pub struct Layer {
-    pub kind: LayerKind,         // Elevation(meter), Forest eller Urban
+    pub kind: LayerKind,         // Elevation(meter), Forest, Urban eller Ice
     pub vertices: Vec<i32>,      // x og y, delta-kodet
     pub triangles: Vec<i32>,     // indekser, delta-kodet
 }
@@ -410,6 +411,7 @@ pub struct RoadLayer {
 - **Et kart finner lagene sine på navnet.** En test i `kart-app` stopper bygget hvis et kart mangler lag eller et sett viser til et kart som ikke finnes.
 - **Høydelagene ligger oppå hverandre.** Et lag er alt land fra en høyde og oppover. Da møtes aldri to lag kant i kant, og det blir ingen sprekker mellom dem.
 - **Lagene er klippet mot landet når de bygges.** Rendereren trenger ingen maske.
+- **Isbreer er et eget slag lag.** Det kom til med Svalbard og står sist i `LayerKind`, så filene som fantes fra før leses uendret og formatversjonen er den samme.
 - **Veiene har to klasser.** Spilleren velger mellom ingen veier, hovedveiene og alle. Hovedveiene er forvalgt, for de er nok til å kjenne seg igjen og lar kartet være enkelt. Veinettet til veimodusen ligger for seg i kartpakken, for det må henge sammen og ha ferjene med. Veiene her er bare til å se på, og er forenklet mer.
 
 Valgene i dataene står i `data/terrain/POLICY-terreng.md`.
@@ -912,6 +914,8 @@ Disse står åpne. Planen har et forslag til hver, så arbeidet kan starte uten 
 **Natur er flater i en egen pakke.** `norge-natur` har innsjøer, isbreer og øyer som enheter på ett kart og fjordene på et annet, med resten av landet som omgivelser. `Feature::water` sier at en flate er vann, så den tegnes som hav når brettet ikke spør om den. `Board::section` plasserer brettet under Områder, Steder eller Natur på startskjermen. `Board::group` samler brett som er ett av flere like, som kommunene eller fjordene i hvert fylke, under én overskrift på startskjermen. I definisjonen deler `per_parent` et brett etter nivået over og `per_within` etter fylkene i faktaene. Valgene står i `data/datasets/POLICY-norge-natur.md`.
 
 **Bydeler er en egen pakke med ett kart per by.** `norge-bydeler` har bydelene i Oslo, Bergen og Stavanger som enheter, med nabokommunene som omgivelser. Bydelene er for små for kystlinjen i N1000, så flatene er grunnkretser klippet mot N250, og hvert kart har en flatetro projeksjon med sentrum i byen. Terrenglagene er også fra N250 og ligger i `norge-bydeler.kartterreng`. Pakken har ikke kommunene som nivå over, for hver by er sitt eget kart. Oslo har også kartet `oslo-2028` med de åtte bydelene fra bydelsreformen, som et brett ved siden av dagens. Det er en kommende utgave som ligger klar, men i samme pakke, for appen velger ikke utgave etter dato ennå. Valgene står i `data/datasets/POLICY-bydeler.md`.
+
+**Svalbard og Jan Mayen er en egen pakke fra Norsk Polarinstitutt.** `svalbard` har øyene som enheter på ett kart og Jan Mayen på et annet, hvert med en flatetro projeksjon, for øyene ligger for langt fra UTM-sone 33. Bjørnøya og Hopen står på sin rette plass. Bosetninger, fjorder, isbreer, fjell, verneområder og landområder er punkter på hvert sitt nivå, valgt etter målestokken Polarinstituttet setter navnet i. Sjøen er ikke en flate i kildene, så fjordene er ikke flater som på fastlandet. Et punkt kan ha et `theme`, et punktnivå kan ha egne skrivemåter i `alt`, og et brett kan stå i en gruppe uten å være delt opp. Terrenglagene har et lag for isbreer. Alle brettene ligger under én flis, «Svalbard». Valgene står i `data/datasets/POLICY-svalbard.md`.
 
 **Veimodus regner ruten i appen.** Europa-, riks- og fylkesveiene i N1000 henger sammen i ett nett med bilferjene, så ruter trenger verken nett eller en betalt tjeneste. Veinettet ligger i `MapGeometry::roads`, og `kart_core::route` finner raskeste vei mellom to steder med grove farter per veislag. Appen lager to brett for ruten og legger dem i pakken med `Section::Route`: kommunene veien går gjennom, og byene og tettstedene nærmere enn 2,5 km fra den. Stedene er punktnivået `sted`, som ikke har egne brett.
 

@@ -460,6 +460,19 @@ pub(crate) static ISLANDS: Icon = Icon::new(
     ],
 );
 
+/// Svalbard sett ovenfra: Spitsbergen med Isfjorden, Nordaustlandet,
+/// Barentsøya og Edgeøya.
+pub(crate) static SVALBARD: Icon = Icon::new(
+    BOX,
+    &[
+        Part::Area(
+            "M26 33L23 33L16 37L17 44L16 47L24 60L28 47L30 46L30 39L33 37L32 31L40 27L32 21L32 16L29 10L22 12L13 11L10 14L11 26L14 34L18 33L19 28z",
+        ),
+        Part::Area("M34 8L31 11L38 19L43 18L46 20L50 18L54 11L52 6L40 5L35 4z"),
+        Part::Area("M40 31L36 31L38 35L42 35z"),
+        Part::Area("M47 40L44 35L39 37L45 49L49 42z"),
+    ],
+);
 pub(crate) static GLACIERS: Icon = Icon::new(
     BOX,
     &[
@@ -535,7 +548,7 @@ pub(crate) static CAPITALS: Icon = Icon::new(
 mod tests {
     use super::*;
 
-    const ALL: [&Icon; 15] = [
+    const ALL: [&Icon; 16] = [
         &BACK,
         &SETTINGS,
         &COUNTIES,
@@ -547,6 +560,7 @@ mod tests {
         &LAKES,
         &ISLANDS,
         &GLACIERS,
+        &SVALBARD,
         &ROUTE,
         &ROUTE_WIDE,
         &COUNTRIES,

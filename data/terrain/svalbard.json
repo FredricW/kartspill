@@ -1,0 +1,46 @@
+{
+  "name": {
+    "nb": "Svalbard og Jan Mayen",
+    "en": "Svalbard and Jan Mayen"
+  },
+  "sources": [
+    {
+      "name": "ETOPO 2022 (høyde)",
+      "license": "Fritt",
+      "attribution": "NOAA National Centers for Environmental Information",
+      "url": "https://doi.org/10.25921/fd45-gt74"
+    },
+    {
+      "name": "Kartdata Svalbard 1:1 000 000 (S1000), isbreer",
+      "license": "CC BY 4.0",
+      "attribution": "© Norsk Polarinstitutt",
+      "url": "https://doi.org/10.21334/npolar.2014.63730e2e"
+    },
+    {
+      "name": "Kartdata Svalbard 1:250 000 (S250), veier",
+      "license": "CC BY 4.0",
+      "attribution": "© Norsk Polarinstitutt",
+      "url": "https://doi.org/10.21334/npolar.2014.a23acc28"
+    },
+    {
+      "name": "Kartdata Jan Mayen 1:50 000 (J50), isbreer og veier",
+      "license": "CC BY 4.0",
+      "attribution": "© Norsk Polarinstitutt",
+      "url": "https://doi.org/10.21334/npolar.2024.3d1b17f3"
+    }
+  ],
+  "regions": [
+    {
+      "maps": ["svalbard/svalbard"],
+      "unit": 20.0,
+      "layers": ".cache/work/terreng-svalbard.geojson",
+      "roads": ".cache/work/terreng-svalbard-veier.geojson"
+    },
+    {
+      "maps": ["svalbard/jan-mayen"],
+      "unit": 5.0,
+      "layers": ".cache/work/terreng-jan-mayen.geojson",
+      "roads": ".cache/work/terreng-jan-mayen-veier.geojson"
+    }
+  ]
+}
