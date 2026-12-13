@@ -44,6 +44,7 @@ pub fn build(definition_path: &str, out_path: &str) -> Result<()> {
                     LayerKind::Elevation(min) => format!("høyde fra {min} m"),
                     LayerKind::Forest => "skog".to_string(),
                     LayerKind::Urban => "tettbebyggelse".to_string(),
+                    LayerKind::Ice => "isbreer".to_string(),
                 },
                 stats.polygons,
                 layer.vertices.len() / 2,
@@ -148,8 +149,8 @@ struct LayerStats {
     area: f64,
 }
 
-/// Ett lag per slag i samlingen: høydelagene nedenfra og opp, så skog, så
-/// tettbebyggelse. Det er rekkefølgen de tegnes i.
+/// Ett lag per slag i samlingen: høydelagene nedenfra og opp, så isbreer,
+/// skog og tettbebyggelse. Det er rekkefølgen de tegnes i.
 fn build_layers(collection: &Value, unit: f32) -> Result<Vec<(Layer, LayerStats)>> {
     let mut polygons: BTreeMap<(u8, u16), Vec<&Value>> = BTreeMap::new();
     for feature in collection["features"].as_array().into_iter().flatten() {
@@ -160,8 +161,9 @@ fn build_layers(collection: &Value, unit: f32) -> Result<Vec<(Layer, LayerStats)
                 ensure!(min > 0 && min <= u16::MAX as u64, "uventet høyde {min}");
                 (0, min as u16)
             }
-            Some("forest") => (1, 0),
-            Some("urban") => (2, 0),
+            Some("ice") => (1, 0),
+            Some("forest") => (2, 0),
+            Some("urban") => (3, 0),
             other => bail!("ukjent lag {other:?}"),
         };
         let geometry = &feature["geometry"];
@@ -183,7 +185,8 @@ fn build_layers(collection: &Value, unit: f32) -> Result<Vec<(Layer, LayerStats)
     for ((rank, min), polygons) in polygons {
         let kind = match rank {
             0 => LayerKind::Elevation(min),
-            1 => LayerKind::Forest,
+            1 => LayerKind::Ice,
+            2 => LayerKind::Forest,
             _ => LayerKind::Urban,
         };
         let mut vertices: Vec<[f32; 2]> = Vec::new();

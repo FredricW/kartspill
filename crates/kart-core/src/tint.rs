@@ -59,6 +59,29 @@ pub fn color_graph(
         .collect()
 }
 
+/// Parene av flater som ligger nær hverandre: rektanglene rundt dem,
+/// `[min_x, min_y, max_x, max_y]`, er nærmere enn `reach`.
+///
+/// Øyer deler ingen grense, så et kart med bare øyer har ingen naboer. Da er
+/// det disse parene som skal ha ulik farge. Et rektangel uten utstrekning er
+/// en flate som ikke finnes på kartet, og den har ingen naboer.
+pub fn near(bounds: &[[f32; 4]], reach: f32) -> Vec<(u32, u32)> {
+    let exists = |b: &[f32; 4]| b[0] <= b[2] && b[1] <= b[3];
+    let mut pairs = Vec::new();
+    for (a, first) in bounds.iter().enumerate() {
+        for (b, second) in bounds.iter().enumerate().skip(a + 1) {
+            let apart = first[0] - second[2] > reach
+                || second[0] - first[2] > reach
+                || first[1] - second[3] > reach
+                || second[1] - first[3] > reach;
+            if exists(first) && exists(second) && !apart {
+                pairs.push((a as u32, b as u32));
+            }
+        }
+    }
+    pairs
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -86,6 +109,20 @@ mod tests {
         let colors = color_graph(3, edges, 2);
         assert_eq!(colors.len(), 3);
         assert_eq!(conflicts(&colors, &edges), 1);
+    }
+
+    #[test]
+    fn islands_close_to_each_other_are_neighbors() {
+        let missing = [f32::MAX, f32::MAX, f32::MIN, f32::MIN];
+        let bounds = [
+            [0.0, 0.0, 10.0, 10.0],
+            // To enheter bortenfor den første, og langt fra den tredje.
+            [12.0, 0.0, 20.0, 10.0],
+            [50.0, 50.0, 60.0, 60.0],
+            missing,
+        ];
+        assert_eq!(near(&bounds, 3.0), vec![(0, 1)]);
+        assert_eq!(near(&bounds, 1.0), vec![]);
     }
 
     #[test]

@@ -335,7 +335,8 @@ pub fn build(definition_path: &str, out_path: &str) -> Result<()> {
         }
     }
 
-    // Hendelser har også et `theme`, så et brett kan ta dem som hører sammen.
+    // Steder og hendelser kan også ha et `theme`, så et brett kan ta dem som
+    // hører sammen.
     let mut themes: BTreeMap<(usize, String), String> = BTreeMap::new();
 
     // Punktnivåer: steder med navn, lagt oppå et flatenivå.
@@ -375,16 +376,29 @@ pub fn build(definition_path: &str, out_path: &str) -> Result<()> {
                 if let Some(rank) = properties["rank"].as_f64() {
                     ranks.insert((levels.len(), code.to_string()), rank);
                 }
+                if let Some(theme) = properties["theme"].as_str() {
+                    themes.insert((levels.len(), code.to_string()), theme.to_string());
+                }
                 features.entry(code.to_string()).or_insert(Names {
                     nb: name("name_nb"),
                     en: match name("name_en") {
                         en if en.is_empty() => name("name_nb"),
                         en => en,
                     },
-                    alt: name("alt")
-                        .split('|')
-                        .filter(|alt| !alt.is_empty())
-                        .map(String::from)
+                    // Skrivemåtene i `alt` på punktnivået kommer i tillegg
+                    // til dem kilden har. `alt` på datasettet gjelder
+                    // enhetene, og et sted kan ha samme kode som en enhet.
+                    alt: point_level["alt"][code]
+                        .as_array()
+                        .into_iter()
+                        .flatten()
+                        .filter_map(|alt| alt.as_str().map(String::from))
+                        .chain(
+                            name("alt")
+                                .split('|')
+                                .filter(|alt| !alt.is_empty())
+                                .map(String::from),
+                        )
                         .collect(),
                 });
             }
@@ -506,7 +520,7 @@ pub fn build(definition_path: &str, out_path: &str) -> Result<()> {
         let mut all: Vec<u32> = (0..levels[level].features.len() as u32)
             .filter(|&feature| on_map.is_none_or(|on_map| on_map[feature as usize]))
             .collect();
-        // `theme` begrenser brettet til ett slag flater eller hendelser.
+        // `theme` begrenser brettet til ett slag flater, steder eller hendelser.
         if let Some(theme) = board["theme"].as_str() {
             ensure!(
                 level == 0 || levels[level].backdrop.is_some(),
@@ -562,11 +576,14 @@ pub fn build(definition_path: &str, out_path: &str) -> Result<()> {
         // En fjord på en fylkesgrense er da med i begge fylkene.
         let per_parent = board["per_parent"] == true;
         let per_within = board["per_within"] == true;
+        // Et brett som ikke deles opp kan også stå i en gruppe, under en
+        // egen overskrift på temasiden.
+        let group = board["group"]
+            .is_object()
+            .then(|| names_from(&board["group"]));
         if per_parent || per_within {
-            let group = board["group"]
-                .is_object()
-                .then(|| names_from(&board["group"]))
-                .with_context(|| format!("brettet {id} deles opp, men har ingen group"))?;
+            let group =
+                group.with_context(|| format!("brettet {id} deles opp, men har ingen group"))?;
             // Navnet på hver del på bokmål og engelsk, og forekomstene i den.
             let mut parts: Vec<(String, [String; 2], Vec<u32>)> = Vec::new();
             if per_parent {
@@ -631,7 +648,7 @@ pub fn build(definition_path: &str, out_path: &str) -> Result<()> {
                 map: map as u32,
                 level: level as u32,
                 section,
-                group: None,
+                group,
                 features,
             });
         } else {
@@ -641,7 +658,7 @@ pub fn build(definition_path: &str, out_path: &str) -> Result<()> {
                 map: map as u32,
                 level: level as u32,
                 section,
-                group: None,
+                group,
                 features: all,
             });
         }

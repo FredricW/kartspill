@@ -75,6 +75,8 @@ const RECENT: usize = 3;
 #[serde(default)]
 pub struct Layers {
     pub elevation: bool,
+    /// Isbreene er det meste av landet der de finnes, så de er på til vanlig.
+    pub ice: bool,
     pub forest: bool,
     pub urban: bool,
     pub roads: Roads,
@@ -84,6 +86,7 @@ impl Default for Layers {
     fn default() -> Self {
         Self {
             elevation: true,
+            ice: true,
             forest: false,
             urban: false,
             roads: Roads::default(),
@@ -93,7 +96,7 @@ impl Default for Layers {
 
 impl Layers {
     pub fn any(self) -> bool {
-        self.elevation || self.forest || self.urban || self.roads != Roads::Off
+        self.elevation || self.ice || self.forest || self.urban || self.roads != Roads::Off
     }
 }
 
@@ -878,6 +881,10 @@ impl App {
                         list(&heights, lang.pick("og", "and"))
                     )
                 }));
+                let has_ice = |terrain: &Terrain| terrain.has(LayerKind::Ice);
+                let ice = self
+                    .only_in(has_ice, lang)
+                    .unwrap_or_else(|| lang.pick("Der landet er dekket av is", "Where ice covers the land").to_string());
                 let has_forest = |terrain: &Terrain| terrain.has(LayerKind::Forest);
                 let forest = self.only_in(has_forest, lang).unwrap_or_else(|| {
                     lang.pick("Der det vokser skog", "Where forest grows")
@@ -896,6 +903,12 @@ impl App {
                         relief.as_slice(),
                         lang.pick("Høyde", "Elevation"),
                         steps,
+                    ),
+                    (
+                        &mut layers.ice,
+                        &[palette.ice],
+                        lang.pick("Isbreer", "Glaciers"),
+                        vec![ice],
                     ),
                     (
                         &mut layers.forest,
