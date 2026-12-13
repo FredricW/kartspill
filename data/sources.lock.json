@@ -142,5 +142,17 @@
     "license": "NLOD 2.0, © Statistisk sentralbyrå",
     "sha256": "72e220b4f05acef255a957b54b18eec031019b0a2a153aca8842fb0631937b59",
     "retrieved": "2026-12-13"
+  },
+  "ne_marine.zip": {
+    "url": "https://naciscdn.org/naturalearth/10m/physical/ne_10m_geography_marine_polys.zip",
+    "license": "Fritt, Natural Earth 5.1.2",
+    "sha256": "a2d3395904c41e718e02c3ec5bc988712164c524c236fad32d95d282ca303b2a",
+    "retrieved": "2026-12-13"
+  },
+  "wikidata_hav.json": {
+    "url": "https://www.wikidata.org/w/api.php?action=wbgetentities (navn på nb og en for havene, hentet av tools/pipeline/hav.py)",
+    "license": "CC0",
+    "sha256": "fc136502fa5083114d1a1ea23de236192e2a33cad6d6997265f3d04681bd2c04",
+    "retrieved": "2026-12-13"
   }
 }

@@ -1,0 +1,135 @@
+{
+  "dataset": "verden-natur",
+  "valid_from": "2026-01-01",
+  "label": "2026",
+  "revision": 1,
+  "facts": ".cache/work/verden-natur-fakta.json",
+  "section": "natur",
+  "maps": [
+    {
+      "id": "verden",
+      "topojson": ".cache/work/hav-verden.topojson",
+      "projection": {
+        "equal_earth": 11
+      },
+      "unit": 100.0
+    }
+  ],
+  "expect_units": 63,
+  "expect_parents": 5,
+  "names": "source",
+  "rename": {
+    "Q41573": {
+      "nb": "Biscayabukta"
+    },
+    "Q34675": {
+      "nb": "Persiabukta"
+    },
+    "Q207702": {
+      "nb": "Hudsonstredet"
+    },
+    "Q47632": {
+      "nb": "Andamansjøen"
+    }
+  },
+  "alt": {
+    "Q47632": [
+      "Andamanhavet"
+    ],
+    "Q41573": [
+      "Biscayabukten"
+    ],
+    "Q34675": [
+      "Persiabukten"
+    ],
+    "Q207702": [
+      "Hudsonsundet"
+    ]
+  },
+  "sources": [
+    {
+      "name": "Natural Earth 5.1.2, 1:10 mill. (havflater og land)",
+      "license": "Fritt",
+      "attribution": "Made with Natural Earth",
+      "url": "https://www.naturalearthdata.com/"
+    },
+    {
+      "name": "Wikidata (navn på havene)",
+      "license": "CC0",
+      "attribution": "Wikidata",
+      "url": "https://www.wikidata.org/"
+    }
+  ],
+  "unit_level": {
+    "id": "hav",
+    "name": {
+      "nb": "Hav",
+      "en": "Seas"
+    }
+  },
+  "parent_level": {
+    "id": "verdenshav",
+    "name": {
+      "nb": "Verdenshav",
+      "en": "Oceans"
+    }
+  },
+  "boards": [
+    {
+      "id": "verdenshavene",
+      "name": {
+        "nb": "Verdenshavene",
+        "en": "The oceans"
+      },
+      "level": "verdenshav"
+    },
+    {
+      "id": "hav-kjente",
+      "name": {
+        "nb": "Kjente hav",
+        "en": "Well-known seas"
+      },
+      "codes": [
+        "Q47545",
+        "Q1693",
+        "Q545",
+        "Q4918",
+        "Q166",
+        "Q41573",
+        "Q41430",
+        "Q132868",
+        "Q1247",
+        "Q12630",
+        "Q184189",
+        "Q37040",
+        "Q3040",
+        "Q45823",
+        "Q33629",
+        "Q23406",
+        "Q34675",
+        "Q58705",
+        "Q38684",
+        "Q165100",
+        "Q44725",
+        "Q180531",
+        "Q41602",
+        "Q27092",
+        "Q37960",
+        "Q45341",
+        "Q37660",
+        "Q159183",
+        "Q82931",
+        "Q33254",
+        "Q173343",
+        "Q164466"
+      ]
+    },
+    {
+      "id": "hav",
+      "name": {
+        "nb": "Alle havene på kartet",
+        "en": "All seas on the map"
+      }
+    }
+  ]
+}

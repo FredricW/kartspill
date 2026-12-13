@@ -521,6 +521,16 @@ pub(crate) static COUNTRIES: Icon = Icon::new(
     ],
 );
 
+pub(crate) static SEAS: Icon = Icon::new(
+    BOX,
+    &[
+        Part::Area("M32 8c13.3 0 24 10.7 24 24s-10.7 24-24 24s-24-10.7-24-24s10.7-24 24-24z"),
+        Part::Mark("M15 24c3-3 6-3 9 0s6 3 9 0s6-3 9 0s6 3 9 0"),
+        Part::Mark("M12 34c3-3 6-3 9 0s6 3 9 0s6-3 9 0s6 3 9 0"),
+        Part::Mark("M20 44c3-3 6-3 9 0s6 3 9 0s6-3 9 0"),
+    ],
+);
+
 pub(crate) static CAPITALS: Icon = Icon::new(
     BOX,
     &[
@@ -535,7 +545,7 @@ pub(crate) static CAPITALS: Icon = Icon::new(
 mod tests {
     use super::*;
 
-    const ALL: [&Icon; 15] = [
+    const ALL: [&Icon; 16] = [
         &BACK,
         &SETTINGS,
         &COUNTIES,
@@ -551,6 +561,7 @@ mod tests {
         &ROUTE_WIDE,
         &COUNTRIES,
         &CAPITALS,
+        &SEAS,
     ];
 
     #[test]
