@@ -63,6 +63,10 @@ projeksjon() {
     nord-amerika) laea 42 -96 ;;
     sor-amerika) laea -21 -60 ;;
     oseania) laea -17 152 ;;
+    # Bykartene har sentrum i byen, så nord er opp.
+    oslo) laea 59.9 10.8 ;;
+    bergen) laea 60.35 5.4 ;;
+    stavanger) laea 58.95 5.7 ;;
   esac
 }
 
@@ -280,15 +284,15 @@ natur() {
 # i N250. N1000 er for grovt til et kart over én by. Nabokommunene er
 # bakgrunn, og de er også grunnkretser, så grensen mot byen passer.
 #
-# Hvert kart har en flatetro projeksjon med sentrum i byen, så nord er opp.
-# I UTM-sone 33 ligger Bergen og Stavanger åtte grader på skrå. Sentrum står
-# også som `projection` i data/datasets. Endres det her, må det endres der.
-#   $1 kart, $2 kommunenummer, $3 breddegrad og $4 lengdegrad for sentrum
+# Hvert kart har en flatetro projeksjon med sentrum i byen (`projeksjon`),
+# så nord er opp. I UTM-sone 33 ligger Bergen og Stavanger åtte grader på
+# skrå.
+#   $1 kart, $2 kommunenummer
 bydelskart() {
   local id="$1" nummer="$2" kretser n250 projeksjon utsnitt
   kretser="$(ls -d "$src"/grunnkretser/*.gdb)"
   n250="$(ls -d "$src"/n250/*.gdb)"
-  projeksjon="$(laea "$3" "$4")"
+  projeksjon="$(projeksjon "$id")"
   rm -f "$work/bydeler-$id"-*.geojson
   ogr2ogr -f GeoJSON -t_srs "$projeksjon" "$work/bydeler-$id-kretser.geojson" "$kretser" Grunnkrets \
     -where "kommunenummer = '$nummer'"
@@ -339,9 +343,9 @@ bydelskart() {
 
 bydeler() {
   (cd "$root" && tools/pipeline/bydeler.py)
-  bydelskart oslo 0301 59.9 10.8
-  bydelskart bergen 4601 60.35 5.4
-  bydelskart stavanger 1103 58.95 5.7
+  bydelskart oslo 0301
+  bydelskart bergen 4601
+  bydelskart stavanger 1103
   (cd "$root" && tools/pipeline/fakta.py bydeler)
 }
 
@@ -512,11 +516,11 @@ terreng_norge() {
 
 # Ett bykart: skog, tettbebyggelse og veier fra N250, og høyde fra ETOPO
 # 2022. Lagene dekker kommunen, og veiene hele kartet.
-#   $1 kart, $2 breddegrad og $3 lengdegrad for sentrum, som i `bydelskart`
+#   $1 kart
 terreng_by() {
   local name="bydeler-$1" n250 projeksjon utsnitt level
   n250="$(ls -d "$src"/n250/*.gdb)"
-  projeksjon="$(laea "$2" "$3")"
+  projeksjon="$(projeksjon "$1")"
   utsnitt="$("$ms" "$work/$name.topojson" -info 2>&1 | sed -n 's/^Bounds: *//p')"
   "$ms" "$work/$name.topojson" -filter 'kind=="unit"' -dissolve \
     -o force "$work/terreng-$name-land.geojson"
@@ -553,11 +557,10 @@ terreng_by() {
   veilag "$name" "$work/terreng-$name-veier-klasser.geojson" 20 5
 }
 
-# Sentrum står også i `bydeler`. Endres det ett sted, må det endres begge.
 terreng_bydeler() {
-  terreng_by oslo 59.9 10.8
-  terreng_by bergen 60.35 5.4
-  terreng_by stavanger 58.95 5.7
+  terreng_by oslo
+  terreng_by bergen
+  terreng_by stavanger
 }
 
 # Verdensdelene: høyde fra ETOPO 2022, tettbebyggelse og veier fra Natural

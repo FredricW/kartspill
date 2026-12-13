@@ -229,7 +229,7 @@ Oppskrifter finnes bare i pipelinen. Appen leser alltid komplette kartpakker.
 | --- | --- | --- | --- |
 | Kommune- og fylkesgrenser | Kartverket, «Administrative enheter kommuner» og «fylker» | CC BY 4.0 | Oppdateres årlig. Referansedato 2026-01-01. Fast nedlastingsadresse for GeoJSON i EPSG:25833. |
 | Eldre inndelinger | Kartverket, «Administrative enheter – historiske versjoner» | CC BY 4.0 | 37 datasett. Samlet per år for 1997–2018, og egne for kommuner og fylker for 2019–2026. |
-| Bydeler | Kartverket, «Statistiske enheter grunnkretser», og SSB Klass, klassifikasjon 103 | CC BY 4.0 og NLOD 2.0 | Lagt til 2026-12-13. 34 bydeler i Oslo, Bergen og Stavanger. SSB har en tabell over hvilken bydel hver grunnkrets hører til. Kystlinjen er N250. |
+| Bydeler | Kartverket, «Statistiske enheter grunnkretser», og SSB Klass, klassifikasjon 103 | CC BY 4.0 og NLOD 2.0 | Lagt til 2026-12-13. 34 enheter i Oslo, Bergen og Stavanger, og brettene spør om 30 av dem. SSB har en tabell over hvilken bydel hver grunnkrets hører til. Kystlinjen er N250. |
 | Kystlinje og hav | Kartverket, N250 og N1000 Kartdata | Åpne data | N1000 har lagene `N1000_Arealdekke_omrade`, `N1000_Arealdekke_grense` og `N1000_AdministrativeOmråder_omrade`. Bare FGDB, GML, PostGIS og SOSI. |
 | Numre, navn og endringer over tid | SSB Klass, klassifikasjon 131 og 104 | SSBs vilkår, bekreftes i Fase 1 | API-et gir alle utgaver med gyldighetsdato og en endringstabell mellom to datoer. |
 | Landegrenser | Natural Earth 5.1.2, 1:10 mill. | Fritt, ingen vilkår | Siste utgivelse er fra mai 2022. |

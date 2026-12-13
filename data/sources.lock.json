@@ -128,7 +128,7 @@
   "ssb_bydeler_folketall_2026.json": {
     "url": "https://data.ssb.no/api/v0/no/table/10826 (folketall per bydel 1. januar 2026, hentet av tools/pipeline/fakta.py)",
     "license": "NLOD 2.0, © Statistisk sentralbyrå",
-    "sha256": "cd7160cbafc4e51be8a7bfec46c9da3a4a940c9cbd90fd04ec30eed0f3312361",
+    "sha256": "806a9f1187d8a847cb04248e24082b19f1fe30451e47704a5e1dcfb230773a59",
     "retrieved": "2026-12-13"
   }
 }

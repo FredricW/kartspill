@@ -917,9 +917,9 @@ fn tile_grid(ui: &mut egui::Ui, lang: Lang, tiles: &[Tile]) -> Option<Theme> {
         for row in tiles.chunks(columns) {
             ui.horizontal(|ui| {
                 for tile in row {
-                    // Veien står alene på siste rad med to kolonner. Da får
-                    // den hele bredden og en bredere tegning.
-                    let wide = row.len() == 1 && columns == 2 && tile.theme == Theme::Route;
+                    // Når veien står alene på siste rad, får den hele
+                    // bredden og en bredere tegning.
+                    let wide = row.len() == 1 && tile.theme == Theme::Route;
                     let size = if wide {
                         vec2(width, 116.0)
                     } else {

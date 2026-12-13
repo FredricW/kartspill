@@ -155,11 +155,12 @@ def bydeler():
     def region(code):
         return code + "a" if code.startswith("0301") else code
 
+    # Tabellen har også de gamle bydelene, som står uten tall dette året.
     population = cached(
         SOURCES / f"ssb_bydeler_folketall_{SSB_YEAR}.json",
         lambda: ssb(
             "10826",
-            [("Region", "item", sorted(map(region, area))), ("Tid", "item", [SSB_YEAR])],
+            [("Region", "all", ["*"]), ("Tid", "item", [SSB_YEAR])],
             is_region=lambda code: True,
         ),
     )
