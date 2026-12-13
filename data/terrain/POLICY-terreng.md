@@ -69,3 +69,19 @@ nok til å kjenne seg igjen og lar kartet være enkelt.
   spørres om på naturkartet, og står klart fram der. På de andre kartene over
   Norge blir de lyse felt i fjellet.
 - **Nabolandene på kartene over Norge har ikke terreng.**
+
+## Bykartene
+
+Kartene over bydelene i `norge-bydeler` har egne lag, for lagene til Norge er
+for grove til en by. De står i `norge-bydeler.json`, med ett sett per by.
+
+- **Skog, tettbebyggelse og veier** er Kartverkets N250, kartet i målestokk
+  1:250 000. Skogen er forenklet til omtrent 40 meter, og holt og lysninger
+  under 0,1 km² er tatt bort. Veiene deles som i Norge.
+- **Høyden** er ETOPO 2022 med 15 buesekunder, jevnet ut til 200 meter og
+  delt ved 100, 200, 300 og 500 meter over havet. Modellen har et punkt per
+  230 til 460 meter, så høydene er grove i en by.
+- **Lagene dekker kommunen,** også delene det ikke spørres om, som Marka.
+  Nabokommunene har ikke terreng. Veiene går over hele kartet.
+- **Tettbebyggelsen dekker det meste av en by.** Laget er slått av til
+  vanlig, som på de andre kartene.

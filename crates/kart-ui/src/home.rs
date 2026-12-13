@@ -25,6 +25,8 @@ pub(crate) enum Theme {
     /// Kommunene, spurt etter med våpenet.
     MunicipalityArms,
     Towns,
+    /// Bydelene i de største byene, med ett kart per by.
+    Districts,
     Mountains,
     Fjords,
     Lakes,
@@ -40,12 +42,13 @@ pub(crate) enum Theme {
 }
 
 impl Theme {
-    const NORWAY: [Self; 12] = [
+    const NORWAY: [Self; 13] = [
         Self::Counties,
         Self::Municipalities,
         Self::CountyArms,
         Self::MunicipalityArms,
         Self::Towns,
+        Self::Districts,
         Self::Mountains,
         Self::Fjords,
         Self::Lakes,
@@ -97,6 +100,7 @@ impl Theme {
             "fylke" => Self::Counties,
             "kommune" => Self::Municipalities,
             "by" => Self::Towns,
+            "bydel" => Self::Districts,
             "fjell" => Self::Mountains,
             "hendelse" => Self::Events,
             "land" => Self::Countries,
@@ -119,6 +123,7 @@ impl Theme {
             Self::MunicipalityArms => lang.pick("Kommunevåpen", "Municipal arms"),
             Self::Flags => lang.pick("Flagg", "Flags"),
             Self::Towns => lang.pick("Byer", "Towns"),
+            Self::Districts => lang.pick("Bydeler", "Districts"),
             Self::Mountains => lang.pick("Fjell", "Mountains"),
             Self::Fjords => lang.pick("Fjorder", "Fjords"),
             Self::Lakes => lang.pick("Innsjøer", "Lakes"),
@@ -139,6 +144,7 @@ impl Theme {
             Self::MunicipalityArms => &icon::MUNICIPALITY_ARMS,
             Self::Flags => &icon::FLAGS,
             Self::Towns => &icon::TOWNS,
+            Self::Districts => &icon::DISTRICTS,
             Self::Mountains => &icon::MOUNTAINS,
             Self::Fjords => &icon::FJORDS,
             Self::Lakes => &icon::LAKES,
@@ -160,6 +166,7 @@ impl Theme {
             Self::MunicipalityArms => (0xe6a3f2, 0x8d2fa8),
             Self::Flags => (0xffd166, 0x946200),
             Self::Towns => (0xff9e64, 0xb5521a),
+            Self::Districts => (0xf0937a, 0xa8432a),
             Self::Mountains => (0xe0af68, 0x8a6412),
             Self::Fjords => (0x7dcfff, 0x0f6f9c),
             Self::Lakes => (0x4fd6be, 0x0f7a6a),

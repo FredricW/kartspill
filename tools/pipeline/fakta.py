@@ -4,6 +4,7 @@ en forekomst når svaret er gitt.
 
     fakta.py norge    folketall og areal per kommune (SSB), høyden til fjell
     fakta.py natur    arealet til innsjøer, øyer og isbreer, og fylket de ligger i
+    fakta.py bydeler  folketall (SSB) og areal per bydel
     fakta.py verden   folketall, areal og hovedstad per land
 
 En faktafil er `{nivå: {kode: {population, area, height, within, capital}}}`.
@@ -41,8 +42,9 @@ def write(name, facts):
     print(f"{path}: " + ", ".join(f"{len(codes)} {level}" for level, codes in facts.items()))
 
 
-def ssb(table, query):
-    """Henter en SSB-tabell og gir `{kommunenummer: sum av verdiene}`."""
+def ssb(table, query, is_region=lambda code: len(code) == 4):
+    """Henter en SSB-tabell og gir `{region: sum av verdiene}`. Uten
+    `is_region` er regionene kommunenumre."""
     body = {
         "query": [
             {"code": code, "selection": {"filter": kind, "values": values}}
@@ -63,7 +65,7 @@ def ssb(table, query):
     totals = {}
     for code, index in regions.items():
         values = data["value"][index * per_region : (index + 1) * per_region]
-        if len(code) == 4 and all(value is not None for value in values):
+        if is_region(code) and all(value is not None for value in values):
             totals[code] = sum(values)
     return totals
 
@@ -140,6 +142,35 @@ def natur():
     write("norge-natur", {"natur": facts})
 
 
+def bydeler():
+    area = {}
+    for city in ("oslo", "bergen", "stavanger"):
+        with open(WORK / f"bydeler-{city}-areal.csv", newline="") as file:
+            # Kartene er flatetro, så arealet kan måles rett i dem.
+            for row in csv.DictReader(file):
+                area[row["code"]] = float(row["km2"])
+
+    # Oslos bydeler har en bokstav etter koden i SSB-tabellen, fordi bydelene
+    # fra før 2004 har de samme numrene.
+    def region(code):
+        return code + "a" if code.startswith("0301") else code
+
+    population = cached(
+        SOURCES / f"ssb_bydeler_folketall_{SSB_YEAR}.json",
+        lambda: ssb(
+            "10826",
+            [("Region", "item", sorted(map(region, area))), ("Tid", "item", [SSB_YEAR])],
+            is_region=lambda code: True,
+        ),
+    )
+    bydel = {}
+    for code, km2 in sorted(area.items()):
+        if region(code) not in population:
+            sys.exit(f"SSB mangler folketall for bydelen {code} i {SSB_YEAR}")
+        bydel[code] = {"population": population[region(code)], "area": round(km2, 1)}
+    write("norge-bydeler", {"bydel": bydel})
+
+
 def verden():
     people, area = {}, {}
     with open(WORK / "ne-land-fakta.csv", newline="") as file:
@@ -166,7 +197,7 @@ def verden():
 
 
 if __name__ == "__main__":
-    commands = {"norge": norge, "natur": natur, "verden": verden}
+    commands = {"norge": norge, "natur": natur, "bydeler": bydeler, "verden": verden}
     if len(sys.argv) != 2 or sys.argv[1] not in commands:
         sys.exit(__doc__)
     commands[sys.argv[1]]()
