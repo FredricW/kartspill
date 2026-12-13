@@ -399,6 +399,12 @@ baner() {
                  ST_X(ST_Transform(SHAPE, 4326)) lon, ST_Y(ST_Transform(SHAPE, 4326)) lat, SHAPE
           FROM stasjonsnode"
   (cd "$root" && tools/pipeline/baner.py)
+  # Banene det spørres om: sporene til hver bane skjøtes til sammenhengende
+  # streker og forenkles like mye som jernbanen i terrenglaget.
+  "$ms" "$work/bane-linjer.geojson" \
+    -dissolve code copy-fields=name_nb,name_en,alt,length \
+    -simplify interval=100 \
+    -o force precision=20 "$work/norge-baner.geojson"
 }
 
 # Terrenglag: høyde, skog, tettbebyggelse, veier og jernbane som tegnes oppå

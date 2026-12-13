@@ -365,6 +365,8 @@ pub struct Lod {
 
 **Steder ligger som egne nivåer.** Formatet som er bygd, har ikke feltet `points`. Et punktnivå er et vanlig nivå med `backdrop` satt til flatenivået som tegnes bak, og stedet til hvert punkt ligger i `anchors`. Da virker brett, spørsmål og svaralternativer likt for flater og steder.
 
+**Streker ligger også som egne nivåer.** Et linjenivå, som jernbanelinjene, har `backdrop` som et punktnivå og `lines` satt. Strekene til hver forekomst ligger i `MapGeometry::lines`, og etikettpunktet i `anchors` står midt på den lengste. En strek svares på med et trykk nær den eller ved å velge navnet. «Plasser» faller bort, for en strek har ikke ett sted å måle avstanden til. Spillskjermen tegner strekene selv, oppå kartet, i fargen til svaret.
+
 Valgene bak formatet:
 
 - **Koordinatene er heltall i et rutenett per kart**, lagret som forskjeller fra forrige punkt. postcard lagrer små tall i én byte, så filene blir små uten egen komprimering.

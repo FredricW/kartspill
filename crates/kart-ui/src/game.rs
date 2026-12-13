@@ -8,8 +8,9 @@ use kart_core::camera::Camera;
 use kart_core::emblem::Kind;
 use kart_core::fade::Fade;
 use kart_core::game::{Action, Clue, Effect, FULL_POINTS, Mode, Phase, Session, SessionConfig};
+use kart_core::geo::segment_distance;
 use kart_core::graticule::{self, Axis, Circle};
-use kart_core::map::LoadedMap;
+use kart_core::map::{LoadedLines, LoadedMap};
 use kart_core::outline::{self, Ring};
 use kart_core::pack::{Pack, Precision, Section, Side, Story};
 use kart_core::route::Route;
@@ -32,6 +33,17 @@ const TINY_PX: f32 = 16.0;
 const RING_RADIUS: f32 = 11.0;
 const RING_HIT: f32 = 24.0;
 const DOT_RADIUS: f32 = 4.5;
+/// En strek det spørres om, som en jernbanelinje: bredden, kanten i
+/// kortfargen på hver side, og hvor nær et trykk må være for å treffe.
+const LINE_WIDTH: f32 = 2.2;
+const LINE_CASING: f32 = 1.2;
+const LINE_HIT: f32 = 18.0;
+/// Strekene som vandrer langs en uthevet strek: lengden av en strek og av
+/// mellomrommet etter den. Rundt den ligger et svakt lys, så mye bredere enn
+/// streken og så sterkt.
+const LINE_DASH: [f32; 2] = [6.0, 7.0];
+const LINE_GLOW: f32 = 9.0;
+const LINE_GLOW_STRENGTH: f32 = 0.35;
 /// Sekundene en nål bruker på å falle ned der spilleren trykket, og
 /// sekundene streken fra nålen bruker på å nå det riktige stedet.
 const PIN_DROP: f32 = 0.18;
@@ -196,6 +208,8 @@ pub struct Game {
     route: Option<Arc<Route>>,
     /// Om brettet spør om steder og ikke flater.
     points: bool,
+    /// Strekene brettet spør om, når det spør om streker som jernbanelinjer.
+    lines: Option<Arc<LoadedLines>>,
     /// Om brettet spør om hendelser, som har en fortelling og ikke et navn.
     stories: bool,
     /// Flatene som hører til brettet og derfor får farge.
@@ -310,7 +324,17 @@ impl Game {
         let board = pack.boards.get(config.board)?;
         let level = board.level;
         let area_level = pack.area_level(level);
-        let points = area_level != level;
+        // Steder og streker ligger oppå flatene til et annet nivå.
+        let overlaid = area_level != level;
+        let lines = match pack.levels.get(level as usize)?.lines {
+            true => Some(Arc::new(LoadedLines::from_pack(
+                &pack,
+                board.map as usize,
+                level,
+            )?)),
+            false => None,
+        };
+        let points = overlaid && lines.is_none();
         let stories = {
             let features = &pack.levels.get(level as usize)?.features;
             board
@@ -331,7 +355,11 @@ impl Game {
             .get(level as usize)?;
 
         let mut feature_bounds = vec![[f32::MAX, f32::MAX, f32::MIN, f32::MIN]; feature_count];
-        if points {
+        if let Some(lines) = &lines {
+            for (feature, bounds) in feature_bounds.iter_mut().enumerate() {
+                *bounds = lines.bounds(feature as u32).unwrap_or(*bounds);
+            }
+        } else if points {
             // Et sted har ingen utstrekning.
             for (bounds, at) in feature_bounds.iter_mut().zip(anchors) {
                 *bounds = [at[0], at[1], at[0], at[1]];
@@ -353,7 +381,7 @@ impl Game {
         // kartet. Størrelsen er derfor det minste av utstrekningen og siden i
         // et kvadrat med dobbelt så stort areal som flaten.
         let mut areas = vec![0.0f32; feature_count];
-        let triangles: &[[u32; 3]] = if points {
+        let triangles: &[[u32; 3]] = if overlaid {
             &[]
         } else {
             map.indices.as_chunks::<3>().0
@@ -374,7 +402,12 @@ impl Game {
             .zip(&areas)
             .map(|(bounds, area)| {
                 let extent = (bounds[2] - bounds[0]).max(bounds[3] - bounds[1]);
-                extent.min(2.0 * area.sqrt())
+                // En strek har ingen flate, og er så stor som den er lang.
+                if lines.is_some() {
+                    extent
+                } else {
+                    extent.min(2.0 * area.sqrt())
+                }
             })
             .collect();
 
@@ -390,10 +423,13 @@ impl Game {
                 board_bounds[2].max(bounds[2]),
                 board_bounds[3].max(bounds[3]),
             ];
-            // På et stedbrett får flaten stedet ligger i farge.
+            // På et stedbrett får flaten stedet ligger i farge. En strek går
+            // gjennom mange flater.
             let area = if points {
                 map.unit_at([bounds[0], bounds[1]])
                     .and_then(|unit| group_of_unit.get(unit as usize).copied())
+            } else if overlaid {
+                None
             } else {
                 Some(feature)
             };
@@ -401,12 +437,13 @@ impl Game {
                 *flag = true;
             }
         }
-        if points && area_level > 0 {
+        if lines.is_some() || (points && area_level > 0) {
             // Bakgrunnen er en gruppering av hele datasettet, som fylkene i
-            // Norge. Da hører alle flatene til brettet.
+            // Norge. Da hører alle flatene til brettet. Det gjør de også
+            // bak streker.
             area_in_board.fill(true);
         }
-        if points {
+        if overlaid {
             // Luft rundt de ytterste stedene.
             let pad =
                 (board_bounds[2] - board_bounds[0]).max(board_bounds[3] - board_bounds[1]) * 0.08;
@@ -480,6 +517,7 @@ impl Game {
             tints,
             route: None,
             points,
+            lines,
             stories,
             area_in_board: Arc::new(area_in_board),
             pieces: Arc::new(pieces),
@@ -604,6 +642,12 @@ impl Game {
         Some((self.name(lang, feature).to_string(), line))
     }
 
+    /// Om brettet spør om noe som ligger oppå flatene: steder eller streker.
+    /// Da står svarene på dem, og flatene bak har fargen sin hele runden.
+    fn overlaid(&self) -> bool {
+        self.points || self.lines.is_some()
+    }
+
     fn anchor(&self, feature: u32) -> [f32; 2] {
         let board = &self.pack.boards[self.session.config.board];
         self.pack.maps[board.map as usize].anchors[self.session.level as usize][feature as usize]
@@ -670,6 +714,7 @@ impl Game {
     }
 
     /// Forekomsten et trykk treffer: først en ring, så flaten under fingeren.
+    /// På et brett med streker er det den nærmeste streken eller ringen.
     fn pick(&self, camera: &Camera, screen: [f32; 2]) -> Option<u32> {
         let board = &self.pack.boards[self.session.config.board];
         let ring = board
@@ -682,6 +727,29 @@ impl Game {
             })
             .filter(|(_, distance)| *distance <= RING_HIT)
             .min_by(|a, b| a.1.total_cmp(&b.1));
+        if let Some(lines) = &self.lines {
+            let near = board
+                .features
+                .iter()
+                .map(|&feature| {
+                    let distance = lines.features[feature as usize]
+                        .iter()
+                        .flat_map(|part| part.windows(2))
+                        .map(|pair| {
+                            let (from, to) =
+                                (camera.map_to_screen(pair[0]), camera.map_to_screen(pair[1]));
+                            segment_distance(screen, from, to)
+                        })
+                        .fold(f32::MAX, f32::min);
+                    (feature, distance)
+                })
+                .filter(|(_, distance)| *distance <= LINE_HIT);
+            return ring
+                .into_iter()
+                .chain(near)
+                .min_by(|a, b| a.1.total_cmp(&b.1))
+                .map(|(feature, _)| feature);
+        }
         if ring.is_some() || self.points {
             return ring.map(|(feature, _)| feature);
         }
@@ -849,8 +917,9 @@ impl Game {
                         ((tint[channel] as u16 * 3 + palette.coast[channel] as u16 * 2) / 5) as u8
                     });
                 }
-                if self.points {
-                    // Svarene vises på stedene, ikke på flatene bak.
+                if self.overlaid() {
+                    // Svarene vises på stedene og strekene, ikke på flatene
+                    // bak.
                     return tint;
                 }
                 if flashing == Some(feature) {
@@ -932,9 +1001,9 @@ impl Game {
     /// avstanden derfra til ytterkanten av flaten. Fargen kommer fra trykket
     /// når spilleren trykket på flaten, og ellers fra midten av den.
     fn flood_source(&self, area: u32) -> Option<([f32; 2], f32)> {
-        // På et stedbrett står svarene på stedene, og flatene bak har
-        // fargen sin hele runden.
-        if self.points || !self.in_board.get(area as usize).copied()? {
+        // På et brett med steder eller streker står svarene på dem, og
+        // flatene bak har fargen sin hele runden.
+        if self.overlaid() || !self.in_board.get(area as usize).copied()? {
             return None;
         }
         let origin = match self.tapped {
@@ -951,8 +1020,9 @@ impl Game {
 
     /// Ringene rundt flaten til `feature`, som omrisset tegnes langs.
     fn outline_of(&self, feature: u32) -> Vec<Ring> {
-        // Et sted har ingen kant. Ringen rundt prikken gjør jobben der.
-        if self.points {
+        // Et sted har ingen kant. Ringen rundt prikken gjør jobben der. En
+        // strek uthever seg selv, se [`Self::tracks`].
+        if self.overlaid() {
             return Vec::new();
         }
         outline::rings(&self.map.arcs, |unit| {
@@ -1669,6 +1739,7 @@ impl Game {
             let at = camera.map_to_screen(point);
             pos2(rect.min.x + at[0], rect.min.y + at[1])
         };
+        self.tracks(&painter, rect, place, palette);
         let (asked, flashing) = (self.asked(), self.marks.flashing());
         let board = &self.pack.boards[self.session.config.board];
         // Forekomsten som vises fram med navnelapp og nål: det siste svaret,
@@ -1755,6 +1826,9 @@ impl Game {
                     vec2(0.0, DOT_RADIUS + 13.0)
                 } else if self.points || size < TINY_PX {
                     vec2(0.0, RING_RADIUS + 12.0)
+                } else if self.lines.is_some() {
+                    // Under streken, så den ikke dekkes av sitt eget navn.
+                    vec2(0.0, LINE_WIDTH + 14.0)
                 } else {
                     vec2(0.0, 0.0)
                 };
@@ -1811,6 +1885,92 @@ impl Game {
                 color,
                 palette,
             );
+        }
+    }
+
+    /// Strekene på et brett som spør om streker, som jernbanelinjer. Hver
+    /// har fargen til svaret sitt. De som ikke er besvart ligger underst, og
+    /// den uthevede øverst, med streker som vandrer langs den. `place` gir
+    /// skjermpunktet til et kartpunkt.
+    fn tracks(
+        &self,
+        painter: &egui::Painter,
+        rect: Rect,
+        place: impl Fn([f32; 2]) -> egui::Pos2,
+        palette: &Palette,
+    ) {
+        let Some(lines) = &self.lines else {
+            return;
+        };
+        let board = &self.pack.boards[self.session.config.board];
+        let (asked, flashing) = (self.asked(), self.marks.flashing());
+        let frame = rect.expand(4.0 * LINE_WIDTH);
+        let mut order: Vec<(u8, u32)> = board
+            .features
+            .iter()
+            .map(|&feature| {
+                let lifted = self.marks.line(feature).is_some()
+                    || asked == Some(feature)
+                    || flashing == Some(feature);
+                let answered = self.states[feature as usize] != FeatureState::Open;
+                (2 * u8::from(lifted) + u8::from(answered), feature)
+            })
+            .collect();
+        order.sort_unstable();
+        for (_, feature) in order {
+            let color = match self.states[feature as usize] {
+                _ if flashing == Some(feature) => palette.bad,
+                _ if asked == Some(feature) => palette.accent,
+                FeatureState::Open => palette.ink,
+                FeatureState::Solved { .. } => palette.good,
+                FeatureState::Missed => palette.bad,
+            };
+            let mark = self.marks.line(feature);
+            // Streken blir bredere når den er uthevet, og når lysningen
+            // etter runden går forbi den.
+            let width = LINE_WIDTH
+                * mark.map_or(1.0, |mark| mark.width)
+                * (0.5 + 0.5 * self.cheer_swell(feature));
+            // Den rister etter et galt svar, som en prikk.
+            let shift = vec2(self.marks.shift(feature), 0.0);
+            let parts: Vec<Vec<egui::Pos2>> = lines.features[feature as usize]
+                .iter()
+                .map(|part| part.iter().map(|&point| place(point) + shift).collect())
+                .filter(|part: &Vec<egui::Pos2>| Rect::from_points(part).intersects(frame))
+                .collect();
+            let trace = mark.and_then(|mark| mark.trace);
+            if let Some((_, shown)) = trace {
+                let glow = color.gamma_multiply(LINE_GLOW_STRENGTH * shown);
+                for part in &parts {
+                    painter.add(egui::Shape::line(
+                        part.clone(),
+                        Stroke::new(width + LINE_GLOW, glow),
+                    ));
+                }
+            }
+            // Kanten i kortfargen skiller streken fra flatene og fra andre
+            // streker den møter.
+            for part in &parts {
+                painter.add(egui::Shape::line(
+                    part.clone(),
+                    Stroke::new(width + 2.0 * LINE_CASING, palette.card),
+                ));
+            }
+            for part in &parts {
+                painter.add(egui::Shape::line(part.clone(), Stroke::new(width, color)));
+            }
+            if let Some((offset, shown)) = trace {
+                let stroke = Stroke::new(width * 0.45, palette.card.gamma_multiply(shown));
+                for part in &parts {
+                    painter.extend(egui::Shape::dashed_line_with_offset(
+                        part,
+                        stroke,
+                        &LINE_DASH[..1],
+                        &LINE_DASH[1..],
+                        offset,
+                    ));
+                }
+            }
         }
     }
 
@@ -1951,7 +2111,12 @@ impl Game {
                                 (Mode::Find | Mode::Pin, Some(question)) => {
                                     ui.horizontal_wrapped(|ui| {
                                         ui.spacing_mut().item_spacing.x = 5.0;
-                                        ui.label(lang.pick("Hvor ligger", "Where is"));
+                                        // En bane går et sted, den ligger ikke.
+                                        ui.label(if self.lines.is_some() {
+                                            lang.pick("Hvor går", "Where is")
+                                        } else {
+                                            lang.pick("Hvor ligger", "Where is")
+                                        });
                                         ui.label(
                                             egui::RichText::new(
                                                 format!("{}?", self.name(lang, question.feature))
@@ -2518,6 +2683,62 @@ impl egui_wgpu::CallbackTrait for MapCallback {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// En runde på brettet med jernbanelinjene.
+    fn railway_lines() -> Game {
+        use crate::emblem::tests::folder;
+        let packs = folder("packs", |bytes| Pack::decode(bytes).unwrap());
+        let (pack, board) = packs
+            .into_iter()
+            .find_map(|pack| {
+                let board = pack
+                    .boards
+                    .iter()
+                    .position(|board| pack.levels[board.level as usize].lines)?;
+                Some((pack, board))
+            })
+            .expect("ingen pakke har et brett med streker");
+        let config = SessionConfig {
+            board,
+            mode: Mode::Find,
+            clue: Clue::Map,
+            count: None,
+            seed: 1,
+            choices: 4,
+            strict_spelling: false,
+        };
+        Game::new(
+            0,
+            Arc::new(pack),
+            None,
+            config,
+            false,
+            &Gallery::new(vec![]),
+        )
+        .unwrap()
+    }
+
+    #[test]
+    fn a_tap_on_a_line_picks_it_and_a_tap_beside_every_line_picks_nothing() {
+        let game = railway_lines();
+        assert!(game.lines.is_some() && !game.points);
+        let camera = game.board_camera([390.0, 844.0]);
+        let board = &game.pack.boards[game.session.config.board];
+        for &feature in &board.features {
+            // Etikettpunktet står på streken, og en kort bane har ringen sin der.
+            let on = camera.map_to_screen(game.anchor(feature));
+            assert_eq!(game.pick(&camera, on), Some(feature));
+            // Streken er så stor som den er lang, også uten flate.
+            assert!(game.feature_size[feature as usize] > 5_000.0);
+        }
+        // Ute i havet er det langt til alle.
+        let [min_x, min_y, ..] = game.board_bounds;
+        let sea = camera.map_to_screen([min_x, min_y]);
+        assert_eq!(game.pick(&camera, sea), None);
+        // Flatene bak har fargen sin hele runden, og ingen av dem er svaret.
+        assert!(game.outline_of(board.features[0]).is_empty());
+        assert_eq!(game.flood_source(0), None);
+    }
 
     #[test]
     fn short_times_get_one_decimal() {

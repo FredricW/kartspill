@@ -268,35 +268,23 @@ mod tests {
         }
     }
 
-    /// Stasjonene ligger i kartpakken og sporene i terrenglagene. De kommer
-    /// fra samme kilde, og en stasjon som ikke ligger på et spor som tegnes,
-    /// betyr at de to er bygd av ulike utgaver.
-    #[test]
-    fn every_station_lies_on_the_railway_that_is_drawn() {
+    /// Sporene som tegnes på kartene i en pakke, per kart: jernbanen i
+    /// terrenglagene.
+    fn rails(pack: &Pack) -> Vec<Vec<[f32; 4]>> {
         use kart_core::terrain::RoadClass;
-        // Sporene er forenklet til 100 meter og lagt på et rutenett.
-        const REACH: f32 = 250.0;
         let terrain: Vec<Terrain> = TERRAIN
             .iter()
             .map(|asset| Terrain::decode(asset.bytes).unwrap())
             .collect();
-        let mut stations = 0;
-        for pack in PACKS.iter().map(|asset| Pack::decode(asset.bytes).unwrap()) {
-            let Some(level) = pack.levels.iter().position(|level| level.id == "stasjon") else {
-                continue;
-            };
-            for board in pack
-                .boards
-                .iter()
-                .filter(|board| board.level == level as u32)
-            {
-                let map = &pack.maps[board.map as usize];
+        pack.maps
+            .iter()
+            .map(|map| {
                 let region = terrain
                     .iter()
                     .find_map(|terrain| terrain.region_for(&pack.meta.dataset, &map.id))
                     .unwrap();
                 let loaded = LoadedTerrain::from_region(region).unwrap();
-                let rails: Vec<[f32; 4]> = loaded
+                loaded
                     .roads
                     .iter()
                     .filter(|(class, _)| *class == RoadClass::Rail)
@@ -304,26 +292,81 @@ mod tests {
                         &loaded.road_segments[range.start as usize..range.end as usize]
                     })
                     .copied()
-                    .collect();
+                    .collect()
+            })
+            .collect()
+    }
+
+    /// Avstanden fra et punkt til det nærmeste sporet.
+    fn off_the_rails(rails: &[[f32; 4]], at: [f32; 2]) -> f32 {
+        rails
+            .iter()
+            .map(|&[ax, ay, bx, by]| kart_core::geo::segment_distance(at, [ax, ay], [bx, by]))
+            .fold(f32::MAX, f32::min)
+    }
+
+    /// Sporene er forenklet til 100 meter og lagt på et rutenett.
+    const ON_THE_RAILS: f32 = 250.0;
+
+    /// Stasjonene ligger i kartpakken og sporene i terrenglagene. De kommer
+    /// fra samme kilde, og en stasjon som ikke ligger på et spor som tegnes,
+    /// betyr at de to er bygd av ulike utgaver.
+    #[test]
+    fn every_station_lies_on_the_railway_that_is_drawn() {
+        let mut stations = 0;
+        for pack in PACKS.iter().map(|asset| Pack::decode(asset.bytes).unwrap()) {
+            let Some(level) = pack.levels.iter().position(|level| level.id == "stasjon") else {
+                continue;
+            };
+            let rails = rails(&pack);
+            for board in pack
+                .boards
+                .iter()
+                .filter(|board| board.level == level as u32)
+            {
+                let map = &pack.maps[board.map as usize];
+                let rails = &rails[board.map as usize];
                 assert!(!rails.is_empty(), "{} har ingen jernbane", map.id);
                 for &feature in &board.features {
-                    let at = map.anchors[level][feature as usize];
-                    let away = rails
-                        .iter()
-                        .map(|&[ax, ay, bx, by]| {
-                            let (dx, dy) = (bx - ax, by - ay);
-                            let along = ((at[0] - ax) * dx + (at[1] - ay) * dy)
-                                / (dx * dx + dy * dy).max(f32::MIN_POSITIVE);
-                            let along = along.clamp(0.0, 1.0);
-                            (at[0] - ax - along * dx).hypot(at[1] - ay - along * dy)
-                        })
-                        .fold(f32::MAX, f32::min);
+                    let away = off_the_rails(rails, map.anchors[level][feature as usize]);
                     let name = &pack.levels[level].features[feature as usize].names.nb;
-                    assert!(away <= REACH, "{name} ligger {away:.0} m fra sporet");
+                    assert!(away <= ON_THE_RAILS, "{name} ligger {away:.0} m fra sporet");
                     stations += 1;
                 }
             }
         }
         assert!(stations > 0, "ingen brett spør om stasjoner");
+    }
+
+    /// Banene det spørres om er de samme sporene som terrenglagene tegner,
+    /// så en bane ligger oppå sporet sitt når begge vises.
+    #[test]
+    fn every_railway_line_follows_the_railway_that_is_drawn() {
+        use kart_core::map::LoadedLines;
+        let mut lines = 0;
+        for pack in PACKS.iter().map(|asset| Pack::decode(asset.bytes).unwrap()) {
+            let Some(level) = pack.levels.iter().position(|level| level.id == "bane") else {
+                continue;
+            };
+            assert!(pack.levels[level].lines, "banene er ikke streker");
+            let rails = rails(&pack);
+            for (map, rails) in rails.iter().enumerate() {
+                let loaded = LoadedLines::from_pack(&pack, map, level as u32).unwrap();
+                for (feature, parts) in loaded.features.iter().enumerate() {
+                    let name = &pack.levels[level].features[feature].names.nb;
+                    assert!(!parts.is_empty(), "{name} har ingen strek");
+                    // Hvert fjerde punkt er nok til å se at de følger hverandre.
+                    for &at in parts.iter().flatten().step_by(4) {
+                        let away = off_the_rails(rails, at);
+                        assert!(away <= ON_THE_RAILS, "{name} går {away:.0} m fra sporet");
+                    }
+                    // Etikettpunktet står på streken.
+                    let anchor = pack.maps[map].anchors[level][feature];
+                    assert!(off_the_rails(rails, anchor) <= ON_THE_RAILS);
+                    lines += 1;
+                }
+            }
+        }
+        assert!(lines > 0, "ingen pakke har baner");
     }
 }

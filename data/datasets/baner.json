@@ -9,7 +9,11 @@
     "Bondivann": ["Bondivatn"],
     "Notodden": ["Notodden kollektivterminal"]
   },
-  "alt": {},
+  "alt": {
+    "Flåmsbana": ["Flåmsbanen"],
+    "Østfoldbanen vestre linje": ["Vestre linje", "Østfoldbanen vestre"],
+    "Østfoldbanen østre linje": ["Østre linje", "Østfoldbanen østre"]
+  },
   "parallel": [
     "Askerbanen",
     "Follobanen",
@@ -44,5 +48,9 @@
     "Nationaltheatret": ["Drammenbanen"],
     "Gulskogen": ["Sørlandsbanen"]
   },
-  "hubs": ["Flåm", "Spikkestad"]
+  "hubs": ["Flåm", "Spikkestad"],
+  "part_of": {
+    "VESB_NYK": "Vestfoldbanen"
+  },
+  "unasked": ["Askerbanen"]
 }

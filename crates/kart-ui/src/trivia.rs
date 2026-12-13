@@ -1,5 +1,5 @@
 //! Linjen med fakta som vises når svaret er gitt: folketall, areal, høyde,
-//! plassen på brettet og hvor forekomsten ligger.
+//! lengde, plassen på brettet og hvor forekomsten ligger.
 
 use kart_core::map::LoadedMap;
 use kart_core::pack::{Board, Facts, Pack};
@@ -44,6 +44,9 @@ pub fn line(
     if let Some(km2) = facts.area {
         parts.push(format!("{} km²", area(km2, lang)));
     }
+    if let Some(km) = facts.length {
+        parts.push(format!("{} km", area(km, lang)));
+    }
     if let Some((place, of)) = rank(level.features.as_slice(), board, facts) {
         parts.push(format!(
             "{} {place} {} {of}",
@@ -68,7 +71,9 @@ pub fn line(
             .get(feature as usize)?;
         Some((lang.name(&feature.names), feature.parent))
     };
-    if level.backdrop.is_some() {
+    if level.lines {
+        // En strek går gjennom mange enheter, og ligger ikke i én.
+    } else if level.backdrop.is_some() {
         // Et sted: enheten det ligger i, og gruppen over.
         let at = *pack
             .maps
@@ -120,7 +125,8 @@ pub fn line(
 }
 
 /// Plassen blant forekomstene på brettet, og hvor mange de er.
-/// Fjell rangeres etter høyde. Flater uten folketall rangeres etter areal.
+/// Fjell rangeres etter høyde. Flater uten folketall rangeres etter areal,
+/// og streker etter lengde.
 fn rank(
     features: &[kart_core::pack::Feature],
     board: &Board,
@@ -128,7 +134,7 @@ fn rank(
 ) -> Option<(usize, usize)> {
     let measure = |facts: &Facts| match (facts.height, facts.population) {
         (Some(height), _) => Some(f32::from(height)),
-        (None, None) => facts.area,
+        (None, None) => facts.area.or(facts.length),
         (None, Some(_)) => None,
     };
     let mine = measure(facts)?;
@@ -181,7 +187,8 @@ fn people(value: u64, lang: Lang) -> String {
     }
 }
 
-/// Et areal i kvadratkilometer. Små arealer får én desimal.
+/// Et areal i kvadratkilometer, eller en lengde i kilometer. Små tall får
+/// én desimal.
 fn area(km2: f32, lang: Lang) -> String {
     if km2 < 10.0 {
         decimal(km2.into(), 1, lang)
@@ -238,5 +245,11 @@ mod tests {
             ..Facts::default()
         };
         assert_eq!(rank(&features, &board, &town), None);
+        // En strek rangeres etter lengden.
+        let line = Facts {
+            length: Some(8.0),
+            ..Facts::default()
+        };
+        assert_eq!(rank(&features, &board, &line), Some((2, 3)));
     }
 }

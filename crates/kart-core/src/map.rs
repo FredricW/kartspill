@@ -117,6 +117,47 @@ impl LoadedMap {
     }
 }
 
+/// Strekene på et linjenivå, pakket ut per forekomst.
+pub struct LoadedLines {
+    /// Strekene til hver forekomst på nivået. En forekomst som ikke finnes
+    /// på kartet har ingen.
+    pub features: Vec<Vec<Vec<[f32; 2]>>>,
+}
+
+impl LoadedLines {
+    /// Strekene på nivået `level` i kart nummer `map`. `None` når nivået
+    /// ikke er et linjenivå, eller kartet mangler strekene.
+    pub fn from_pack(pack: &Pack, map: usize, level: u32) -> Option<Self> {
+        let features = &pack.levels.get(level as usize)?.features;
+        let geometry = pack.maps.get(map)?;
+        let lines = geometry.lines.iter().find(|lines| lines.level == level)?;
+        let points = decode_points(&lines.vertices, geometry.unit);
+        let mut loaded = vec![Vec::new(); features.len()];
+        let mut start = 0usize;
+        for part in &lines.parts {
+            let end = start + part.vertex_count as usize;
+            loaded
+                .get_mut(part.feature as usize)?
+                .push(points.get(start..end)?.to_vec());
+            start = end;
+        }
+        Some(Self { features: loaded })
+    }
+
+    /// Omsluttende rektangel for strekene til en forekomst.
+    pub fn bounds(&self, feature: u32) -> Option<[f32; 4]> {
+        self.features.get(feature as usize)?.iter().flatten().fold(
+            None,
+            |bounds: Option<[f32; 4]>, &point| {
+                Some(grow(
+                    bounds.unwrap_or([point[0], point[1], point[0], point[1]]),
+                    point,
+                ))
+            },
+        )
+    }
+}
+
 fn grow(bounds: [f32; 4], point: [f32; 2]) -> [f32; 4] {
     [
         bounds[0].min(point[0]),
@@ -184,6 +225,7 @@ impl Pack {
 mod tests {
     use super::*;
     use crate::pack::tests::tiny_pack;
+    use crate::pack::{Level, LinePart, Lines, Names, encode_points};
 
     #[test]
     fn finds_the_unit_under_a_point() {
@@ -193,6 +235,50 @@ mod tests {
         assert_eq!(map.unit_at([17.0, 9.0]), Some(1));
         assert_eq!(map.unit_at([25.0, 5.0]), None);
         assert_eq!(map.unit_bounds[1], [10.0, 0.0, 20.0, 10.0]);
+    }
+
+    #[test]
+    fn lines_are_unpacked_per_feature() {
+        let mut pack = tiny_pack();
+        let mut level = Level {
+            id: "strek".into(),
+            name: Names::default(),
+            features: pack.levels[0].features.clone(),
+            backdrop: Some(0),
+            lines: true,
+        };
+        level.features.truncate(2);
+        pack.levels.push(level);
+        // Den første forekomsten har to streker, den andre ingen.
+        let points = [[1.0, 1.0], [9.0, 1.0], [9.0, 8.0], [12.0, 3.0], [18.0, 3.0]];
+        pack.maps[0].lines.push(Lines {
+            level: 1,
+            vertices: encode_points(&points, 0.5),
+            parts: vec![
+                LinePart {
+                    feature: 0,
+                    vertex_count: 3,
+                },
+                LinePart {
+                    feature: 0,
+                    vertex_count: 2,
+                },
+            ],
+        });
+        let lines = LoadedLines::from_pack(&pack, 0, 1).unwrap();
+        assert_eq!(
+            lines.features[0],
+            [points[..3].to_vec(), points[3..].to_vec()]
+        );
+        assert!(lines.features[1].is_empty());
+        assert_eq!(lines.bounds(0), Some([1.0, 1.0, 18.0, 8.0]));
+        assert_eq!(lines.bounds(1), None);
+        // Flatenivået har ingen streker.
+        assert!(LoadedLines::from_pack(&pack, 0, 0).is_none());
+        // Katalogen har nivået, men ikke strekene.
+        let catalog = pack.catalog();
+        assert!(catalog.levels[1].lines);
+        assert!(LoadedLines::from_pack(&catalog, 0, 1).is_none());
     }
 
     #[test]

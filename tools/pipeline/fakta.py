@@ -113,7 +113,10 @@ def norge():
         station["properties"]["code"]: {"within": station["properties"]["lines"]}
         for station in stations
     }
-    write("norge", {"kommune": kommuner, "fjell": fjell, "stasjon": stasjoner})
+    # Lengden av en bane er sporet Bane NOR fører under navnet dens.
+    lines = json.loads((WORK / "norge-baner.geojson").read_text())["features"]
+    baner = {line["properties"]["code"]: {"length": line["properties"]["length"]} for line in lines}
+    write("norge", {"kommune": kommuner, "fjell": fjell, "stasjon": stasjoner, "bane": baner})
 
 
 def natur():

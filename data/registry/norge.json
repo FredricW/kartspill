@@ -1,5 +1,26 @@
 {
   "ids": {
+    "bane:arendalsbanen": "norge-02111",
+    "bane:bergensbanen": "norge-02112",
+    "bane:bratsbergbanen": "norge-02113",
+    "bane:dovrebanen": "norge-02114",
+    "bane:drammenbanen": "norge-02115",
+    "bane:flamsbana": "norge-02116",
+    "bane:gardermobanen": "norge-02117",
+    "bane:gjovikbanen": "norge-02118",
+    "bane:hovedbanen": "norge-02119",
+    "bane:kongsvingerbanen": "norge-02120",
+    "bane:merakerbanen": "norge-02121",
+    "bane:nordlandsbanen": "norge-02122",
+    "bane:ofotbanen": "norge-02123",
+    "bane:ostfoldbanen-ostre-linje": "norge-02124",
+    "bane:ostfoldbanen-vestre-linje": "norge-02125",
+    "bane:randsfjordbanen": "norge-02126",
+    "bane:raumabanen": "norge-02127",
+    "bane:rorosbanen": "norge-02128",
+    "bane:sorlandsbanen": "norge-02129",
+    "bane:spikkestadbanen": "norge-02130",
+    "bane:vestfoldbanen": "norge-02131",
     "by:117254": "norge-00373",
     "by:121334": "norge-00374",
     "by:122583": "norge-00375",
@@ -2111,5 +2132,5 @@
     "sted:9619": "norge-01713",
     "sted:9850": "norge-01714"
   },
-  "next": 2111
+  "next": 2132
 }

@@ -107,7 +107,7 @@ impl Theme {
             "bydel" => Self::Districts,
             "fjell" => Self::Mountains,
             "hendelse" => Self::Events,
-            crate::STATION_LEVEL => Self::Stations,
+            crate::STATION_LEVEL | crate::RAILWAY_LEVEL => Self::Stations,
             "land" => Self::Countries,
             "hovedstad" => Self::Capitals,
             _ => match board.id.split('-').next()? {
@@ -300,7 +300,11 @@ impl App {
                 let what = match theme {
                     Theme::Route if board.level == 0 => lang.pick("kommuner", "municipalities"),
                     Theme::Route => lang.pick("steder", "places"),
-                    // Temaet heter etter banene, og brettene spør om stasjoner.
+                    // Temaet heter etter jernbanen, og brettene spør om
+                    // banene eller stasjonene.
+                    Theme::Stations if pack.levels[board.level as usize].lines => {
+                        lang.pick("baner", "lines")
+                    }
                     Theme::Stations => lang.pick("stasjoner", "stations"),
                     _ => theme.title(lang),
                 };

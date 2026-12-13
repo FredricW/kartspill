@@ -1,8 +1,8 @@
 # Valg i jernbanebrettene
 
-Brettene spør om jernbanestasjonene i Norge, med banene tegnet på kartet.
-Reglene ligger som data i `baner.json`, og `tools/pipeline/baner.py` setter
-stasjonene sammen. Denne filen forklarer valgene.
+Brettene spør om jernbanelinjene og jernbanestasjonene i Norge. Reglene
+ligger som data i `baner.json`, og `tools/pipeline/baner.py` setter banene
+og stasjonene sammen. Denne filen forklarer valgene.
 
 ## Kilder
 
@@ -23,8 +23,8 @@ stasjonene sammen. Denne filen forklarer valgene.
   annet Krøderbanen, Setesdalsbanen, Thamshavnbanen, Rjukanbanen,
   Flekkefjordbanen, Valdresbanen, Namsosbanen og det meste av
   Numedalsbanen), men det går ikke tog i rute der, og brettene handler om
-  jernbanen det går an å reise med. De passer bedre som egne enheter hvis banene selv blir noe det
-  kan spørres om.
+  jernbanen det går an å reise med. De kan bli et eget brett med streker
+  senere.
 - **Baner som er planlagt eller under bygging er ikke med.** Unntaket er
   Nykirke–Barkåker på Vestfoldbanen, som står som planlagt i filen.
   Rutedataene har tog som stopper på Horten stasjon på den strekningen, så
@@ -85,8 +85,48 @@ stasjonene på brettene per bane.
   forbi på Hovedbanen. Godsspor og forbindelsesspor i byene gir ingen
   stasjon en bane til.
 
+## Hvilke baner det spørres om
+
+Brettet «Banene» spør om 21 baner. Spilleren trykker på banen eller velger
+navnet på den som er uthevet.
+
+- **Banene togene stopper langs:** dem som har minst tre stasjoner med tog
+  og er minst 10 km lange. Med bare de to stasjonene i endene sier ikke
+  dataene om toget går der. Det holder godsbanene utenfor, som Solørbanen og
+  Roa–Hønefossbanen, og de korte sporene i byene.
+- **Randsfjordbanen er med**, selv om den har for få stasjoner til et eget
+  stasjonsbrett. Togene stopper på Vikersund, mellom Hokksund og Hønefoss.
+- **Askerbanen er holdt utenfor** (`unasked` i `baner.json`). Den følger
+  Drammenbanen fra Lysaker til Asker, og de to kan ikke skilles på kartet. Follobanen går på samme måte langs Østfoldbanen og faller ut på
+  regelen, for den har ingen stasjoner mellom Oslo S og Ski.
+- **Inndelingen er Bane NORs.** En bane er sporene Bane NOR fører under
+  navnet, og de korte forbindelsessporene som fører til den. Bergensbanen
+  går fra Hønefoss, Dovrebanen fra Eidsvoll og Sørlandsbanen fra vest for
+  Gulskogen. På stasjonsbrettene regnes Sørlandsbanen fra Drammen, se over.
+  På kartet er forskjellen noen få kilometer.
+- **Hull i en bane skjøtes.** Bane NOR fører hvert spor under én bane, så
+  der to baner deler spor får den ene et hull. Hovedbanen mangler 2,3 km ved
+  Kløfta, der sporet står under Gardermobanen. Hullet fylles med den
+  korteste veien langs sporene som ligger der, så banen tegnes hel. Lengden
+  regnes uten skjøtene.
+- **Vestfoldbanen har både ny og gammel trasé** mellom Nykirke og Barkåker,
+  som terrenglaget (`part_of` i `baner.json`).
+- **Lengden er sporet Bane NOR fører under navnet til banen**, uten
+  forbindelsessporene: Bergensbanen blir 371 km, Raumabanen 114 km og
+  Nordlandsbanen 726 km. Vestfoldbanen står med lengden langs den gamle
+  traseen.
+- **Navnene er Bane NORs**, også på engelsk. «Flåmsbanen», «Vestre linje»
+  og «Østre linje» godtas som svar.
+- **Bare banene det spørres om tegnes** på dette brettet, så alt spilleren
+  ser, kan være svaret. Jernbanen i terrenglaget, med godsbanene, vises når
+  den er slått på i innstillingene.
+- **Korte baner får en ring** der de er for små til å treffe, som små
+  kommuner. Flere av dem ligger tett rundt Oslo, og spilleren må gå nærmere
+  for å skille dem.
+
 ## Brettene
 
+- **Banene (21).** Se over.
 - **Byer og knutepunkter (62).** Stasjonen i hver by på kartet, altså den
   nærmeste innen 2,5 km fra sentrum av en by i N1000 (39). Stasjonene der to
   baner møtes (21), uten å regne banene som følger en eldre bane. Og de to
@@ -100,14 +140,15 @@ stasjonene på brettene per bane.
 ## På forsiden
 
 Temaet heter «Jernbane» og står nest sist i seksjonen «Norge», ved siden av
-«Vei». Flisen teller brett. Brettene sier «stasjoner», for det er dem det
-spørres om.
+«Vei». Flisen teller brett. «Banene» står først, og sier «baner». De andre
+brettene sier «stasjoner». «Plasser» finnes i temaet for stasjonenes
+skyld. Brettet med banene spilles som «Finn» når «Plasser» er valgt, som
+brett med flater gjør.
 
 ## Det som ikke er med
 
-- **Banene selv kan ikke spørres om.** En bane er en strek, og kartpakken
-  har bare flater og steder. Brettene per bane lærer bort hvor hver bane
-  går gjennom stasjonene på den.
+- **Godsbanene, museumsbanene og de nedlagte banene** kan ikke spørres om.
+- **Endestasjonene til en bane** står ikke i svaret, bare lengden.
 - **Rekkefølgen langs banen.** Spørsmålene kommer i tilfeldig rekkefølge,
   som på alle brett.
 - **Tall om stasjonene**, som reisende per år, høyde over havet eller

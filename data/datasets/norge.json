@@ -188,6 +188,14 @@
       "theme": "historie"
     },
     {
+      "id": "baner",
+      "name": {
+        "nb": "Banene",
+        "en": "The lines"
+      },
+      "level": "bane"
+    },
+    {
       "id": "stasjoner-knutepunkter",
       "name": {
         "nb": "Byer og knutepunkter",
@@ -285,6 +293,19 @@
       "backdrop": 1,
       "points": {
         "norge": ".cache/work/norge-stasjoner.geojson"
+      }
+    }
+  ],
+  "line_levels": [
+    {
+      "id": "bane",
+      "name": {
+        "nb": "Baner",
+        "en": "Railway lines"
+      },
+      "backdrop": 1,
+      "lines": {
+        "norge": ".cache/work/norge-baner.geojson"
       }
     }
   ],

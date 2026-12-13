@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
-"""Lager stasjonene som `kart-tools pack` leser, av Bane NORs banenettverk og
-rutedataene til Entur.
+"""Lager stasjonene og banene som `kart-tools pack` leser, av Bane NORs
+banenettverk og rutedataene til Entur.
 
 Banenettverket har alle stasjoner og holdeplasser som har funnes, også dem
 ingen tog stopper på lenger. Rutedataene sier hvor togene stopper i dag.
 Stasjonene i spillet er dem togene stopper på. Stedet og banen kommer fra
-Bane NOR, og navnet er det de reisende ser hos Entur.
+Bane NOR, og navnet er det de reisende ser hos Entur. Banene det spørres om
+er dem togene stopper langs.
 
 Valgene står i `data/datasets/POLICY-baner.md` og reglene i
 `data/datasets/baner.json`. Kjøres fra roten av repoet, etter at
@@ -13,6 +14,7 @@ Valgene står i `data/datasets/POLICY-baner.md` og reglene i
 """
 
 import csv
+import heapq
 import json
 import math
 import sys
@@ -36,6 +38,18 @@ IN_NORWAY = 2500
 # Så langt fra en stasjon kan en bane begynne og likevel regnes til den, i
 # meter.
 BEGINS_NEAR = 5000
+# En bane det spørres om har minst så mange stasjoner med tog, og er minst så
+# lang, i meter. Med bare de to i endene er det ikke sikkert at toget går der.
+ASKED_STATIONS = 3
+ASKED_LENGTH = 10_000
+# To spor møtes når endene ligger nærmere hverandre enn dette, i meter.
+JOINED = 25
+# Et hull i en bane skjøtes med sporet som ligger der når omveien er kortere
+# enn dette, i meter.
+BRIDGE = 10_000
+# Et hull uten spor i kilden blir stående når det er kortere enn dette, i
+# meter. Det synes ikke på kartet.
+HOLE = 100
 
 
 def slug(name):
@@ -113,28 +127,41 @@ def segment_distance(p, a, b):
 class Lines:
     """Sporene i drift, samlet per bane."""
 
-    def __init__(self, links):
+    def __init__(self, links, part_of):
         # Banene har en kode uten understrek, som DOVB. Korte forbindelsesspor
         # har koden til banen de går fra og banen de går til, som DOVB_RAUB,
         # og regnes til banen de fører til. Sidespor og terminaler har en
-        # annen ending og er ikke med.
+        # annen ending og er ikke med. `part_of` sier hvilken bane et spor
+        # hører til når koden ikke gjør det.
         self.names = {}
         for link in links:
             properties = link["properties"]
             if "_" not in properties["banekortnavn"]:
                 self.names[properties["banekortnavn"]] = properties["banenavn"]
+        self.part_of = {short: self.by_name(name) for short, name in part_of.items()}
+        shorts = {link["properties"]["banekortnavn"] for link in links}
+        for short in self.part_of:
+            if short not in shorts:
+                sys.exit(f"baner.json har sporet {short}, som ikke finnes")
         self.parts = []
+        # Lengden av sporet Bane NOR fører under navnet til banen, i meter.
+        self.length = dict.fromkeys(self.names, 0.0)
         for link in links:
-            code = self.code(link["properties"]["banekortnavn"])
+            short = link["properties"]["banekortnavn"]
+            code = self.code(short)
             if code is None:
                 continue
             for line in link["geometry"]["coordinates"]:
                 points = [(point[0], point[1]) for point in line]
                 xs, ys = [x for x, _ in points], [y for _, y in points]
                 self.parts.append((code, (min(xs), min(ys), max(xs), max(ys)), points))
+                if short == code:
+                    self.length[code] += sum(math.dist(a, b) for a, b in zip(points, points[1:]))
 
     def code(self, short):
         """Koden til banen et spor hører til, eller `None` for sidespor."""
+        if short in self.part_of:
+            return self.part_of[short]
         code = short.split("_")[-1]
         return code if code in self.names else None
 
@@ -161,12 +188,135 @@ class Lines:
         return found
 
 
+def bridged(links, lines, asked):
+    """Strekene til hver bane i `asked`, med hullene skjøtt.
+
+    Bane NOR fører hvert spor under én bane. Der to baner deler spor, eller
+    hovedsporet går gjennom et kryssingsspor med egen kode, får den ene et
+    hull. Hullet fylles med den korteste veien langs sporene i hele nettet
+    mellom de to bitene. Noen få steder mangler kilden noen meter spor, og
+    der blir hullet stående.
+    """
+    # Hvert punkt på hvert spor er et kryss i et nett, og to spor møtes der
+    # de har samme punkt. Et spor som ender inntil et annet, møter det der.
+    tracks = []
+    for link in links:
+        short = link["properties"]["banekortnavn"]
+        for line in link["geometry"]["coordinates"]:
+            tracks.append((short, [(point[0], point[1]) for point in line]))
+    ids = {}
+    place = []
+    nodes = []
+    for _, points in tracks:
+        row = []
+        for point in points:
+            key = (round(point[0], 1), round(point[1], 1))
+            if key not in ids:
+                ids[key] = len(place)
+                place.append(point)
+            row.append(ids[key])
+        nodes.append(row)
+    around = [[] for _ in place]
+    for row in nodes:
+        for a, b in zip(row, row[1:]):
+            step = math.dist(place[a], place[b])
+            around[a].append((b, step))
+            around[b].append((a, step))
+    cells = {}
+    for index, (x, y) in enumerate(place):
+        cells.setdefault((int(x // JOINED), int(y // JOINED)), []).append(index)
+    # Endene, og punktene på andre spor som ligger inntil dem.
+    beside = {}
+    for row in nodes:
+        for end in (row[0], row[-1]):
+            x, y = place[end]
+            cx, cy = int(x // JOINED), int(y // JOINED)
+            for dx in (-1, 0, 1):
+                for dy in (-1, 0, 1):
+                    for other in cells.get((cx + dx, cy + dy), []):
+                        step = math.dist(place[other], (x, y))
+                        if other != end and step <= JOINED:
+                            beside.setdefault(end, set()).add(other)
+                            around[end].append((other, step))
+                            around[other].append((end, step))
+
+    result = {}
+    for code in asked:
+        rows = [row for (short, _), row in zip(tracks, nodes) if lines.code(short) == code]
+        # Bitene banen består av: sporene som henger sammen. Hullene som blir
+        # stående, regnes som skjøtt.
+        piece = {node: node for row in rows for node in row}
+
+        def root(node):
+            while piece[node] != node:
+                piece[node] = piece[piece[node]]
+                node = piece[node]
+            return node
+
+        def join(a, b):
+            piece[root(a)] = root(b)
+
+        for row in rows:
+            for node in row[1:]:
+                join(row[0], node)
+        for end, others in beside.items():
+            for other in others:
+                if end in piece and other in piece:
+                    join(end, other)
+        ends = {row[i] for row in rows for i in (0, -1)}
+        while True:
+            pieces = {}
+            for node in piece:
+                pieces.setdefault(root(node), []).append(node)
+            if len(pieces) == 1:
+                break
+            # Den korteste veien fra den minste biten til en annen bit.
+            start = set(min(pieces.values(), key=len))
+            best = dict.fromkeys(start, 0.0)
+            came = {}
+            queue = [(0.0, node) for node in start]
+            heapq.heapify(queue)
+            reached = None
+            while queue:
+                far, node = heapq.heappop(queue)
+                if far > best.get(node, math.inf) or far > BRIDGE:
+                    continue
+                if node in piece and node not in start:
+                    reached = node
+                    break
+                for other, step in around[node]:
+                    if far + step < best.get(other, math.inf):
+                        best[other] = far + step
+                        came[other] = node
+                        heapq.heappush(queue, (far + step, other))
+            name = lines.names[code]
+            if reached is None:
+                gap, a, b = min(
+                    (math.dist(place[a], place[b]), a, b) for a in ends & start for b in ends - start
+                )
+                if gap > HOLE:
+                    sys.exit(f"{name} har en bit som ligger {gap:.0f} m fra resten, uten spor mellom")
+                print(f"  {name} har et hull på {gap:.0f} m i kilden")
+                join(a, b)
+                continue
+            path = [reached]
+            while path[-1] in came:
+                path.append(came[path[-1]])
+            print(f"  {name} skjøtes med {best[reached]:.0f} m spor fra andre baner")
+            for node in path:
+                piece.setdefault(node, node)
+                join(node, reached)
+            rows.append(path)
+        result[code] = [[place[node] for node in row] for row in rows]
+    return result
+
+
 def main():
     rules = json.loads(Path("data/datasets/baner.json").read_text())
     nodes = json.loads((WORK / "bane-stasjoner.geojson").read_text())["features"]
     links = json.loads((WORK / "bane-lenker.geojson").read_text())["features"]
     towns = json.loads((WORK / "norge-byer.geojson").read_text())["features"]
-    lines = Lines(links)
+    lines = Lines(links, rules["part_of"])
     parallel = {lines.by_name(name) for name in rules["parallel"]}
 
     # Omregningen til kartets koordinater skal treffe Bane NORs egne.
@@ -294,8 +444,46 @@ def main():
         for line in feature["properties"]["lines"]:
             per_line.setdefault(line, []).append(feature["properties"]["name_nb"])
     print(f"{path}: {len(stations)} stasjoner, {len(hubs)} knutepunkter, {len(per_line)} baner")
-    for line, members in sorted(per_line.items()):
-        print(f"  {line:28} {len(members):3}")
+
+    # Banene det spørres om: dem togene stopper langs. En bane som følger en
+    # eldre bane, kan ikke skilles fra den på kartet og er ikke med. Strekene
+    # er alle sporene til banen, slik de står i kilden, med hullene skjøtt.
+    # `build.sh` slår dem sammen og forenkler dem.
+    unasked = {lines.by_name(name) for name in rules["unasked"]}
+    asked = {}
+    for code, name in lines.names.items():
+        long = lines.length[code] >= ASKED_LENGTH
+        served = len(per_line.get(name, [])) >= ASKED_STATIONS
+        if code in unasked and not (long and served):
+            sys.exit(f"baner.json holder {name} utenfor, men den ville ikke vært med uansett")
+        if long and served and code not in unasked:
+            asked[code] = name
+    whole = bridged(links, lines, asked)
+    tracks = [
+        {
+            "type": "Feature",
+            "geometry": {"type": "MultiLineString", "coordinates": whole[code]},
+            "properties": {
+                "code": slug(name),
+                "name_nb": name,
+                "name_en": name,
+                "alt": "|".join(rules["alt"].get(name, [])),
+                "length": round(lines.length[code] / 1000, 1),
+            },
+        }
+        for code, name in sorted(asked.items(), key=lambda item: item[1])
+    ]
+    for name in rules["alt"]:
+        if name not in stations and name not in asked.values():
+            sys.exit(f"baner.json har andre navn på {name}, som verken er en stasjon eller en bane det spørres om")
+    track_path = WORK / "bane-linjer.geojson"
+    track_path.write_text(json.dumps({"type": "FeatureCollection", "features": tracks}, ensure_ascii=False) + "\n")
+
+    for line in sorted(lines.names.values()):
+        code = lines.by_name(line)
+        note = "spørres om" if code in asked else ""
+        print(f"  {line:28} {len(per_line.get(line, [])):3} stasjoner {lines.length[code] / 1000:6.1f} km  {note}")
+    print(f"{track_path}: {len(tracks)} baner det spørres om")
     for kind in ("møte", "by", "liste"):
         print(f"  knutepunkt ({kind}): {', '.join(sorted(name for name in hubs if hubs[name] == kind))}")
     renamed = sorted(f"{name} ({station['alt'][0]})" for name, station in stations.items() if station["alt"])
