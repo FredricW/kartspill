@@ -365,9 +365,9 @@ pub fn road_style(palette: &Palette, shown: Layers, class: RoadClass) -> Option<
 /// Svillene på jernbanen. De er det som skiller sporet fra veiene for den som
 /// ikke ser forskjell på fargene.
 pub const RAIL_TIES: Ties = Ties {
-    every: 9.0,
-    thick: 1.1,
-    reach: 4.6,
+    every: 10.0,
+    thick: 1.0,
+    reach: 4.0,
 };
 
 /// Så mange skjermpunkter bredt er hele kartet når veiene får full bredde.
