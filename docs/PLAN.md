@@ -230,6 +230,7 @@ Oppskrifter finnes bare i pipelinen. Appen leser alltid komplette kartpakker.
 | Kommune- og fylkesgrenser | Kartverket, «Administrative enheter kommuner» og «fylker» | CC BY 4.0 | Oppdateres årlig. Referansedato 2026-01-01. Fast nedlastingsadresse for GeoJSON i EPSG:25833. |
 | Eldre inndelinger | Kartverket, «Administrative enheter – historiske versjoner» | CC BY 4.0 | 37 datasett. Samlet per år for 1997–2018, og egne for kommuner og fylker for 2019–2026. |
 | Bydeler | Kartverket, «Statistiske enheter grunnkretser», og SSB Klass, klassifikasjon 103 | CC BY 4.0 og NLOD 2.0 | Lagt til 2026-12-13. 34 enheter i Oslo, Bergen og Stavanger, og brettene spør om 30 av dem. SSB har en tabell over hvilken bydel hver grunnkrets hører til. Kystlinjen er N250. De åtte bydelene Oslo får i 2028, er åtte enheter til, etter koblingstabellen fra Oslo kommune, som ikke oppgir lisens. |
+| Jernbane og stasjoner | Bane NOR, «Jernbane – Banenettverk», og rutedataene til Entur | NLOD | Lagt til 2026-12-13. Banenettverket er utgaven fra 6. mars 2025, med navn på banene og om de er i drift. Rutedataene sier hvilke stasjoner togene stopper på: 336. Togene på Ofotbanen står ikke i dem. Valgene står i `data/datasets/POLICY-baner.md`. |
 | Kystlinje og hav | Kartverket, N250 og N1000 Kartdata | Åpne data | N1000 har lagene `N1000_Arealdekke_omrade`, `N1000_Arealdekke_grense` og `N1000_AdministrativeOmråder_omrade`. Bare FGDB, GML, PostGIS og SOSI. |
 | Numre, navn og endringer over tid | SSB Klass, klassifikasjon 131 og 104 | SSBs vilkår, bekreftes i Fase 1 | API-et gir alle utgaver med gyldighetsdato og en endringstabell mellom to datoer. |
 | Landegrenser | Natural Earth 5.1.2, 1:10 mill. | Fritt, ingen vilkår | Siste utgivelse er fra mai 2022. |
@@ -364,6 +365,8 @@ pub struct Lod {
 
 **Steder ligger som egne nivåer.** Formatet som er bygd, har ikke feltet `points`. Et punktnivå er et vanlig nivå med `backdrop` satt til flatenivået som tegnes bak, og stedet til hvert punkt ligger i `anchors`. Da virker brett, spørsmål og svaralternativer likt for flater og steder.
 
+**Streker ligger også som egne nivåer.** Et linjenivå, som jernbanelinjene, har `backdrop` som et punktnivå og `lines` satt. Strekene til hver forekomst ligger i `MapGeometry::lines`, og etikettpunktet i `anchors` står midt på den lengste. En strek svares på med et trykk nær den eller ved å velge navnet. «Plasser» faller bort, for en strek har ikke ett sted å måle avstanden til. Spillskjermen tegner strekene selv, oppå kartet, i fargen til svaret.
+
 Valgene bak formatet:
 
 - **Koordinatene er heltall i et rutenett per kart**, lagret som forskjeller fra forrige punkt. postcard lagrer små tall i én byte, så filene blir små uten egen komprimering.
@@ -377,7 +380,7 @@ Mål for størrelse: høyst 8 MB per kartpakke. Trekantene er den største delen
 
 ### Terrenglag
 
-Høyde, skog og tettbebyggelse tegnes oppå flatene som hjelp til å kjenne seg igjen, og veiene som streker oppå dem igjen. De ligger i egne filer i `assets/terrain`, med samme oppbygning som en kartpakke: et hode, og innholdet serialisert med postcard.
+Høyde, skog og tettbebyggelse tegnes oppå flatene som hjelp til å kjenne seg igjen, og veiene og jernbanen som streker oppå dem igjen. De ligger i egne filer i `assets/terrain`, med samme oppbygning som en kartpakke: et hode, og innholdet serialisert med postcard.
 
 ```rust
 pub struct Terrain {
@@ -390,7 +393,7 @@ pub struct Region {
     pub maps: Vec<String>,       // kartene lagene passer til, som `datasett/kart`
     pub unit: f32,
     pub layers: Vec<Layer>,      // i den rekkefølgen de tegnes
-    pub roads: Vec<RoadLayer>,   // de minste veiene først
+    pub roads: Vec<RoadLayer>,   // de minste veiene først, jernbanen sist
 }
 
 pub struct Layer {
@@ -400,7 +403,7 @@ pub struct Layer {
 }
 
 pub struct RoadLayer {
-    pub class: RoadClass,        // Main eller Minor
+    pub class: RoadClass,        // Main, Minor eller Rail
     pub vertices: Vec<i32>,      // x og y, delta-kodet
     pub lines: Vec<u32>,         // antall punkter i hver vei
 }
@@ -411,6 +414,7 @@ pub struct RoadLayer {
 - **Høydelagene ligger oppå hverandre.** Et lag er alt land fra en høyde og oppover. Da møtes aldri to lag kant i kant, og det blir ingen sprekker mellom dem.
 - **Lagene er klippet mot landet når de bygges.** Rendereren trenger ingen maske.
 - **Veiene har to klasser.** Spilleren velger mellom ingen veier, hovedveiene og alle. Hovedveiene er forvalgt, for de er nok til å kjenne seg igjen og lar kartet være enkelt. Veinettet til veimodusen ligger for seg i kartpakken, for det må henge sammen og ha ferjene med. Veiene her er bare til å se på, og er forenklet mer.
+- **Jernbanen er en tredje klasse streker.** Den tegnes med sviller på tvers, så den skiller seg fra veiene på formen og ikke bare på fargen. Svillene ligger fast på kartet, og avstanden mellom dem dobles og halveres med målestokken (`kart_render::Ties`). Den har sin egen bryter og er slått av til vanlig. Brett som spør om stasjoner viser den uansett, for stasjonene ligger langs den. Stasjonene selv er steder i kartpakken.
 
 Valgene i dataene står i `data/terrain/POLICY-terreng.md`.
 

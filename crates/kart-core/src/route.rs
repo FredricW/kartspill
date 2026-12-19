@@ -312,6 +312,7 @@ mod tests {
                     link(RoadCategory::County, 40, shortcut),
                 ],
             }),
+            lines: vec![],
         };
         RoadNetwork::from_map(&geometry).unwrap()
     }

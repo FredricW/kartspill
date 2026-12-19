@@ -34,6 +34,8 @@ pub(crate) enum Theme {
     Glaciers,
     /// Steder der noe skjedde, spurt etter med et spørsmål.
     Events,
+    /// Jernbanestasjonene, med banene tegnet på kartet.
+    Stations,
     Route,
     Countries,
     Capitals,
@@ -42,7 +44,7 @@ pub(crate) enum Theme {
 }
 
 impl Theme {
-    const NORWAY: [Self; 13] = [
+    const NORWAY: [Self; 14] = [
         Self::Counties,
         Self::Municipalities,
         Self::CountyArms,
@@ -55,6 +57,8 @@ impl Theme {
         Self::Islands,
         Self::Glaciers,
         Self::Events,
+        // Jernbanen og veien står sammen til slutt.
+        Self::Stations,
         Self::Route,
     ];
     const WORLD: [Self; 3] = [Self::Countries, Self::Capitals, Self::Flags];
@@ -103,6 +107,7 @@ impl Theme {
             "bydel" => Self::Districts,
             "fjell" => Self::Mountains,
             "hendelse" => Self::Events,
+            crate::STATION_LEVEL | crate::RAILWAY_LEVEL => Self::Stations,
             "land" => Self::Countries,
             "hovedstad" => Self::Capitals,
             _ => match board.id.split('-').next()? {
@@ -130,6 +135,7 @@ impl Theme {
             Self::Islands => lang.pick("Øyer", "Islands"),
             Self::Glaciers => lang.pick("Isbreer", "Glaciers"),
             Self::Events => lang.pick("Hendelser", "Events"),
+            Self::Stations => lang.pick("Jernbane", "Railways"),
             Self::Route => lang.pick("Vei", "Road"),
             Self::Countries => lang.pick("Land", "Countries"),
             Self::Capitals => lang.pick("Hovedsteder", "Capitals"),
@@ -151,6 +157,7 @@ impl Theme {
             Self::Islands => &icon::ISLANDS,
             Self::Glaciers => &icon::GLACIERS,
             Self::Events => &icon::EVENTS,
+            Self::Stations => &icon::STATIONS,
             Self::Route => &icon::ROUTE,
             Self::Countries => &icon::COUNTRIES,
             Self::Capitals => &icon::CAPITALS,
@@ -173,6 +180,7 @@ impl Theme {
             Self::Islands => (0xc3e88d, 0x56781a),
             Self::Glaciers => (0xb4f9f8, 0x4a7d92),
             Self::Events => (0xffb86b, 0xa8501c),
+            Self::Stations => (0xc0caf5, 0x4a5578),
             Self::Route => (0xf7768e, 0xc23a50),
             Self::Countries => (0x9ece6a, 0x2f7d3a),
             Self::Capitals => (0xff86d0, 0xb02a86),
@@ -292,6 +300,12 @@ impl App {
                 let what = match theme {
                     Theme::Route if board.level == 0 => lang.pick("kommuner", "municipalities"),
                     Theme::Route => lang.pick("steder", "places"),
+                    // Temaet heter etter jernbanen, og brettene spør om
+                    // banene eller stasjonene.
+                    Theme::Stations if pack.levels[board.level as usize].lines => {
+                        lang.pick("baner", "lines")
+                    }
+                    Theme::Stations => lang.pick("stasjoner", "stations"),
                     _ => theme.title(lang),
                 };
                 let config = SessionConfig {

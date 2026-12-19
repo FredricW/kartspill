@@ -43,6 +43,18 @@ struct LineInstance {
     color: [u8; 4],
 }
 
+/// Et linjestykke i jernbanen. Svillene ligger med fast avstand langs
+/// sporet, så stykket må vite hvor langt ute på sporet det begynner.
+#[repr(C)]
+#[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
+struct RailInstance {
+    segment: [f32; 4],
+    width: f32,
+    color: [u8; 4],
+    /// Avstanden langs sporet til der stykket begynner, i kartenheter.
+    along: f32,
+}
+
 #[repr(C)]
 #[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
 struct OutlineInstance {
@@ -82,6 +94,10 @@ struct Globals {
     glint_radius: f32,
     glint_width: f32,
     road_width: f32,
+    tie_period: f32,
+    tie_fade: f32,
+    tie_thick: f32,
+    tie_reach: f32,
     /// Fyller ut til størrelsen skyggeren regner med.
     padding: f32,
 }
@@ -193,6 +209,44 @@ impl RoadThinning {
     }
 }
 
+/// Svillene som tegnes på tvers av jernbanen. De gjør at sporet skiller seg
+/// fra veiene på formen, og ikke bare på fargen.
+///
+/// Svillene ligger fast på kartet, så de følger med når kartet flyttes og
+/// zoomes. Avstanden mellom dem dobles og halveres med målestokken, og
+/// annenhver sville tones ut og inn i overgangen.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Ties {
+    /// Den største avstanden mellom to sviller, i skjermpunkter. På det
+    /// tetteste ligger de halvparten så langt fra hverandre.
+    pub every: f32,
+    /// Hvor tykk en sville er langs sporet, i skjermpunkter.
+    pub thick: f32,
+    /// Hvor lang en sville er på tvers av sporet, i skjermpunkter.
+    pub reach: f32,
+}
+
+impl Ties {
+    /// Ingen sviller: jernbanen tegnes som en vei.
+    pub const NONE: Self = Self {
+        every: 1.0,
+        thick: 0.0,
+        reach: 0.0,
+    };
+
+    /// Avstanden mellom svillene i kartenheter når kameraet har `scale`
+    /// skjermpunkter per kartenhet, og hvor mye annenhver sville er tonet ut,
+    /// fra 0 til 1. Når de er helt borte, dobles avstanden.
+    pub fn spacing(self, scale: f32) -> (f32, f32) {
+        let level = (self.every.max(f32::MIN_POSITIVE) / scale.max(f32::MIN_POSITIVE)).log2();
+        let step = level.floor();
+        // Svillene står lenge før de tones ut, så de fleste målestokker
+        // viser dem like sterke.
+        let fade = ((level - step - 0.5) * 2.0).clamp(0.0, 1.0);
+        (step.exp2(), fade)
+    }
+}
+
 /// Hvor langt kartet er kommet i å samle seg. Brikkene glir på plass i en
 /// bølge fra `origin` og utover, og grensene og terrenget tegnes inn bak dem.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -218,6 +272,7 @@ pub struct MapRenderer {
     fill_pipeline: wgpu::RenderPipeline,
     line_pipeline: wgpu::RenderPipeline,
     road_pipeline: wgpu::RenderPipeline,
+    rail_pipeline: wgpu::RenderPipeline,
     outline_pipeline: wgpu::RenderPipeline,
     bind_group_layout: wgpu::BindGroupLayout,
     fade_layout: wgpu::BindGroupLayout,
@@ -236,7 +291,10 @@ pub struct MapRenderer {
     terrain: Option<TerrainScene>,
     /// Linjestykkene i veiene, og hvor mange de er.
     roads: Option<(wgpu::Buffer, u32)>,
+    /// Linjestykkene i jernbanen, og hvor mange de er.
+    rails: Option<(wgpu::Buffer, u32)>,
     road_thinning: RoadThinning,
+    ties: Ties,
     resolved: Option<Resolved>,
 }
 
@@ -446,6 +504,18 @@ impl MapRenderer {
         })];
         let line_pipeline = pipeline("map lines", "vs_line", "fs_line", &line_buffers);
         let road_pipeline = pipeline("map roads", "vs_road", "fs_line", &line_buffers);
+        let rail_pipeline = pipeline(
+            "map rails",
+            "vs_rail",
+            "fs_rail",
+            &[Some(wgpu::VertexBufferLayout {
+                array_stride: size_of::<RailInstance>() as u64,
+                step_mode: wgpu::VertexStepMode::Instance,
+                attributes: &wgpu::vertex_attr_array![
+                    0 => Float32x4, 1 => Float32, 2 => Unorm8x4, 3 => Float32
+                ],
+            })],
+        );
         let outline_pipeline = pipeline(
             "map outline",
             "vs_outline",
@@ -533,6 +603,7 @@ impl MapRenderer {
             fill_pipeline,
             line_pipeline,
             road_pipeline,
+            rail_pipeline,
             outline_pipeline,
             bind_group_layout,
             fade: FadeScene::new(device, &fade_layout, &fade_sampler, None),
@@ -548,7 +619,9 @@ impl MapRenderer {
             scene: None,
             terrain: None,
             roads: None,
+            rails: None,
             road_thinning: RoadThinning::NONE,
+            ties: Ties::NONE,
             resolved,
         }
     }
@@ -816,12 +889,13 @@ impl MapRenderer {
         terrain.visible = colors.iter().map(|color| color[3] > 0).collect();
     }
 
-    /// Laster opp veiene som tegnes oppå terrenglagene og under grensene,
-    /// eller fjerner dem. `style` sier hvordan veiene i hver klasse tegnes,
-    /// og `None` for dem som ikke skal tegnes. Fargen skal være dekkende:
-    /// linjestykkene ligger oppå hverandre der veien svinger, så en
-    /// gjennomsiktig strek ville blitt ujevn. Bredden er den veiene har på
-    /// nært hold, og `thinning` sier hvordan de tynnes lenger unna. Det
+    /// Laster opp veiene og jernbanen som tegnes oppå terrenglagene og under
+    /// grensene, eller fjerner dem. `style` sier hvordan strekene i hver
+    /// klasse tegnes, og `None` for dem som ikke skal tegnes. Fargen skal
+    /// være dekkende: linjestykkene ligger oppå hverandre der veien svinger,
+    /// så en gjennomsiktig strek ville blitt ujevn. Bredden er den veiene har
+    /// på nært hold, og `thinning` sier hvordan de tynnes lenger unna.
+    /// Jernbanen ligger øverst og får `ties` på tvers. Tynningen og svillene
     /// gjelder fra neste [`Self::set_camera`].
     pub fn set_roads(
         &mut self,
@@ -829,9 +903,12 @@ impl MapRenderer {
         terrain: Option<&LoadedTerrain>,
         style: impl Fn(RoadClass) -> Option<LineStyle>,
         thinning: RoadThinning,
+        ties: Ties,
     ) {
         self.road_thinning = thinning;
+        self.ties = ties;
         let mut lines: Vec<LineInstance> = Vec::new();
+        let mut rails: Vec<RailInstance> = Vec::new();
         let roads = terrain.map_or(&[][..], |terrain| &terrain.roads);
         for (class, range) in roads {
             let Some(style) = style(*class) else {
@@ -841,11 +918,22 @@ impl MapRenderer {
             let segments = terrain
                 .and_then(|terrain| terrain.road_segments.get(range))
                 .unwrap_or_default();
-            lines.extend(segments.iter().map(|&segment| LineInstance {
-                segment,
-                width: style.width,
-                color: style.color,
-            }));
+            if *class == RoadClass::Rail {
+                rails.extend(segments.iter().zip(distances_along(segments)).map(
+                    |(&segment, along)| RailInstance {
+                        segment,
+                        width: style.width,
+                        color: style.color,
+                        along,
+                    },
+                ));
+            } else {
+                lines.extend(segments.iter().map(|&segment| LineInstance {
+                    segment,
+                    width: style.width,
+                    color: style.color,
+                }));
+            }
         }
         self.roads = (!lines.is_empty()).then(|| {
             (
@@ -856,6 +944,17 @@ impl MapRenderer {
                     wgpu::BufferUsages::VERTEX,
                 ),
                 lines.len() as u32,
+            )
+        });
+        self.rails = (!rails.is_empty()).then(|| {
+            (
+                buffer(
+                    device,
+                    "map rails",
+                    bytemuck::cast_slice(&rails),
+                    wgpu::BufferUsages::VERTEX,
+                ),
+                rails.len() as u32,
             )
         });
     }
@@ -931,6 +1030,7 @@ impl MapRenderer {
     /// skjermpunkter til fysiske piksler.
     pub fn set_camera(&self, queue: &wgpu::Queue, camera: &Camera, pixels_per_point: f32) {
         let outline = self.outline_style;
+        let (tie_period, tie_fade) = self.ties.spacing(camera.scale);
         let globals = Globals {
             center: camera.center,
             clip_per_unit: [
@@ -970,6 +1070,10 @@ impl MapRenderer {
             glint_radius: self.glint.radius,
             glint_width: self.glint.width.max(f32::MIN_POSITIVE),
             road_width: self.road_thinning.width_at(camera.scale),
+            tie_period,
+            tie_fade,
+            tie_thick: self.ties.thick,
+            tie_reach: self.ties.reach,
             padding: 0.0,
         };
         queue.write_buffer(&self.globals, 0, bytemuck::bytes_of(&globals));
@@ -1104,8 +1208,9 @@ impl MapRenderer {
         }
         // Veiene ligger under grensene, som er det spillet spør om.
         let roads = self.roads.iter().map(|roads| (&self.road_pipeline, roads));
+        let rails = self.rails.iter().map(|rails| (&self.rail_pipeline, rails));
         let borders = scene.lines.iter().map(|lines| (&self.line_pipeline, lines));
-        for (pipeline, (lines, count)) in roads.chain(borders) {
+        for (pipeline, (lines, count)) in roads.chain(rails).chain(borders) {
             pass.set_pipeline(pipeline);
             pass.set_vertex_buffer(0, lines.slice(..));
             pass.draw(0..6, 0..*count);
@@ -1118,6 +1223,22 @@ impl MapRenderer {
             pass.draw(0..6, 0..*count);
         }
     }
+}
+
+/// Hvor langt ute på streken sin hvert linjestykke begynner. Et stykke som
+/// begynner der det forrige sluttet, hører til samme strek.
+fn distances_along(segments: &[[f32; 4]]) -> impl Iterator<Item = f32> + '_ {
+    let mut along = 0.0;
+    let mut end: Option<[f32; 2]> = None;
+    segments.iter().map(move |&[ax, ay, bx, by]| {
+        if end != Some([ax, ay]) {
+            along = 0.0;
+        }
+        let from = along;
+        along += (bx - ax).hypot(by - ay);
+        end = Some([bx, by]);
+        from
+    })
 }
 
 impl FadeScene {
@@ -1267,5 +1388,41 @@ mod tests {
         assert_eq!(thinning.width_at(0.01), 0.4);
         assert_eq!(thinning.width_at(0.0), 0.4);
         assert_eq!(RoadThinning::NONE.width_at(0.01), 1.0);
+    }
+
+    #[test]
+    fn ties_keep_their_distance_on_the_screen_as_the_map_zooms() {
+        let ties = Ties {
+            every: 8.0,
+            thick: 1.0,
+            reach: 4.0,
+        };
+        let mut scale = 0.001;
+        while scale < 10.0 {
+            let (period, fade) = ties.spacing(scale);
+            let shown = period * scale;
+            assert!(shown > 4.0 - 1e-3 && shown <= 8.0 + 1e-3, "{shown}");
+            assert!((0.0..=1.0).contains(&fade));
+            scale *= 1.07;
+        }
+        // Rett før avstanden dobles, er annenhver sville borte. Rett etter
+        // står alle, og de er de samme som sto igjen.
+        let (before, fading) = ties.spacing(1.0 / 1.999);
+        let (after, standing) = ties.spacing(1.0 / 2.001);
+        assert_eq!((before * 2.0, after), (16.0, 16.0));
+        assert!(fading > 0.99 && standing == 0.0);
+    }
+
+    #[test]
+    fn a_rail_segment_knows_how_far_along_its_line_it_begins() {
+        let segments = [
+            [0.0, 0.0, 3.0, 4.0],
+            [3.0, 4.0, 3.0, 10.0],
+            // En ny strek begynner et annet sted.
+            [20.0, 0.0, 21.0, 0.0],
+            [21.0, 0.0, 25.0, 0.0],
+        ];
+        let along: Vec<f32> = distances_along(&segments).collect();
+        assert_eq!(along, [0.0, 5.0, 0.0, 1.0]);
     }
 }

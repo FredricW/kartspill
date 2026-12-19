@@ -10,13 +10,13 @@ use serde::{Deserialize, Serialize};
 use crate::projection::Projection;
 
 pub const MAGIC: &[u8; 8] = b"KARTPACK";
-pub const FORMAT_VERSION: u16 = 8;
+pub const FORMAT_VERSION: u16 = 9;
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Pack {
     pub meta: PackMeta,
     /// Nivå 0 er minste enhet. Deretter kommer grupperinger av nivået under,
-    /// og til slutt punktnivåer, som har [`Level::backdrop`].
+    /// og til slutt punkt- og linjenivåer, som har [`Level::backdrop`].
     pub levels: Vec<Level>,
     pub maps: Vec<MapGeometry>,
     pub boards: Vec<Board>,
@@ -54,10 +54,13 @@ pub struct Level {
     pub id: String,
     pub name: Names,
     pub features: Vec<Feature>,
-    /// Satt for punktnivåer, der forekomstene er steder og ikke flater.
-    /// Verdien er flatenivået som tegnes bak punktene. Stedet til hvert
-    /// punkt ligger i [`MapGeometry::anchors`].
+    /// Satt for punkt- og linjenivåer, der forekomstene er steder eller
+    /// streker og ikke flater. Verdien er flatenivået som tegnes bak dem.
+    /// Stedet til hvert punkt ligger i [`MapGeometry::anchors`].
     pub backdrop: Option<u32>,
+    /// Forekomstene er streker, som jernbanelinjer. Strekene ligger i
+    /// [`MapGeometry::lines`], og etikettpunktet står midt på streken.
+    pub lines: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -83,6 +86,8 @@ pub struct Facts {
     pub area: Option<f32>,
     /// Meter over havet.
     pub height: Option<u16>,
+    /// Kilometer, for en strek som en jernbanelinje.
+    pub length: Option<f32>,
     pub capital: Option<Names>,
     /// Områdene forekomsten ligger i, for eksempel fylker. Det den har mest
     /// av seg i, står først.
@@ -147,6 +152,25 @@ pub struct MapGeometry {
     pub anchors: Vec<Vec<[f32; 2]>>,
     /// Veinettet, hvis kartet har ett. Se [`crate::route`].
     pub roads: Option<Roads>,
+    /// Strekene til linjenivåene. Se [`Level::lines`].
+    pub lines: Vec<Lines>,
+}
+
+/// Strekene på ett linjenivå. En forekomst kan ha flere, som en bane med en
+/// sidelinje.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Lines {
+    pub level: u32,
+    /// x og y for alle strekene etter hverandre, delta-kodet.
+    pub vertices: Vec<i32>,
+    pub parts: Vec<LinePart>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LinePart {
+    /// Indeks i nivået.
+    pub feature: u32,
+    pub vertex_count: u32,
 }
 
 /// Et veinett som lenker mellom kryss. To lenker møtes der de har samme
@@ -291,7 +315,7 @@ impl Pack {
     }
 
     /// Pakken uten geometri: navn, nivåer og brett, men ingen flater, grenser,
-    /// etikettpunkt eller veier. Det er nok til å vise menyene. På web ligger
+    /// etikettpunkt, veier eller streker. Det er nok til å vise menyene. På web ligger
     /// katalogen i appen, og hele pakken hentes etterpå.
     pub fn catalog(&self) -> Self {
         Self {
@@ -312,6 +336,7 @@ impl Pack {
                         vertices: Vec::new(),
                         links: Vec::new(),
                     }),
+                    lines: Vec::new(),
                 })
                 .collect(),
             boards: self.boards.clone(),
@@ -405,6 +430,7 @@ pub(crate) mod tests {
                     },
                 ],
                 backdrop: None,
+                lines: false,
             }],
             maps: vec![MapGeometry {
                 id: "test".into(),
@@ -423,6 +449,7 @@ pub(crate) mod tests {
                 }],
                 anchors: vec![vec![[5.0, 5.0], [15.0, 5.0]]],
                 roads: None,
+                lines: Vec::new(),
             }],
             boards: vec![Board {
                 id: "alle".into(),

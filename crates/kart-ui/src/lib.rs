@@ -78,6 +78,8 @@ pub struct Layers {
     pub forest: bool,
     pub urban: bool,
     pub roads: Roads,
+    /// Jernbanen. Brett som spør om stasjoner viser den uansett.
+    pub rails: bool,
 }
 
 impl Default for Layers {
@@ -87,13 +89,32 @@ impl Default for Layers {
             forest: false,
             urban: false,
             roads: Roads::default(),
+            rails: false,
         }
     }
 }
 
 impl Layers {
     pub fn any(self) -> bool {
-        self.elevation || self.forest || self.urban || self.roads != Roads::Off
+        self.elevation || self.forest || self.urban || self.roads != Roads::Off || self.rails
+    }
+
+    /// Om strekene i en klasse vises: veiene etter [`Roads`], og jernbanen
+    /// for seg.
+    pub fn shows(self, class: RoadClass) -> bool {
+        match class {
+            RoadClass::Rail => self.rails,
+            class => self.roads.shows(class),
+        }
+    }
+
+    /// Lagene et brett tegnes med. Et brett som spør om stasjoner viser
+    /// alltid jernbanen, for stasjonene ligger langs den.
+    pub fn on_board(self, pack: &Pack, board: usize) -> Self {
+        Self {
+            rails: self.rails || has_stations(pack, board),
+            ..self
+        }
     }
 }
 
@@ -108,12 +129,12 @@ pub enum Roads {
 }
 
 impl Roads {
-    /// Om veiene i en klasse vises.
+    /// Om veiene i en klasse vises. Jernbanen er ingen vei.
     pub fn shows(self, class: RoadClass) -> bool {
-        match self {
-            Self::Off => false,
-            Self::Main => class == RoadClass::Main,
-            Self::All => true,
+        match (self, class) {
+            (Self::Off, _) | (_, RoadClass::Rail) => false,
+            (Self::Main, class) => class == RoadClass::Main,
+            (Self::All, _) => true,
         }
     }
 }
@@ -399,7 +420,8 @@ impl App {
             .boards
             .get(board)
             .and_then(|board| pack.maps.get(board.map as usize));
-        if let Some(map) = map.filter(|_| self.settings.layers.any()) {
+        let layers = self.settings.layers.on_board(pack, board);
+        if let Some(map) = map.filter(|_| layers.any()) {
             let fits =
                 |terrain: &Terrain| terrain.region_for(&pack.meta.dataset, &map.id).is_some();
             let terrain = self.terrain.iter().enumerate();
@@ -529,7 +551,7 @@ impl App {
     /// Terrenglagene til kartet et brett spilles på, pakket ut. Når alle
     /// lagene er slått av, lastes ingenting.
     fn terrain_for(&self, pack: &Pack, board: usize) -> Option<Arc<LoadedTerrain>> {
-        if !self.settings.layers.any() {
+        if !self.settings.layers.on_board(pack, board).any() {
             return None;
         }
         let map = pack.maps.get(pack.boards.get(board)?.map as usize)?;
@@ -943,6 +965,17 @@ impl App {
                     });
                     ui.label(egui::RichText::new(about).small().color(palette.ink_soft));
                 }
+                if self.terrain.iter().any(Terrain::has_rails) {
+                    ui.add_space(10.0);
+                    let name = lang.pick("Jernbane", "Railways");
+                    let rails = &mut self.settings.layers.rails;
+                    switch(ui, palette, name, rails, &[palette.rail]);
+                    let about = self.only_in(Terrain::has_rails, lang).unwrap_or_else(|| {
+                        lang.pick("Sporene det går tog på", "The tracks trains run on")
+                            .to_string()
+                    });
+                    ui.label(egui::RichText::new(about).small().color(palette.ink_soft));
+                }
             });
 
             ui.add_space(4.0);
@@ -1234,17 +1267,30 @@ fn text_width(ui: &egui::Ui, text: impl Into<egui::WidgetText>) -> f32 {
     galley.size().x
 }
 
-/// Om brettet spør om steder og ikke flater. Bare steder kan få en nål.
+/// Om brettet spør om steder, og ikke flater eller streker. Bare steder kan
+/// få en nål.
 fn has_places(pack: &Pack, board: usize) -> bool {
     pack.boards
         .get(board)
         .and_then(|board| pack.levels.get(board.level as usize))
-        .is_some_and(|level| level.backdrop.is_some())
+        .is_some_and(|level| level.backdrop.is_some() && !level.lines)
 }
 
-/// Modusen et brett spilles i når spilleren har valgt `mode`. En flate har
-/// ikke ett sted å måle avstanden til, så et brett med flater spilles som
-/// «Finn» når «Plasser» er valgt.
+/// Nivåene i en pakke med jernbanestasjoner og jernbanelinjer.
+const STATION_LEVEL: &str = "stasjon";
+const RAILWAY_LEVEL: &str = "bane";
+
+/// Om brettet spør om jernbanestasjoner.
+fn has_stations(pack: &Pack, board: usize) -> bool {
+    pack.boards
+        .get(board)
+        .and_then(|board| pack.levels.get(board.level as usize))
+        .is_some_and(|level| level.id == STATION_LEVEL)
+}
+
+/// Modusen et brett spilles i når spilleren har valgt `mode`. En flate eller
+/// en strek har ikke ett sted å måle avstanden til, så et slikt brett spilles
+/// som «Finn» når «Plasser» er valgt.
 fn playable(pack: &Pack, board: usize, mode: Mode) -> Mode {
     match mode {
         Mode::Pin if !has_places(pack, board) => Mode::Find,
@@ -1420,6 +1466,60 @@ mod tests {
         run(&mut app, &ctx, &mut time, 0.6, vec![button(pos, false)]);
         assert!(app.opening.is_none() && !app.skipping);
         assert!(matches!(app.screen, Screen::Home));
+    }
+
+    #[test]
+    fn a_board_of_lines_is_found_and_named_but_never_pinned() {
+        use crate::emblem::tests::folder;
+        let packs = folder("packs", |bytes| Pack::decode(bytes).unwrap());
+        let mut lines = 0;
+        for pack in &packs {
+            for (index, board) in pack.boards.iter().enumerate() {
+                if !pack.levels[board.level as usize].lines {
+                    continue;
+                }
+                assert!(!has_places(pack, index));
+                assert_eq!(playable(pack, index, Mode::Pin), Mode::Find);
+                assert_eq!(playable(pack, index, Mode::Name), Mode::Name);
+                // Banene står sammen med stasjonene på forsiden.
+                assert_eq!(home::Theme::of(pack, board), Some(home::Theme::Stations));
+                lines += 1;
+            }
+        }
+        assert!(lines > 0, "ingen brett spør om streker");
+    }
+
+    #[test]
+    fn a_station_board_shows_the_railway_whatever_the_settings_say() {
+        use crate::emblem::tests::folder;
+        let packs = folder("packs", |bytes| Pack::decode(bytes).unwrap());
+        let off = Layers {
+            elevation: false,
+            roads: Roads::Off,
+            ..Layers::default()
+        };
+        assert!(!off.any());
+        let mut stations = 0;
+        for pack in &packs {
+            for board in 0..pack.boards.len() {
+                let shown = off.on_board(pack, board);
+                assert_eq!(shown.rails, has_stations(pack, board));
+                // Ingenting annet slås på.
+                assert_eq!(
+                    Layers {
+                        rails: false,
+                        ..shown
+                    },
+                    off
+                );
+                stations += usize::from(shown.rails);
+            }
+        }
+        assert!(stations > 0, "ingen brett spør om stasjoner");
+        // Den som har slått jernbanen på, ser den på alle brett.
+        let on = Layers { rails: true, ..off };
+        assert!(on.on_board(&packs[0], 0).rails);
+        assert!(on.shows(RoadClass::Rail) && !on.shows(RoadClass::Main));
     }
 
     #[test]
