@@ -10,7 +10,7 @@ use kart_core::fade::Fade;
 use kart_core::game::{Action, Clue, Effect, FULL_POINTS, Mode, Phase, Session, SessionConfig};
 use kart_core::geo::segment_distance;
 use kart_core::graticule::{self, Axis, Circle};
-use kart_core::journey::Journey;
+use kart_core::journey::{Journey, OFF_ROUTE};
 use kart_core::map::{LoadedLines, LoadedMap};
 use kart_core::outline::{self, Ring};
 use kart_core::pack::{Pack, Precision, Section, Side, Story};
@@ -95,6 +95,11 @@ const HURRY: f32 = 5.0;
 const DWELL_SECONDS: f64 = 1.0;
 const LATE_DWELL_SECONDS: f64 = 2.2;
 const TRAIN_RADIUS: f32 = 7.0;
+/// Med den virkelige posisjonen: spilleren er framme ved et stopp så mange
+/// meter før det, for posisjonen er ikke nøyaktig og en stasjon er lang.
+/// Toget på kartet glir mot posisjonen så fort, per sekund.
+const ARRIVE_METERS: f32 = 150.0;
+const LIVE_EASE: f32 = 2.0;
 
 /// Nummererer det som sendes til skjermkortet. Rendereren laster opp når
 /// nummeret er nytt, så en opplasting ikke går tapt om egui forkaster et bilde.
@@ -324,6 +329,14 @@ pub struct Game {
     minimap: Minimap,
 }
 
+/// Det en runde går langs: ruten brettet er laget for, og reisen herfra når
+/// runden følger den virkelige posisjonen.
+#[derive(Default)]
+pub(crate) struct Along {
+    pub route: Option<Arc<Route>>,
+    pub live: Option<Journey>,
+}
+
 /// Toget eller bilen i «Reise». Strekningen det er på, er strekningen til
 /// spørsmålet som stilles: fra stoppet før til stoppet det spørres om.
 struct Travel {
@@ -334,6 +347,19 @@ struct Travel {
     arrived: bool,
     /// Kameraet følger toget til spilleren flytter kartet selv.
     follow: bool,
+    /// Satt når toget følger den virkelige posisjonen og ikke en klokke.
+    live: Option<Live>,
+}
+
+/// Der spilleren er på reisen, etter posisjonen fra enheten.
+struct Live {
+    /// Hvor langt langs reisen posisjonen er. Den går bare framover, så en
+    /// posisjon som hopper litt tilbake ikke flytter toget.
+    target: Option<f32>,
+    /// Der toget på kartet er. Det glir mot `target`.
+    shown: f32,
+    /// Hvor langt fra streken den siste posisjonen var, i meter.
+    away: f32,
 }
 
 impl Travel {
@@ -357,6 +383,9 @@ impl Travel {
     /// og bremser inn mot det neste.
     fn along(&self, leg: usize) -> f32 {
         let (from, to) = self.leg(leg);
+        if let Some(live) = &self.live {
+            return live.shown.clamp(from, to);
+        }
         let t = smooth(0.0, 1.0, self.clock / self.seconds(leg));
         from + (to - from) * t
     }
@@ -370,8 +399,9 @@ impl Game {
         config: SessionConfig,
         typing: bool,
         gallery: &Gallery,
-        route: Option<Arc<Route>>,
+        along: Along,
     ) -> Option<Self> {
+        let Along { route, live } = along;
         let mut config = config;
         let board = pack.boards.get(config.board)?;
         let level = board.level;
@@ -395,10 +425,12 @@ impl Game {
                 .any(|&feature| features[feature as usize].facts.story.is_some())
         };
         let map = Arc::new(LoadedMap::from_pack(&pack, board.map as usize)?);
-        let journey = match config.mode {
-            Mode::Journey => {
-                let line = route.as_deref().map(|route| route.points.as_slice());
-                Journey::for_board(&pack, config.board, line, &map)
+        let is_live = live.is_some();
+        let journey = match (config.mode, live) {
+            // Reisen herfra, funnet fra posisjonen. Se [`Locator`].
+            (Mode::Journey, Some(live)) => Some(live),
+            (Mode::Journey, None) => {
+                board_journey(&pack, config.board, route.as_deref(), &map)
                     // En bane kan reises fra hvor som helst og begge veier. En
                     // rute går fra der den er planlagt fra.
                     .map(|journey| journey.trip(config.count, config.seed, route.is_none()))
@@ -604,6 +636,11 @@ impl Game {
                 clock: 0.0,
                 arrived: false,
                 follow: true,
+                live: is_live.then_some(Live {
+                    target: None,
+                    shown: 0.0,
+                    away: 0.0,
+                }),
             }),
             points,
             lines,
@@ -678,6 +715,44 @@ impl Game {
     fn route(&self) -> Option<&Route> {
         let hidden = self.session.config.mode == Mode::Pin;
         self.route.as_deref().filter(|_| !hidden)
+    }
+
+    /// Posisjonen til enheten, som lengde- og breddegrad. Den flytter toget
+    /// når runden følger den virkelige posisjonen.
+    pub fn set_position(&mut self, geo: [f64; 2]) {
+        let board = &self.pack.boards[self.session.config.board];
+        let at = self.pack.maps[board.map as usize]
+            .projection
+            .to_map(geo[0], geo[1]);
+        let Some(travel) = &mut self.travel else {
+            return;
+        };
+        let (away, along) = travel.journey.locate(at);
+        let Some(live) = &mut travel.live else {
+            return;
+        };
+        live.away = away;
+        if away > OFF_ROUTE {
+            return;
+        }
+        if live.target.is_none() {
+            live.shown = along;
+        }
+        live.target = Some(live.target.map_or(along, |target| target.max(along)));
+    }
+
+    /// Runden følger den virkelige posisjonen.
+    pub fn is_live(&self) -> bool {
+        self.travel
+            .as_ref()
+            .is_some_and(|travel| travel.live.is_some())
+    }
+
+    /// Hvor langt unna reisen spilleren er, i meter, når posisjonen er for
+    /// langt fra den til å flytte toget.
+    fn off_route(&self) -> Option<f32> {
+        let live = self.travel.as_ref()?.live.as_ref()?;
+        (live.away > OFF_ROUTE).then_some(live.away)
     }
 
     /// Toget er på vei til stoppet det spørres om. Da venter runden på det.
@@ -1659,13 +1734,28 @@ impl Game {
             && !travel.arrived
         {
             let leg = self.session.current;
-            let pace = match self.session.phase {
-                Phase::Asking => 1.0,
-                _ => HURRY,
+            let arrived = match &mut travel.live {
+                // Toget glir mot posisjonen, og er framme når spilleren er det.
+                Some(live) => {
+                    let target = live.target.unwrap_or(live.shown);
+                    live.shown += (target - live.shown) * (1.0 - (-step * LIVE_EASE).exp());
+                    if (target - live.shown).abs() < 1.0 {
+                        live.shown = target;
+                    }
+                    let (_, to) = travel.leg(leg);
+                    target >= to - ARRIVE_METERS
+                }
+                None => {
+                    let pace = match self.session.phase {
+                        Phase::Asking => 1.0,
+                        _ => HURRY,
+                    };
+                    let seconds = travel.seconds(leg);
+                    travel.clock = (travel.clock + step * pace).min(seconds);
+                    travel.clock >= seconds
+                }
             };
-            let seconds = travel.seconds(leg);
-            travel.clock = (travel.clock + step * pace).min(seconds);
-            if travel.clock >= seconds {
+            if arrived {
                 travel.arrived = true;
                 let late = self.session.phase == Phase::Asking;
                 if late {
@@ -2433,7 +2523,17 @@ impl Game {
                                             .strong()
                                             .size(18.0),
                                         );
-                                        if let Some(from) = self.departed() {
+                                        if let Some(away) = self.off_route() {
+                                            ui.label(theme::label(
+                                                &format!(
+                                                    "{} {} {}",
+                                                    lang.pick("du er", "you are"),
+                                                    distance(away.round() as u32, lang),
+                                                    lang.pick("unna", "away")
+                                                ),
+                                                palette.bad,
+                                            ));
+                                        } else if let Some(from) = self.departed() {
                                             ui.label(theme::label(
                                                 &format!(
                                                     "{} {}",
@@ -2768,6 +2868,17 @@ impl Game {
     }
 }
 
+/// Reisen på et brett, hele, langs ruten det er laget for hvis det har en.
+pub(crate) fn board_journey(
+    pack: &Pack,
+    board: usize,
+    route: Option<&Route>,
+    map: &LoadedMap,
+) -> Option<Journey> {
+    let line = route.map(|route| route.points.as_slice());
+    Journey::for_board(pack, board, line, map)
+}
+
 /// Et tall med én desimal under ti, og ellers et helt tall.
 fn decimal(value: f64, lang: Lang) -> String {
     if value < 9.95 {
@@ -3023,7 +3134,7 @@ mod tests {
             config,
             false,
             &Gallery::new(vec![]),
-            None,
+            Along::default(),
         )
         .unwrap()
     }

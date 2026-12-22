@@ -176,3 +176,119 @@ pub fn stop_loading_page() -> Option<(f32, f32)> {
     let state = js_sys::Array::from(&state);
     Some((state.get(0).as_f64()? as f32, state.get(1).as_f64()? as f32))
 }
+
+/// Det nettleseren sier om posisjonen.
+enum Fix {
+    At {
+        lon: f64,
+        lat: f64,
+        accuracy: f32,
+    },
+    /// Spilleren sa nei, eller nettleseren fant den ikke.
+    Failed,
+}
+
+/// Følger posisjonen med nettleserens geolocation, men bare mens appen vil
+/// ha den. Nettleseren spør spilleren første gang.
+pub struct Gps {
+    ctx: egui::Context,
+    inbox: Rc<RefCell<Vec<Fix>>>,
+    /// Nummeret nettleseren ga følgingen, og funksjonene den kaller.
+    watch: Option<(i32, Callbacks)>,
+}
+
+/// Posisjonene og feilene kommer som vanlige JavaScript-objekter. Typene
+/// for dem er ustabile i web-sys.
+type Callbacks = (
+    wasm_bindgen::closure::Closure<dyn FnMut(JsValue)>,
+    wasm_bindgen::closure::Closure<dyn FnMut(JsValue)>,
+);
+
+/// Feilkoden nettleseren gir når spilleren sier nei.
+const PERMISSION_DENIED: f64 = 1.0;
+
+/// Tallet `name` på `object`.
+fn number(object: &JsValue, name: &str) -> Option<f64> {
+    js_sys::Reflect::get(object, &name.into()).ok()?.as_f64()
+}
+
+impl Gps {
+    /// `None` når nettleseren ikke kan gi posisjonen.
+    pub fn new(ctx: egui::Context) -> Option<Self> {
+        geolocation()?;
+        Some(Self {
+            ctx,
+            inbox: Rc::default(),
+            watch: None,
+        })
+    }
+
+    pub fn pump(&mut self, app: &mut kart_ui::App) {
+        for fix in self.inbox.borrow_mut().drain(..) {
+            match fix {
+                Fix::At { lon, lat, accuracy } => app.set_position(lon, lat, accuracy),
+                Fix::Failed => app.position_failed(),
+            }
+        }
+        match (app.wants_position(), self.watch.is_some()) {
+            (true, false) => self.start(),
+            (false, true) => {
+                if let (Some((id, _)), Some(geolocation)) = (self.watch.take(), geolocation()) {
+                    geolocation.clear_watch(id);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn start(&mut self) {
+        use wasm_bindgen::closure::Closure;
+        let Some(geolocation) = geolocation() else {
+            return;
+        };
+        let (inbox, ctx) = (self.inbox.clone(), self.ctx.clone());
+        let found = Closure::<dyn FnMut(JsValue)>::new(move |position: JsValue| {
+            let Ok(coords) = js_sys::Reflect::get(&position, &"coords".into()) else {
+                return;
+            };
+            let (Some(lon), Some(lat), Some(accuracy)) = (
+                number(&coords, "longitude"),
+                number(&coords, "latitude"),
+                number(&coords, "accuracy"),
+            ) else {
+                return;
+            };
+            inbox.borrow_mut().push(Fix::At {
+                lon,
+                lat,
+                accuracy: accuracy as f32,
+            });
+            ctx.request_repaint();
+        });
+        let (inbox, ctx) = (self.inbox.clone(), self.ctx.clone());
+        let failed = Closure::<dyn FnMut(JsValue)>::new(move |error: JsValue| {
+            // En posisjon som ikke kom i tide, kommer kanskje neste gang. Et
+            // nei er et nei.
+            if number(&error, "code") == Some(PERMISSION_DENIED) {
+                inbox.borrow_mut().push(Fix::Failed);
+                ctx.request_repaint();
+            }
+        });
+        let options = web_sys::PositionOptions::new();
+        options.set_enable_high_accuracy(true);
+        options.set_maximum_age(2000);
+        let id = geolocation.watch_position_with_error_callback_and_options(
+            found.as_ref().unchecked_ref(),
+            Some(failed.as_ref().unchecked_ref()),
+            &options,
+        );
+        match id {
+            Ok(id) => self.watch = Some((id, (found, failed))),
+            Err(_) => self.inbox.borrow_mut().push(Fix::Failed),
+        }
+    }
+}
+
+fn geolocation() -> Option<web_sys::Geolocation> {
+    web_sys::window()?.navigator().geolocation().ok()
+}

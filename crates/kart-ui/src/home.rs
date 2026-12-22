@@ -612,7 +612,20 @@ impl App {
                 ui.set_width(ui.available_width());
                 let name = lang.pick("Skriv svaret selv", "Type the answer");
                 switch(ui, palette, name, &mut self.settings.typing, &[]);
+                // På en mobil på toget eller i bilen kan reisen være den
+                // virkelige.
+                if mode == Mode::Journey && self.device.offered {
+                    let name = lang.pick("Bruk posisjonen min", "Use my location");
+                    switch(ui, palette, name, &mut self.settings.live, &[]);
+                }
             });
+            if mode == Mode::Journey && self.device.offered && self.settings.live {
+                let hint = lang.pick(
+                    "Reisen følger deg der du er, og du gjetter neste stopp før du kommer dit.",
+                    "The journey follows you where you are, and you guess the next stop before you get there.",
+                );
+                ui.label(egui::RichText::new(hint).small().color(palette.ink_soft));
+            }
         }
     }
 

@@ -20,6 +20,11 @@ const OFF_TRACK: f32 = 3000.0;
 const NO_TRACK: f32 = 3.0;
 /// Så tett ruten prøves for å finne hvor den går inn i en ny flate, i meter.
 const AREA_STEP: f32 = 200.0;
+/// En posisjon lenger fra streken enn dette, i meter, er ikke på reisen.
+pub const OFF_ROUTE: f32 = 1500.0;
+/// Så langt må spilleren ha flyttet seg langs streken før retningen er
+/// kjent, i meter. Det er mer enn posisjonen hopper når den står stille.
+const UNDER_WAY: f32 = 150.0;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Journey {
@@ -321,6 +326,11 @@ impl Journey {
         }
     }
 
+    /// Avstanden fra `at` til streken, og hvor langt langs den spilleren er.
+    pub fn locate(&self, at: [f32; 2]) -> (f32, f32) {
+        closest(&self.path, &self.travelled, at)
+    }
+
     pub fn length(&self) -> f32 {
         self.travelled.last().copied().unwrap_or(0.0)
     }
@@ -363,6 +373,66 @@ impl Journey {
         );
         line.push(self.point_at(to));
         line
+    }
+}
+
+/// Finner ut hvor på reisen spilleren er, og hvilken vei det går, fra
+/// posisjonen til enheten. Spilleren må være i bevegelse langs streken før
+/// retningen er kjent.
+pub struct Locator {
+    journey: Journey,
+    /// Der langs streken den første posisjonen på den var.
+    first: Option<f32>,
+}
+
+/// Det [`Locator`] vet så langt.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Located {
+    /// Posisjonen er så mange meter fra streken.
+    Away(f32),
+    /// På streken, men ikke flyttet seg langt nok til å vise retningen.
+    Still,
+    /// Forbi det siste stoppet. Det er ikke noe neste å spørre om.
+    Past,
+    /// Reisen herfra: fra stoppet spilleren sist passerte, i retningen det
+    /// går, til enden.
+    Ready(Journey),
+}
+
+impl Locator {
+    pub fn new(journey: Journey) -> Self {
+        Self {
+            journey,
+            first: None,
+        }
+    }
+
+    /// En ny posisjon, i kartenheter.
+    pub fn feed(&mut self, at: [f32; 2]) -> Located {
+        let (away, along) = self.journey.locate(at);
+        if away > OFF_ROUTE {
+            self.first = None;
+            return Located::Away(away);
+        }
+        let moved = along - *self.first.get_or_insert(along);
+        if moved.abs() < UNDER_WAY {
+            return Located::Still;
+        }
+        let (journey, along) = if moved < 0.0 {
+            (self.journey.reversed(), self.journey.length() - along)
+        } else {
+            (self.journey.clone(), along)
+        };
+        let stops = journey.stops.len();
+        let behind = journey
+            .stops
+            .iter()
+            .rposition(|stop| stop.along <= along)
+            .unwrap_or(0);
+        if behind + 1 >= stops {
+            return Located::Past;
+        }
+        Located::Ready(journey.window(behind, stops - behind))
     }
 }
 
@@ -409,6 +479,12 @@ fn travelled(path: &[[f32; 2]]) -> Vec<f32> {
 
 /// Hvor langt langs streken punktet nærmest `at` ligger.
 fn nearest(path: &[[f32; 2]], travelled: &[f32], at: [f32; 2]) -> f32 {
+    closest(path, travelled, at).1
+}
+
+/// Avstanden fra `at` til streken, og hvor langt langs den punktet nærmest
+/// `at` ligger.
+fn closest(path: &[[f32; 2]], travelled: &[f32], at: [f32; 2]) -> (f32, f32) {
     let mut best = (f32::INFINITY, 0.0);
     for (index, pair) in path.windows(2).enumerate() {
         let [a, b] = [pair[0], pair[1]];
@@ -425,7 +501,10 @@ fn nearest(path: &[[f32; 2]], travelled: &[f32], at: [f32; 2]) -> f32 {
             best = (away, travelled[index] + t * length.sqrt());
         }
     }
-    best.1
+    if path.len() == 1 {
+        best = (distance(path[0], at), 0.0);
+    }
+    best
 }
 
 /// Den lengst borte i treet fra `from`, og hvem hver ble nådd fra.
@@ -621,6 +700,31 @@ mod tests {
         // Avstanden er målt langs sporet, ikke over viken.
         let stops: Vec<f32> = journey.stops.iter().map(|stop| stop.along).collect();
         assert!(stops.windows(2).all(|pair| pair[0] < pair[1]), "{stops:?}");
+    }
+
+    #[test]
+    fn the_locator_waits_for_movement_and_starts_at_the_stop_behind() {
+        let path = vec![[0.0, 0.0], [10_000.0, 0.0]];
+        let journey = Journey::along(path, (0..6).map(|stop| (stop, [stop as f32 * 2000.0, 0.0])));
+        let mut locator = Locator::new(journey);
+        assert_eq!(locator.feed([5000.0, 4000.0]), Located::Away(4000.0));
+        assert_eq!(locator.feed([5000.0, 50.0]), Located::Still);
+        assert_eq!(locator.feed([5100.0, 0.0]), Located::Still);
+        // Mot null: stopp 3 ligger bak, så reisen går 3, 2, 1, 0.
+        let Located::Ready(trip) = locator.feed([4700.0, 0.0]) else {
+            panic!("retningen burde vært kjent");
+        };
+        assert_eq!(trip.features(), vec![3, 2, 1, 0]);
+        assert_eq!(trip.behind, vec![5, 4]);
+        let (away, along) = trip.locate([4700.0, 0.0]);
+        assert!(away < 1.0 && (along - 1300.0).abs() < 1.0, "{along}");
+
+        let mut end = Locator::new(Journey::along(
+            vec![[0.0, 0.0], [10_000.0, 0.0]],
+            (0..6).map(|stop| (stop, [stop as f32 * 2000.0, 0.0])),
+        ));
+        end.feed([9800.0, 0.0]);
+        assert_eq!(end.feed([10_000.0, 0.0]), Located::Past);
     }
 
     #[test]

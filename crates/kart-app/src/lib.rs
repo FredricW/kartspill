@@ -6,6 +6,8 @@ use kart_core::pack::Pack;
 use kart_core::terrain::Terrain;
 use kart_ui::MapRenderer;
 
+#[cfg(target_os = "ios")]
+mod ios;
 #[cfg(target_arch = "wasm32")]
 mod web;
 
@@ -37,6 +39,11 @@ pub struct KartApp {
     /// Henter resten av datafilene.
     #[cfg(target_arch = "wasm32")]
     loader: web::Loader,
+    /// Følger posisjonen, når nettleseren kan gi den.
+    #[cfg(target_arch = "wasm32")]
+    gps: Option<web::Gps>,
+    #[cfg(target_os = "ios")]
+    gps: ios::Gps,
     /// Lastesiden har gitt merket videre til åpningen.
     #[cfg(target_arch = "wasm32")]
     handed_over: bool,
@@ -96,10 +103,22 @@ impl KartApp {
         let mut app = kart_ui::App::new(packs, terrain, emblems, saved.as_deref());
         #[cfg(target_arch = "wasm32")]
         app.await_data();
+        #[cfg(target_arch = "wasm32")]
+        let gps = web::Gps::new(cc.egui_ctx.clone());
+        #[cfg(target_arch = "wasm32")]
+        if gps.is_some() {
+            app.offer_position();
+        }
+        #[cfg(target_os = "ios")]
+        app.offer_position();
         Self {
             app,
             #[cfg(target_arch = "wasm32")]
             loader: web::Loader::start(cc.egui_ctx.clone()),
+            #[cfg(target_arch = "wasm32")]
+            gps,
+            #[cfg(target_os = "ios")]
+            gps: ios::Gps::new(),
             #[cfg(target_arch = "wasm32")]
             handed_over: false,
             #[cfg(target_arch = "wasm32")]
@@ -167,8 +186,13 @@ impl eframe::App for KartApp {
         #[cfg(target_arch = "wasm32")]
         {
             self.loader.pump(&mut self.app);
+            if let Some(gps) = &mut self.gps {
+                gps.pump(&mut self.app);
+            }
             self.take_over_from_loading_page();
         }
+        #[cfg(target_os = "ios")]
+        self.gps.pump(&mut self.app, ui.ctx());
         self.app.ui(ui);
         #[cfg(target_arch = "wasm32")]
         {
