@@ -292,3 +292,122 @@ impl Gps {
 fn geolocation() -> Option<web_sys::Geolocation> {
     web_sys::window()?.navigator().geolocation().ok()
 }
+
+/// Holder skjermen våken med Screen Wake Lock, men bare mens appen vil det.
+/// Nettleseren slipper låsen når siden skjules, så den bes om på nytt når
+/// siden synes igjen. Typene for den er ustabile i web-sys.
+pub struct Awake {
+    lock: Rc<RefCell<Lock>>,
+    /// Ber om et nytt bilde når siden skjules eller synes igjen.
+    _visibility: wasm_bindgen::closure::Closure<dyn FnMut()>,
+}
+
+#[derive(Default)]
+struct Lock {
+    wanted: bool,
+    /// En forespørsel er sendt og ikke besvart.
+    asking: bool,
+    /// Nettleseren sa nei. Appen spør ikke igjen før den har sluppet låsen.
+    refused: bool,
+    /// Låsen nettleseren ga, en `WakeLockSentinel`.
+    sentinel: Option<JsValue>,
+}
+
+impl Awake {
+    /// `None` når nettleseren ikke kan holde skjermen våken.
+    pub fn new(ctx: egui::Context) -> Option<Self> {
+        wake_lock()?;
+        let visibility = wasm_bindgen::closure::Closure::<dyn FnMut()>::new(move || {
+            ctx.request_repaint();
+        });
+        web_sys::window()?
+            .document()?
+            .add_event_listener_with_callback(
+                "visibilitychange",
+                visibility.as_ref().unchecked_ref(),
+            )
+            .ok()?;
+        Some(Self {
+            lock: Rc::default(),
+            _visibility: visibility,
+        })
+    }
+
+    pub fn pump(&mut self, wanted: bool) {
+        let mut lock = self.lock.borrow_mut();
+        lock.wanted = wanted;
+        // Nettleseren slipper låsen selv når siden skjules.
+        if lock.sentinel.as_ref().is_some_and(|sentinel| {
+            js_sys::Reflect::get(sentinel, &"released".into())
+                .ok()
+                .and_then(|r| r.as_bool())
+                != Some(false)
+        }) {
+            lock.sentinel = None;
+        }
+        if !wanted {
+            lock.refused = false;
+            if let Some(sentinel) = lock.sentinel.take() {
+                release(&sentinel);
+            }
+            return;
+        }
+        if lock.sentinel.is_some() || lock.asking || lock.refused || hidden() {
+            return;
+        }
+        let Some(promise) = request_screen_lock() else {
+            lock.refused = true;
+            return;
+        };
+        lock.asking = true;
+        drop(lock);
+        let state = self.lock.clone();
+        wasm_bindgen_futures::spawn_local(async move {
+            let result = JsFuture::from(promise).await;
+            let mut lock = state.borrow_mut();
+            lock.asking = false;
+            match result {
+                // Appen kan ha sluppet låsen mens den ble bedt om.
+                Ok(sentinel) if lock.wanted => lock.sentinel = Some(sentinel),
+                Ok(sentinel) => release(&sentinel),
+                Err(_) => lock.refused = true,
+            }
+        });
+    }
+}
+
+fn wake_lock() -> Option<JsValue> {
+    let navigator = web_sys::window()?.navigator();
+    let wake_lock = js_sys::Reflect::get(&navigator, &"wakeLock".into()).ok()?;
+    (!wake_lock.is_undefined() && !wake_lock.is_null()).then_some(wake_lock)
+}
+
+/// `navigator.wakeLock.request("screen")`.
+fn request_screen_lock() -> Option<js_sys::Promise> {
+    let wake_lock = wake_lock()?;
+    let request: js_sys::Function = js_sys::Reflect::get(&wake_lock, &"request".into())
+        .ok()?
+        .dyn_into()
+        .ok()?;
+    request
+        .call1(&wake_lock, &"screen".into())
+        .ok()?
+        .dyn_into()
+        .ok()
+}
+
+fn release(sentinel: &JsValue) {
+    let release = js_sys::Reflect::get(sentinel, &"release".into())
+        .ok()
+        .and_then(|release| release.dyn_into::<js_sys::Function>().ok());
+    if let Some(release) = release {
+        // Svaret er et løfte som ingen trenger å vente på.
+        let _ = release.call0(sentinel);
+    }
+}
+
+fn hidden() -> bool {
+    web_sys::window()
+        .and_then(|window| window.document())
+        .is_none_or(|document| document.hidden())
+}

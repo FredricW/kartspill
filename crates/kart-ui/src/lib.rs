@@ -379,6 +379,12 @@ impl App {
         }
     }
 
+    /// Skjermen skal ikke låse seg nå. Det gjelder like lenge som appen følger
+    /// posisjonen, for da ser spilleren på skjermen underveis på reisen.
+    pub fn wants_awake(&self) -> bool {
+        self.wants_position()
+    }
+
     /// Sier at appen bare har fått katalogene: filene uten geometri og
     /// bilder. Menyene virker med dem. Resten kommer med [`App::deliver`], og
     /// en runde venter til kartet dens har kommet.
