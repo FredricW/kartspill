@@ -227,7 +227,8 @@ pub struct Game {
     points: bool,
     /// Strekene brettet spør om, når det spør om streker som jernbanelinjer.
     lines: Option<Arc<LoadedLines>>,
-    /// Om brettet spør om hendelser, som har en fortelling og ikke et navn.
+    /// Om brettet spør om hendelser, som har et spørsmål og en tittel og ikke
+    /// et navn. Severdighetene har navn.
     stories: bool,
     /// Flatene som hører til brettet og derfor får farge.
     area_in_board: Arc<Vec<bool>>,
@@ -419,10 +420,10 @@ impl Game {
         let points = overlaid && lines.is_none();
         let stories = {
             let features = &pack.levels.get(level as usize)?.features;
-            board
-                .features
-                .iter()
-                .any(|&feature| features[feature as usize].facts.story.is_some())
+            board.features.iter().any(|&feature| {
+                let story = features[feature as usize].facts.story.as_ref();
+                story.is_some_and(Story::asks)
+            })
         };
         let map = Arc::new(LoadedMap::from_pack(&pack, board.map as usize)?);
         let is_live = live.is_some();
@@ -836,16 +837,23 @@ impl Game {
         lang.name(&self.pack.levels[self.session.level as usize].features[feature as usize].names)
     }
 
-    /// Fortellingen om forekomsten, når den er en hendelse.
+    /// Fortellingen om forekomsten, når den er en hendelse eller en
+    /// severdighet.
     fn story(&self, feature: u32) -> Option<&Story> {
         let features = &self.pack.levels[self.session.level as usize].features;
         features[feature as usize].facts.story.as_ref()
     }
 
+    /// Spørsmålet om forekomsten, når den er en hendelse. En severdighet har
+    /// en fortelling, men spørres etter med navnet.
+    fn question(&self, feature: u32) -> Option<&Story> {
+        self.story(feature).filter(|story| story.asks())
+    }
+
     /// Det svaret kalles i meldingen under kartet. En hendelse det ble spurt
     /// om med et spørsmål, svares med stedet. Ellers er det navnet.
     fn answer(&self, lang: Lang, feature: u32) -> &str {
-        match (self.story(feature), self.session.config.mode) {
+        match (self.question(feature), self.session.config.mode) {
             (Some(story), Mode::Find) => lang.text(&story.place),
             _ => self.name(lang, feature),
         }
@@ -2466,14 +2474,14 @@ impl Game {
                                     ui.label(egui::RichText::new(text).strong().size(16.0));
                                 }
                                 (Mode::Find | Mode::Pin, Some(question))
-                                    if self.story(question.feature).is_some() =>
+                                    if self.question(question.feature).is_some() =>
                                 {
-                                    let story = self.story(question.feature);
+                                    let story = self.question(question.feature);
                                     let text = story.map_or("", |story| lang.text(&story.question));
                                     ui.label(egui::RichText::new(text).strong().size(16.0));
                                 }
                                 (Mode::Name, Some(question))
-                                    if self.story(question.feature).is_some() =>
+                                    if self.question(question.feature).is_some() =>
                                 {
                                     ui.label(
                                         egui::RichText::new(
@@ -2561,16 +2569,20 @@ impl Game {
         (quit, area.response.rect)
     }
 
-    /// Fortellingen om en hendelse under svaret: stedet, hva som skjedde, og
-    /// en lenke til kilden.
+    /// Fortellingen om en hendelse eller severdighet under svaret: stedet,
+    /// hva som skjedde eller hva den er kjent for, og en lenke til kilden.
     fn story_ui(&self, ui: &mut egui::Ui, lang: Lang, palette: &Palette, feature: u32) {
         let Some(story) = self.story(feature) else {
             return;
         };
         let soft = |text: String| egui::RichText::new(text).small().color(palette.ink_soft);
-        // I «Finn» står stedet alt i meldingen over, så lenge runden varer.
+        // I «Finn» står stedet til en hendelse alt i meldingen over, så lenge
+        // runden varer. En severdighet svares med navnet.
         let mut where_and_when = Vec::new();
-        if matches!(self.session.config.mode, Mode::Name | Mode::Pin) || self.done.is_some() {
+        if matches!(self.session.config.mode, Mode::Name | Mode::Pin)
+            || self.done.is_some()
+            || !story.asks()
+        {
             where_and_when.push(lang.text(&story.place).to_string());
         }
         if let Some(year) = story.year {

@@ -371,29 +371,38 @@ pub fn build(definition_path: &str, out_path: &str) -> Result<()> {
                     .or_insert(feature_names(properties));
             }
         }
-        // Hendelser: steder med et spørsmål og en fortelling. Stedet står som
-        // lengde- og breddegrad i filen, og legges på kartet her.
+        // Hendelser og severdigheter: steder med en fortelling, og for
+        // hendelsene et spørsmål. Stedet står som lengde- og breddegrad i
+        // filen, og legges på kartet her.
         let mut stories: BTreeMap<String, Story> = BTreeMap::new();
-        for (map_id, path) in point_level["events"].as_object().into_iter().flatten() {
+        let files = [Kind::Event, Kind::Landmark].into_iter().flat_map(|kind| {
+            point_level[kind.key()]
+                .as_object()
+                .into_iter()
+                .flatten()
+                .map(move |entry| (kind, entry))
+        });
+        for (kind, (map_id, path)) in files {
             let map = maps
                 .iter()
                 .position(|map| &map.id == map_id)
                 .with_context(|| format!("punktnivået {id} viser til ukjent kart {map_id}"))?;
-            let path = path.as_str().context("hendelsesfil uten sti")?;
+            let path = path.as_str().context("fil uten sti")?;
             let file: Value = serde_json::from_str(
                 &std::fs::read_to_string(path).with_context(|| path.to_string())?,
             )?;
-            let events = file["events"]
+            let events = file[kind.key()]
                 .as_array()
-                .with_context(|| format!("{path} mangler events"))?;
+                .with_context(|| format!("{path} mangler {}", kind.key()))?;
             for event in events {
-                let event = event_from(event)?;
+                let event = event_from(event, kind)?;
                 let code = event.code;
                 let at = maps[map].projection.to_map(event.at[0], event.at[1]);
                 let [min_x, min_y, max_x, max_y] = maps[map].bounds;
                 ensure!(
                     (min_x..=max_x).contains(&at[0]) && (min_y..=max_y).contains(&at[1]),
-                    "hendelsen {code} ligger utenfor kartet {map_id}"
+                    "{} {code} ligger utenfor kartet {map_id}",
+                    kind.noun()
                 );
                 ensure!(
                     per_map[map].insert(code.clone(), at).is_none(),
@@ -1075,39 +1084,70 @@ fn facts_of(facts: &Value, level: &str, code: &str) -> Result<Facts> {
     })
 }
 
-/// Én hendelse i en hendelsesfil. Se `data/events/POLICY-hendelser.md`.
+/// Om en fil har hendelser eller severdigheter.
+#[derive(Clone, Copy, PartialEq)]
+enum Kind {
+    /// Se `data/events/POLICY-hendelser.md`.
+    Event,
+    /// Se `data/landmarks/POLICY-severdigheter.md`.
+    Landmark,
+}
+
+impl Kind {
+    /// Nøkkelen i datasettdefinisjonen og i filen.
+    fn key(self) -> &'static str {
+        match self {
+            Self::Event => "events",
+            Self::Landmark => "landmarks",
+        }
+    }
+
+    /// Ordet i feilmeldingene.
+    fn noun(self) -> &'static str {
+        match self {
+            Self::Event => "hendelsen",
+            Self::Landmark => "severdigheten",
+        }
+    }
+}
+
+/// Én hendelse i en hendelsesfil, eller én severdighet.
 struct Event {
     code: String,
     theme: String,
     /// Lengde- og breddegrad i grader.
     at: [f64; 2],
-    /// Tittelen på hendelsen.
+    /// Tittelen på hendelsen, eller navnet på severdigheten.
     names: Names,
     story: Story,
 }
 
-fn event_from(value: &Value) -> Result<Event> {
+fn event_from(value: &Value, kind: Kind) -> Result<Event> {
+    let noun = kind.noun();
     let code = value["code"]
         .as_str()
-        .context("hendelse uten kode")?
+        .with_context(|| format!("{noun} uten kode"))?
         .to_string();
+    // En hendelse har tittel, spørsmål og år. En severdighet har navn.
+    let fields: &[&str] = match kind {
+        Kind::Event => &["title", "question", "year"],
+        Kind::Landmark => &["name"],
+    };
     for key in value.as_object().into_iter().flatten().map(|(key, _)| key) {
         ensure!(
             [
                 "code",
                 "theme",
                 "at",
-                "title",
-                "question",
                 "place",
-                "year",
                 "text",
                 "source",
                 "precision",
                 "note"
             ]
-            .contains(&key.as_str()),
-            "ukjent felt {key} i hendelsen {code}"
+            .contains(&key.as_str())
+                || fields.contains(&key.as_str()),
+            "ukjent felt {key} i {noun} {code}"
         );
     }
     // Tekstene må få plass i kortene på en telefon.
@@ -1116,11 +1156,11 @@ fn event_from(value: &Value) -> Result<Event> {
             let text = value[key][language].as_str().unwrap_or_default().trim();
             ensure!(
                 !text.is_empty(),
-                "hendelsen {code} mangler {key} på {language}"
+                "{noun} {code} mangler {key} på {language}"
             );
             ensure!(
                 text.chars().count() <= longest,
-                "{key} på {language} i hendelsen {code} er lengre enn {longest} tegn"
+                "{key} på {language} i {noun} {code} er lengre enn {longest} tegn"
             );
             Ok(text.to_string())
         };
@@ -1129,27 +1169,30 @@ fn event_from(value: &Value) -> Result<Event> {
             en: read("en")?,
         })
     };
-    let title = text("title", 40)?;
-    let [lon, lat] = point(&value["at"]).with_context(|| format!("hendelsen {code} mangler at"))?;
+    let title = match kind {
+        Kind::Event => text("title", 40)?,
+        Kind::Landmark => text("name", 40)?,
+    };
+    let [lon, lat] = point(&value["at"]).with_context(|| format!("{noun} {code} mangler at"))?;
     ensure!(
         (-180.0..=180.0).contains(&lon) && (-90.0..=90.0).contains(&lat),
-        "hendelsen {code} har at utenfor kloden. Rekkefølgen er lengdegrad, breddegrad"
+        "{noun} {code} har at utenfor kloden. Rekkefølgen er lengdegrad, breddegrad"
     );
     let source = &value["source"];
     let url = source["url"].as_str().unwrap_or_default();
     ensure!(
         url.starts_with("https://"),
-        "kilden til hendelsen {code} er ikke en https-adresse"
+        "kilden til {noun} {code} er ikke en https-adresse"
     );
     let source_name = source["name"].as_str().unwrap_or_default();
     ensure!(
         !source_name.is_empty(),
-        "kilden til hendelsen {code} mangler navn"
+        "kilden til {noun} {code} mangler navn"
     );
     Ok(Event {
         theme: value["theme"]
             .as_str()
-            .with_context(|| format!("hendelsen {code} mangler theme"))?
+            .with_context(|| format!("{noun} {code} mangler theme"))?
             .to_string(),
         at: [lon, lat],
         names: Names {
@@ -1158,14 +1201,17 @@ fn event_from(value: &Value) -> Result<Event> {
             alt: vec![],
         },
         story: Story {
-            question: text("question", 80)?,
+            question: match kind {
+                Kind::Event => text("question", 80)?,
+                Kind::Landmark => Text::default(),
+            },
             place: text("place", 60)?,
             year: match &value["year"] {
                 Value::Null => None,
                 year => Some(
                     year.as_i64()
                         .and_then(|year| i16::try_from(year).ok())
-                        .with_context(|| format!("hendelsen {code} har et ugyldig år"))?,
+                        .with_context(|| format!("{noun} {code} har et ugyldig år"))?,
                 ),
             },
             text: text("text", 220)?,
@@ -1177,7 +1223,7 @@ fn event_from(value: &Value) -> Result<Event> {
                 Some("exact") => Precision::Exact,
                 Some("near") => Precision::Near,
                 Some("rough") => Precision::Rough,
-                other => bail!("hendelsen {code} har ukjent precision {other:?}"),
+                other => bail!("{noun} {code} har ukjent precision {other:?}"),
             },
         },
         code,
@@ -1431,7 +1477,7 @@ mod tests {
 
     #[test]
     fn an_event_becomes_a_title_and_a_story() {
-        let event = event_from(&event()).unwrap();
+        let event = event_from(&event(), Kind::Event).unwrap();
         assert_eq!(event.code, "braa-staven");
         assert_eq!(event.theme, "popkultur");
         assert_eq!(event.at, [10.666, 59.9636]);
@@ -1443,6 +1489,32 @@ mod tests {
         assert_eq!(event.story.year, Some(1982));
         assert_eq!(event.story.precision, Precision::Near);
         assert_eq!(event.story.source.name, "Store norske leksikon");
+    }
+
+    #[test]
+    fn a_landmark_is_asked_for_by_its_name() {
+        let value = json!({
+            "code": "nidarosdomen",
+            "theme": "bygg",
+            "at": [10.3969, 63.4269],
+            "name": {"nb": "Nidarosdomen", "en": "Nidaros Cathedral"},
+            "place": {"nb": "Trondheim", "en": "Trondheim"},
+            "text": {"nb": "Bygd over graven til Olav den hellige.", "en": "Built over the grave of St Olav."},
+            "source": {"name": "Store norske leksikon", "url": "https://snl.no/Nidarosdomen"},
+            "precision": "exact",
+            "note": "Punktet er kirken."
+        });
+        let landmark = event_from(&value, Kind::Landmark).unwrap();
+        assert_eq!(landmark.names.en, "Nidaros Cathedral");
+        assert!(!landmark.story.asks());
+        assert_eq!(landmark.story.place.nb, "Trondheim");
+        // En severdighet har verken spørsmål eller år, og en hendelse har
+        // ikke navn.
+        let mut with_question = value.clone();
+        with_question["question"] = json!({"nb": "Hvor?", "en": "Where?"});
+        assert!(event_from(&with_question, Kind::Landmark).is_err());
+        assert!(event_from(&value, Kind::Event).is_err());
+        assert!(event_from(&event(), Kind::Event).unwrap().story.asks());
     }
 
     #[test]
@@ -1468,7 +1540,7 @@ mod tests {
     fn an_event_without_a_year_is_fine() {
         let mut value = event();
         value["year"] = Value::Null;
-        assert_eq!(event_from(&value).unwrap().story.year, None);
+        assert_eq!(event_from(&value, Kind::Event).unwrap().story.year, None);
     }
 
     #[test]
@@ -1485,7 +1557,7 @@ mod tests {
             let mut value = event();
             damage(&mut value);
             assert!(
-                event_from(&value).is_err(),
+                event_from(&value, Kind::Event).is_err(),
                 "feil nummer {index} slapp gjennom"
             );
         }

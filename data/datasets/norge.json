@@ -24,7 +24,7 @@
       "url": "https://www.naturalearthdata.com/"
     },
     {
-      "name": "Sentralt stedsnavnregister (stedet til byene og hendelsene)",
+      "name": "Sentralt stedsnavnregister (stedet til byene, hendelsene og severdighetene)",
       "license": "CC BY 4.0",
       "attribution": "© Kartverket",
       "url": "https://www.kartverket.no/api-og-data/stedsnavndata"
@@ -36,13 +36,13 @@
       "url": "https://www.ssb.no/statbank"
     },
     {
-      "name": "Wikipedia og Wikidata (stedet til hendelser)",
+      "name": "Wikipedia og Wikidata (stedet til hendelser og severdigheter)",
       "license": "CC BY-SA 4.0 og CC0",
       "attribution": "Bidragsyterne til Wikipedia",
       "url": "https://www.wikidata.org/"
     },
     {
-      "name": "OpenStreetMap (stedet til hendelser)",
+      "name": "OpenStreetMap (stedet til hendelser og severdigheter)",
       "license": "ODbL 1.0",
       "attribution": "© OpenStreetMap-bidragsyterne",
       "url": "https://www.openstreetmap.org/copyright"
@@ -188,6 +188,32 @@
       "theme": "historie"
     },
     {
+      "id": "severdigheter",
+      "name": {
+        "nb": "Kjente severdigheter",
+        "en": "Famous landmarks"
+      },
+      "level": "landemerke"
+    },
+    {
+      "id": "severdigheter-bygg",
+      "name": {
+        "nb": "Bygg og byggverk",
+        "en": "Buildings and structures"
+      },
+      "level": "landemerke",
+      "theme": "bygg"
+    },
+    {
+      "id": "severdigheter-natur",
+      "name": {
+        "nb": "Naturperler",
+        "en": "Natural wonders"
+      },
+      "level": "landemerke",
+      "theme": "natur"
+    },
+    {
       "id": "baner",
       "name": {
         "nb": "Banene",
@@ -293,6 +319,17 @@
       "backdrop": 1,
       "points": {
         "norge": ".cache/work/norge-stasjoner.geojson"
+      }
+    },
+    {
+      "id": "landemerke",
+      "name": {
+        "nb": "Severdigheter",
+        "en": "Landmarks"
+      },
+      "backdrop": 1,
+      "landmarks": {
+        "norge": "data/landmarks/norge.json"
       }
     }
   ],

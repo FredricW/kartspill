@@ -1393,6 +1393,10 @@ fn has_places(pack: &Pack, board: usize) -> bool {
 const STATION_LEVEL: &str = "stasjon";
 const RAILWAY_LEVEL: &str = "bane";
 
+/// Nivået med severdighetene. Linjen med fakta om en kommune eller by nevner
+/// dem som ligger der.
+const LANDMARK_LEVEL: &str = "landemerke";
+
 /// Om brettet spør om jernbanestasjoner.
 fn has_stations(pack: &Pack, board: usize) -> bool {
     pack.boards

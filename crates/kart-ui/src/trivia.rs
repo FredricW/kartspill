@@ -1,5 +1,6 @@
 //! Linjen med fakta som vises når svaret er gitt: folketall, areal, høyde,
-//! lengde, plassen på brettet og hvor forekomsten ligger.
+//! lengde, plassen på brettet, hvor forekomsten ligger og severdighetene i en
+//! kommune eller by.
 
 use kart_core::map::LoadedMap;
 use kart_core::pack::{Board, Facts, Pack};
@@ -121,8 +122,106 @@ pub fn line(
         }
     }
 
+    let sights = sights(pack, map, board, feature);
+    if !sights.is_empty() {
+        let names: Vec<&str> = sights
+            .iter()
+            .take(SIGHTS_SHOWN)
+            .map(|&sight| lang.name(&pack.levels[sight.0].features[sight.1].names))
+            .collect();
+        let label = match names.len() {
+            1 => lang.pick("Severdighet", "Landmark"),
+            _ => lang.pick("Severdigheter", "Landmarks"),
+        };
+        let more = sights.len() - names.len();
+        parts.push(if more > 0 {
+            format!(
+                "{label}: {} {} {more} {}",
+                names.join(", "),
+                lang.pick("og", "and"),
+                lang.pick("til", "more")
+            )
+        } else {
+            format!("{label}: {}", names.join(", "))
+        });
+    }
+
     (!parts.is_empty()).then(|| parts.join(" · "))
 }
+
+/// Hvor mange severdigheter linjen nevner ved navn.
+const SIGHTS_SHOWN: usize = 3;
+
+/// Hvor langt fra en by en severdighet kan ligge og likevel høre til den,
+/// i kartenheter (meter).
+const SIGHT_RADIUS: f32 = 15_000.0;
+
+/// Severdighetene i kommunen, eller i kommunen til byen og nær den, som
+/// nivå og forekomst. De nærmeste står først i en by, og ellers står de etter
+/// navnet. Tom for alle andre brett, og i pakker uten severdigheter.
+fn sights(pack: &Pack, map: &LoadedMap, board: &Board, feature: u32) -> Vec<(usize, usize)> {
+    let Some(sight_level) = pack
+        .levels
+        .iter()
+        .position(|level| level.id == crate::LANDMARK_LEVEL)
+    else {
+        return Vec::new();
+    };
+    let Some(level) = pack.levels.get(board.level as usize) else {
+        return Vec::new();
+    };
+    let Some(anchors) = pack
+        .maps
+        .get(board.map as usize)
+        .map(|geometry| &geometry.anchors)
+    else {
+        return Vec::new();
+    };
+    let Some(spots) = anchors.get(sight_level) else {
+        return Vec::new();
+    };
+    // Kommunen severdighetene må ligge i, og byen de skal ligge nær.
+    let (unit, near) = if board.level == 0 && level.backdrop.is_none() {
+        (feature, None)
+    } else if level.id == TOWN_LEVEL {
+        let Some(&at) = anchors
+            .get(board.level as usize)
+            .and_then(|anchors| anchors.get(feature as usize))
+        else {
+            return Vec::new();
+        };
+        let Some(unit) = map.unit_at(at) else {
+            return Vec::new();
+        };
+        (unit, Some(at))
+    } else {
+        return Vec::new();
+    };
+    let distance = |a: [f32; 2], b: [f32; 2]| (a[0] - b[0]).hypot(a[1] - b[1]);
+    let mut found: Vec<(f32, &str, usize)> = spots
+        .iter()
+        .enumerate()
+        .filter(|&(_, &spot)| map.unit_at(spot) == Some(unit))
+        .filter_map(|(sight, &spot)| {
+            let name = &pack.levels[sight_level].features.get(sight)?.names.nb;
+            match near {
+                Some(at) => {
+                    let away = distance(spot, at);
+                    (away <= SIGHT_RADIUS).then_some((away, name.as_str(), sight))
+                }
+                None => Some((0.0, name.as_str(), sight)),
+            }
+        })
+        .collect();
+    found.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(b.1)));
+    found
+        .into_iter()
+        .map(|(_, _, sight)| (sight_level, sight))
+        .collect()
+}
+
+/// Nivået med byene. En by får severdighetene i nærheten på linjen.
+const TOWN_LEVEL: &str = "by";
 
 /// Plassen blant forekomstene på brettet, og hvor mange de er.
 /// Fjell rangeres etter høyde. Flater uten folketall rangeres etter areal,
@@ -251,5 +350,46 @@ mod tests {
             ..Facts::default()
         };
         assert_eq!(rank(&features, &board, &line), Some((2, 3)));
+    }
+
+    /// Faktalinjen til en kommune eller by nevner severdighetene der.
+    #[test]
+    fn a_municipality_and_a_town_name_their_landmarks() {
+        let path = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../assets/packs/norge-2026.kartpack"
+        );
+        let pack = Pack::decode(&std::fs::read(path).unwrap()).unwrap();
+        let map = LoadedMap::from_pack(&pack, 0).unwrap();
+        let board_on = |level: &str| {
+            let level = pack.levels.iter().position(|l| l.id == level).unwrap();
+            Board {
+                id: String::new(),
+                name: Default::default(),
+                map: 0,
+                level: level as u32,
+                section: Default::default(),
+                group: None,
+                features: (0..pack.levels[level].features.len() as u32).collect(),
+            }
+        };
+        let named = |board: &Board, name: &str| {
+            let features = &pack.levels[board.level as usize].features;
+            features.iter().position(|f| f.names.nb == name).unwrap() as u32
+        };
+
+        let municipalities = board_on("kommune");
+        let trondheim = named(&municipalities, "Trondheim");
+        let said = line(&pack, &map, &municipalities, trondheim, Lang::Nb).unwrap();
+        assert!(said.contains("Nidarosdomen"), "{said}");
+
+        let towns = board_on("by");
+        let bergen = named(&towns, "Bergen");
+        let said = line(&pack, &map, &towns, bergen, Lang::En).unwrap();
+        assert!(said.contains("Bryggen"), "{said}");
+
+        // Et fjell nevner ikke severdighetene rundt seg.
+        let mountains = board_on("fjell");
+        assert!(sights(&pack, &map, &mountains, 0).is_empty());
     }
 }
