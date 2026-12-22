@@ -235,10 +235,13 @@ impl App {
     }
 
     /// Modusene et tema kan spilles i. «Plasser» finnes der brettene spør om
-    /// steder og spørsmålet er et navn.
+    /// steder og spørsmålet er et navn, og «Reise» der stedene ligger langs
+    /// en bane eller en vei.
     fn modes(&self, theme: Theme) -> &'static [Mode] {
         let places = |&(pack, board): &(usize, usize)| has_places(&self.packs[pack], board);
-        if theme.clue() == Clue::Map && self.boards(theme).iter().any(places) {
+        if matches!(theme, Theme::Stations | Theme::Route) {
+            &[Mode::Find, Mode::Name, Mode::Pin, Mode::Journey]
+        } else if theme.clue() == Clue::Map && self.boards(theme).iter().any(places) {
             &[Mode::Find, Mode::Name, Mode::Pin]
         } else {
             &[Mode::Find, Mode::Name]
@@ -553,6 +556,14 @@ impl App {
                 "Du får et spørsmål og setter en nål så nær du kan. Stedene vises ikke, og avstanden gir poengene.",
                 "You get a question and place a pin as close as you can. The places are hidden, and the distance gives the points.",
             ),
+            (_, Mode::Journey, _) if theme == Theme::Route => lang.pick(
+                "Du kjører langs ruten og skal si hvilken kommune eller hvilket sted som kommer etter, før du er der.",
+                "You drive along the route and name the next municipality or place before you get there.",
+            ),
+            (_, Mode::Journey, _) => lang.pick(
+                "Du tar toget langs en bane og skal si hvilken stasjon som kommer etter, før toget er der.",
+                "You ride a train along a line and name the next station before the train gets there.",
+            ),
             (_, Mode::Pin, _) => lang.pick(
                 "Du får et navn og setter en nål så nær du kan. Stedene vises ikke, og avstanden gir poengene.",
                 "You get a name and place a pin as close as you can. The places are hidden, and the distance gives the points.",
@@ -596,7 +607,7 @@ impl App {
         };
         ui.label(egui::RichText::new(hint).small().color(palette.ink_soft));
         // En hendelse har ikke et navn å skrive.
-        if mode == Mode::Name && !events {
+        if matches!(mode, Mode::Name | Mode::Journey) && !events {
             theme::card(palette).show(ui, |ui| {
                 ui.set_width(ui.available_width());
                 let name = lang.pick("Skriv svaret selv", "Type the answer");
@@ -671,6 +682,7 @@ fn mode_name(mode: Mode, lang: Lang) -> &'static str {
         Mode::Find => lang.pick("Finn", "Find"),
         Mode::Name => lang.pick("Navngi", "Name"),
         Mode::Pin => lang.pick("Plasser", "Place"),
+        Mode::Journey => lang.pick("Reise", "Journey"),
     }
 }
 

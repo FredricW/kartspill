@@ -22,6 +22,7 @@ use std::sync::Arc;
 use egui::vec2;
 use kart_core::emblem::Emblems;
 use kart_core::game::{Clue, Mode, SessionConfig};
+use kart_core::journey::Journey;
 use kart_core::pack::{Pack, Section};
 use kart_core::terrain::{LayerKind, LoadedTerrain, RoadClass, Terrain};
 use serde::{Deserialize, Serialize};
@@ -500,23 +501,21 @@ impl App {
         };
         let terrain = self.terrain_for(&self.packs[pack], board);
         self.remember(pack, board, mode, clue);
-        if let Some(mut game) = game::Game::new(
+        let route = self
+            .planner
+            .as_ref()
+            .and_then(|planner| planner.plan.as_ref())
+            .filter(|_| self.packs[pack].boards[board].section == Section::Route)
+            .map(|plan| plan.route.clone());
+        if let Some(game) = game::Game::new(
             pack,
             self.packs[pack].clone(),
             terrain,
             config,
             self.settings.typing,
             &self.gallery,
+            route,
         ) {
-            let plan = self
-                .planner
-                .as_ref()
-                .and_then(|planner| planner.plan.as_ref());
-            if let Some(plan) = plan
-                && self.packs[pack].boards[board].section == Section::Route
-            {
-                game.show_route(plan.route.clone());
-            }
             self.screen = Screen::Game(Box::new(game));
         } else if matches!(self.screen, Screen::Fetching(_)) {
             // Kartet kom, men runden lot seg ikke lage. Da er det ingenting
@@ -1290,10 +1289,16 @@ fn has_stations(pack: &Pack, board: usize) -> bool {
 
 /// Modusen et brett spilles i når spilleren har valgt `mode`. En flate eller
 /// en strek har ikke ett sted å måle avstanden til, så et slikt brett spilles
-/// som «Finn» når «Plasser» er valgt.
+/// som «Finn» når «Plasser» er valgt. Et brett uten en bane eller vei som
+/// stedene ligger langs, spilles som «Hva heter dette?» når «Reise» er valgt,
+/// og som «Finn» når det ikke spør om steder.
 fn playable(pack: &Pack, board: usize, mode: Mode) -> Mode {
     match mode {
         Mode::Pin if !has_places(pack, board) => Mode::Find,
+        Mode::Journey if !Journey::possible(pack, board) => match has_places(pack, board) {
+            true => Mode::Name,
+            false => Mode::Find,
+        },
         mode => mode,
     }
 }
@@ -1303,6 +1308,7 @@ fn best_key(pack: &Pack, config: &SessionConfig) -> String {
         Mode::Find => "find",
         Mode::Name => "name",
         Mode::Pin => "pin",
+        Mode::Journey => "journey",
     };
     // Å kjenne igjen et flagg er noe annet enn å finne landet.
     let clue = match config.clue {
