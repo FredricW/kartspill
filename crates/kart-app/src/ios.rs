@@ -74,3 +74,28 @@ impl Gps {
         ctx.request_repaint_after(POLL);
     }
 }
+
+/// Holder skjermen våken mens appen vil det, ved å slå av tidtakeren som
+/// låser den. Den gjelder bare mens appen er framme, så den trenger ikke
+/// slås på igjen når appen skjules.
+pub struct Awake {
+    disabled: bool,
+}
+
+impl Awake {
+    pub fn new() -> Self {
+        Self { disabled: false }
+    }
+
+    pub fn pump(&mut self, wanted: bool) {
+        if wanted == self.disabled {
+            return;
+        }
+        // eframe kjører appen på hovedtråden.
+        let Some(mtm) = objc2::MainThreadMarker::new() else {
+            return;
+        };
+        objc2_ui_kit::UIApplication::sharedApplication(mtm).setIdleTimerDisabled(wanted);
+        self.disabled = wanted;
+    }
+}

@@ -44,6 +44,11 @@ pub struct KartApp {
     gps: Option<web::Gps>,
     #[cfg(target_os = "ios")]
     gps: ios::Gps,
+    /// Holder skjermen våken under en reise, når nettleseren kan.
+    #[cfg(target_arch = "wasm32")]
+    awake: Option<web::Awake>,
+    #[cfg(target_os = "ios")]
+    awake: ios::Awake,
     /// Lastesiden har gitt merket videre til åpningen.
     #[cfg(target_arch = "wasm32")]
     handed_over: bool,
@@ -120,6 +125,10 @@ impl KartApp {
             #[cfg(target_os = "ios")]
             gps: ios::Gps::new(),
             #[cfg(target_arch = "wasm32")]
+            awake: web::Awake::new(cc.egui_ctx.clone()),
+            #[cfg(target_os = "ios")]
+            awake: ios::Awake::new(),
+            #[cfg(target_arch = "wasm32")]
             handed_over: false,
             #[cfg(target_arch = "wasm32")]
             text_fields: Vec::new(),
@@ -194,8 +203,13 @@ impl eframe::App for KartApp {
         #[cfg(target_os = "ios")]
         self.gps.pump(&mut self.app, ui.ctx());
         self.app.ui(ui);
+        #[cfg(target_os = "ios")]
+        self.awake.pump(self.app.wants_awake());
         #[cfg(target_arch = "wasm32")]
         {
+            if let Some(awake) = &mut self.awake {
+                awake.pump(self.app.wants_awake());
+            }
             self.publish_text_fields(ui.ctx());
             self.publish_background(ui.ctx());
         }
