@@ -7,6 +7,7 @@ mod game;
 mod glide;
 mod home;
 mod icon;
+mod live;
 mod marks;
 mod minimap;
 mod motion;
@@ -22,6 +23,8 @@ use std::sync::Arc;
 use egui::vec2;
 use kart_core::emblem::Emblems;
 use kart_core::game::{Clue, Mode, SessionConfig};
+use kart_core::journey::Journey;
+use kart_core::map::LoadedMap;
 use kart_core::pack::{Pack, Section};
 use kart_core::terrain::{LayerKind, LoadedTerrain, RoadClass, Terrain};
 use serde::{Deserialize, Serialize};
@@ -50,6 +53,8 @@ pub struct Settings {
     pub layers: Layers,
     /// Kodene til stedene den siste ruten gikk mellom.
     pub route: Option<(String, String)>,
+    /// «Reise» følger den virkelige posisjonen, når enheten kan gi den.
+    pub live: bool,
     /// Beste resultat per brett og modus: riktige på første forsøk og antall
     /// spørsmål, eller poengene i «Plasser» og det meste de kunne vært.
     pub best: BTreeMap<String, (usize, usize)>,
@@ -205,6 +210,9 @@ enum Screen {
     Settings,
     /// Runden venter på kartet sitt.
     Fetching(Round),
+    /// En reise med den virkelige posisjonen venter på å vite hvor
+    /// spilleren er.
+    Locating(Box<live::Locating>),
     Game(Box<game::Game>),
 }
 
@@ -298,6 +306,8 @@ pub struct App {
     shown: f32,
     /// Skjermen er på vei ut: det som kommer etter, og sekundene som er gått.
     leaving: Option<(Pending, f32)>,
+    /// Posisjonen til enheten.
+    device: live::Device,
 }
 
 impl App {
@@ -332,6 +342,40 @@ impl App {
             skipping: false,
             shown: 0.0,
             leaving: None,
+            device: live::Device::default(),
+        }
+    }
+
+    /// Plattformen kan gi posisjonen til enheten. Da kan «Reise» følge den.
+    pub fn offer_position(&mut self) {
+        self.device.offered = true;
+    }
+
+    /// En ny posisjon fra enheten: lengde- og breddegrad, og hvor nøyaktig
+    /// den er i meter.
+    pub fn set_position(&mut self, lon: f64, lat: f64, accuracy: f32) {
+        let number = self.device.last.map_or(1, |last| last.number + 1);
+        self.device.last = Some(live::Position {
+            geo: [lon, lat],
+            accuracy,
+            number,
+        });
+        self.device.denied = false;
+    }
+
+    /// Plattformen fikk ikke posisjonen, fordi spilleren sa nei eller
+    /// enheten ikke kan.
+    pub fn position_failed(&mut self) {
+        self.device.denied = true;
+    }
+
+    /// Appen trenger posisjonen nå. Plattformen bør bare følge den da, så
+    /// batteriet spares.
+    pub fn wants_position(&self) -> bool {
+        match &self.screen {
+            Screen::Locating(_) => true,
+            Screen::Game(game) => game.is_live(),
+            _ => false,
         }
     }
 
@@ -474,11 +518,7 @@ impl App {
 
     fn start(&mut self, round: Round, now: f64) {
         let Round {
-            pack,
-            board,
-            mode,
-            clue,
-            ..
+            pack, board, mode, ..
         } = round;
         if !self.ready(pack, board) {
             // Et nytt trykk er et nytt forsøk.
@@ -486,8 +526,55 @@ impl App {
             self.screen = Screen::Fetching(round);
             return;
         }
-        self.rounds_started += 1;
         let mode = playable(&self.packs[pack], board, mode);
+        let route = self
+            .planner
+            .as_ref()
+            .and_then(|planner| planner.plan.as_ref())
+            .filter(|_| self.packs[pack].boards[board].section == Section::Route)
+            .map(|plan| plan.route.clone());
+        // En reise med den virkelige posisjonen begynner der spilleren er.
+        if mode == Mode::Journey && self.settings.live && self.device.offered {
+            let map_index = self.packs[pack].boards[board].map as usize;
+            let found = LoadedMap::from_pack(&self.packs[pack], map_index).and_then(|map| {
+                game::board_journey(&self.packs[pack], board, route.as_deref(), &map)
+            });
+            if let Some(journey) = found {
+                let pack_ref = &self.packs[pack];
+                let name = self.settings.lang.name(&pack_ref.boards[board].name);
+                // «Stasjoner på Bergensbanen» blir «Bergensbanen».
+                let name = name.rsplit(": ").next().unwrap_or(name);
+                let name = name.rsplit(" på ").next().unwrap_or(name).to_string();
+                let projection = pack_ref.maps[map_index].projection;
+                self.screen = Screen::Locating(Box::new(live::Locating::new(
+                    Round { mode, ..round },
+                    name,
+                    journey,
+                    projection,
+                )));
+                return;
+            }
+        }
+        self.launch(Round { mode, ..round }, route, None, now);
+    }
+
+    /// Lager runden og går til spillskjermen. `live` er reisen herfra når
+    /// runden følger den virkelige posisjonen.
+    fn launch(
+        &mut self,
+        round: Round,
+        route: Option<Arc<kart_core::route::Route>>,
+        live: Option<Journey>,
+        now: f64,
+    ) {
+        let Round {
+            pack,
+            board,
+            mode,
+            clue,
+            ..
+        } = round;
+        self.rounds_started += 1;
         let config = SessionConfig {
             board,
             mode,
@@ -507,18 +594,13 @@ impl App {
             config,
             self.settings.typing,
             &self.gallery,
+            game::Along { route, live },
         ) {
-            let plan = self
-                .planner
-                .as_ref()
-                .and_then(|planner| planner.plan.as_ref());
-            if let Some(plan) = plan
-                && self.packs[pack].boards[board].section == Section::Route
-            {
-                game.show_route(plan.route.clone());
+            if let Some(position) = self.device.last {
+                game.set_position(position.geo);
             }
             self.screen = Screen::Game(Box::new(game));
-        } else if matches!(self.screen, Screen::Fetching(_)) {
+        } else if matches!(self.screen, Screen::Fetching(_) | Screen::Locating(_)) {
             // Kartet kom, men runden lot seg ikke lage. Da er det ingenting
             // mer å vente på.
             self.screen = self.back();
@@ -723,7 +805,32 @@ impl App {
                     next = Some(Pending::Show(self.back()));
                 }
             }
+            Screen::Locating(locating) => {
+                let dt = motion::dt(ui.ctx());
+                match locating.ui(ui, &self.device, lang, dt) {
+                    live::Step::Wait => {}
+                    live::Step::Cancel => next = Some(Pending::Show(self.back())),
+                    live::Step::Ready(journey) => {
+                        let round = locating.round;
+                        let route = self
+                            .planner
+                            .as_ref()
+                            .and_then(|planner| planner.plan.as_ref())
+                            .filter(|_| {
+                                self.packs[round.pack].boards[round.board].section == Section::Route
+                            })
+                            .map(|plan| plan.route.clone());
+                        self.launch(round, route, Some(journey), now);
+                        ui.ctx().request_repaint();
+                    }
+                }
+            }
             Screen::Game(game) => {
+                if let Some(position) = self.device.last
+                    && position.accuracy <= live::WORST_ACCURACY
+                {
+                    game.set_position(position.geo);
+                }
                 match game.ui(ui, lang, self.settings.layers, &mut self.gallery) {
                     game::Outcome::Playing => {}
                     game::Outcome::Quit => {
@@ -1290,10 +1397,16 @@ fn has_stations(pack: &Pack, board: usize) -> bool {
 
 /// Modusen et brett spilles i når spilleren har valgt `mode`. En flate eller
 /// en strek har ikke ett sted å måle avstanden til, så et slikt brett spilles
-/// som «Finn» når «Plasser» er valgt.
+/// som «Finn» når «Plasser» er valgt. Et brett uten en bane eller vei som
+/// stedene ligger langs, spilles som «Hva heter dette?» når «Reise» er valgt,
+/// og som «Finn» når det ikke spør om steder.
 fn playable(pack: &Pack, board: usize, mode: Mode) -> Mode {
     match mode {
         Mode::Pin if !has_places(pack, board) => Mode::Find,
+        Mode::Journey if !Journey::possible(pack, board) => match has_places(pack, board) {
+            true => Mode::Name,
+            false => Mode::Find,
+        },
         mode => mode,
     }
 }
@@ -1303,6 +1416,7 @@ fn best_key(pack: &Pack, config: &SessionConfig) -> String {
         Mode::Find => "find",
         Mode::Name => "name",
         Mode::Pin => "pin",
+        Mode::Journey => "journey",
     };
     // Å kjenne igjen et flagg er noe annet enn å finne landet.
     let clue = match config.clue {

@@ -188,6 +188,30 @@ fn main() -> Result<()> {
                         let seconds = value.parse().context("settle skal være et tall")?;
                         options.steps.push(screen::Step::Settle(seconds));
                     }
+                    "position" => {
+                        let at: Vec<f64> = value
+                            .split(',')
+                            .map(str::parse)
+                            .collect::<Result<_, _>>()
+                            .context("position skrives som lengdegrad,breddegrad")?;
+                        let [lon, lat] = at[..] else {
+                            bail!("position skrives som lengdegrad,breddegrad");
+                        };
+                        options.steps.push(screen::Step::Position([lon, lat]));
+                    }
+                    "travel" => {
+                        let at: Vec<f64> = value
+                            .split(',')
+                            .map(str::parse)
+                            .collect::<Result<_, _>>()
+                            .context("travel skrives som lengdegrad,breddegrad,sekunder")?;
+                        let [lon, lat, seconds] = at[..] else {
+                            bail!("travel skrives som lengdegrad,breddegrad,sekunder");
+                        };
+                        options
+                            .steps
+                            .push(screen::Step::Travel([lon, lat], seconds as f32));
+                    }
                     "film" => options.film = Some(value.parse().context("film skal være et tall")?),
                     other => bail!("ukjent valg --{other}"),
                 }

@@ -30,6 +30,10 @@ pub enum Mode {
     /// Du får et navn og setter en nål så nær stedet du kan. Stedene vises
     /// ikke på kartet, og avstanden til det riktige gir poengene.
     Pin,
+    /// Du reiser langs en vei eller en bane og står på ett stopp. Du skal si
+    /// hvilket som kommer etter, før du er der. Stoppene spørres i den
+    /// rekkefølgen de kommer, se [`crate::journey`].
+    Journey,
 }
 
 /// Det spilleren får vite om forekomsten det spørres om.
@@ -62,7 +66,7 @@ pub struct SessionConfig {
 pub struct Question {
     /// Forekomsten det spørres om, som indeks i brettets nivå.
     pub feature: u32,
-    /// Svaralternativer i [`Mode::Name`], ellers tom.
+    /// Svaralternativer i [`Mode::Name`] og [`Mode::Journey`], ellers tom.
     pub options: Vec<u32>,
 }
 
@@ -171,7 +175,13 @@ pub struct Session {
 }
 
 impl Session {
+    /// En runde på brettet i `config`. I [`Mode::Journey`] er stoppene
+    /// forekomstene på brettet i den rekkefølgen de står. Se [`Self::journey`].
     pub fn new(pack: &Pack, config: SessionConfig) -> Option<Self> {
+        if config.mode == Mode::Journey {
+            let stops = pack.boards.get(config.board)?.features.clone();
+            return Self::journey(pack, config, &stops, &[]);
+        }
         let board = pack.boards.get(config.board)?;
         let map = pack.maps.get(board.map as usize)?;
         let anchors = map.anchors.get(board.level as usize)?;
@@ -205,7 +215,7 @@ impl Session {
             .into_iter()
             .map(|feature| {
                 let options = match config.mode {
-                    Mode::Find | Mode::Pin => Vec::new(),
+                    Mode::Find | Mode::Pin | Mode::Journey => Vec::new(),
                     Mode::Name => {
                         options(&board.features, anchors, feature, config.choices, &mut rng)
                     }
@@ -227,6 +237,50 @@ impl Session {
             misses: 0,
             outcomes: Vec::new(),
             reach,
+        })
+    }
+
+    /// En reise innom `stops` i rekkefølge. Spilleren står på det første,
+    /// og spørsmålene er resten. De gale alternativene er stopp på brettet
+    /// nær det riktige som ikke er passert, så de som kommer litt senere er
+    /// med. `behind` er stoppene reisen passerte før runden begynte.
+    pub fn journey(
+        pack: &Pack,
+        config: SessionConfig,
+        stops: &[u32],
+        behind: &[u32],
+    ) -> Option<Self> {
+        let board = pack.boards.get(config.board)?;
+        let map = pack.maps.get(board.map as usize)?;
+        let anchors = map.anchors.get(board.level as usize)?;
+        if stops.len() < 2 || stops.iter().any(|&stop| stop as usize >= anchors.len()) {
+            return None;
+        }
+        let mut rng = Rng::new(config.seed);
+        let questions = (1..stops.len())
+            .map(|next| {
+                let passed = &stops[..next];
+                let pool: Vec<u32> = board
+                    .features
+                    .iter()
+                    .copied()
+                    .filter(|feature| !passed.contains(feature) && !behind.contains(feature))
+                    .collect();
+                Question {
+                    feature: stops[next],
+                    options: options(&pool, anchors, stops[next], config.choices, &mut rng),
+                }
+            })
+            .collect();
+        Some(Self {
+            level: board.level,
+            config,
+            questions,
+            current: 0,
+            phase: Phase::Asking,
+            misses: 0,
+            outcomes: Vec::new(),
+            reach: 0.0,
         })
     }
 
@@ -288,14 +342,14 @@ impl Session {
                     Effect::SaveProgress,
                 ]
             }
-            (Phase::Asking, Action::Choose(index)) if self.config.mode == Mode::Name => {
+            (Phase::Asking, Action::Choose(index)) if self.naming() => {
                 match question.options.get(index) {
                     Some(&picked) if picked == question.feature => self.solve(false),
                     Some(&picked) => self.fail(Some(picked)),
                     None => Vec::new(),
                 }
             }
-            (Phase::Asking, Action::SubmitText(text)) if self.config.mode == Mode::Name => {
+            (Phase::Asking, Action::SubmitText(text)) if self.naming() => {
                 let names =
                     &pack.levels[self.level as usize].features[question.feature as usize].names;
                 match matches(&text, names, self.config.strict_spelling) {
@@ -324,6 +378,11 @@ impl Session {
             }
             _ => Vec::new(),
         }
+    }
+
+    /// Spilleren svarer med et navn, valgt eller skrevet.
+    fn naming(&self) -> bool {
+        matches!(self.config.mode, Mode::Name | Mode::Journey)
     }
 
     fn solve(&mut self, almost: bool) -> Vec<Effect> {
@@ -364,12 +423,13 @@ impl Session {
             pin: None,
         });
         self.phase = Phase::Answered { correct: false };
-        vec![
-            Effect::Wrong { picked },
-            Effect::Reveal { feature },
-            Effect::Focus { feature },
-            Effect::SaveProgress,
-        ]
+        let mut effects = vec![Effect::Wrong { picked }, Effect::Reveal { feature }];
+        // På en reise følger kameraet toget, som er på vei dit uansett.
+        if self.config.mode != Mode::Journey {
+            effects.push(Effect::Focus { feature });
+        }
+        effects.push(Effect::SaveProgress);
+        effects
     }
 }
 
@@ -497,6 +557,36 @@ mod tests {
                 solved: false,
                 pin: None,
             }
+        );
+    }
+
+    #[test]
+    fn a_journey_asks_for_the_stops_in_order_and_never_offers_a_passed_one() {
+        let pack = tiny_pack();
+        let mut session = Session::journey(&pack, config(Mode::Journey), &[1, 0], &[]).unwrap();
+        assert_eq!(session.questions.len(), 1);
+        let question = session.question().unwrap().clone();
+        assert_eq!(question.feature, 0);
+        // Stoppet spilleren står på, er ikke et svar.
+        assert_eq!(question.options, vec![0]);
+        assert!(
+            session
+                .handle(&pack, Action::Choose(0))
+                .contains(&Effect::Correct {
+                    feature: 0,
+                    almost: false
+                })
+        );
+        assert_eq!(session.handle(&pack, Action::Next), vec![Effect::Finished]);
+
+        // Toget kom fram før svaret. Kameraet blir ved toget.
+        let mut late = Session::journey(&pack, config(Mode::Journey), &[0, 1], &[]).unwrap();
+        let effects = late.handle(&pack, Action::Skip);
+        assert!(effects.contains(&Effect::Reveal { feature: 1 }));
+        assert!(
+            !effects
+                .iter()
+                .any(|effect| matches!(effect, Effect::Focus { .. }))
         );
     }
 
