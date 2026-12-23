@@ -344,6 +344,15 @@ fn triangulate(points: &[[f32; 2]]) -> Vec<[u32; 3]> {
 const BOX: [f32; 2] = [64.0, 64.0];
 const SMALL: [f32; 2] = [24.0, 24.0];
 
+/// En pil opp og en ned, for å bytte fra og til.
+pub(crate) static SWAP: Icon = Icon::new(
+    SMALL,
+    &[
+        Part::Line("M8 19V5M4 9l4-4 4 4"),
+        Part::Line("M16 5v14M12 15l4 4 4-4"),
+    ],
+);
+
 pub(crate) static BACK: Icon = Icon::new(SMALL, &[Part::Line("M15 5l-7 7 7 7")]);
 
 pub(crate) static SETTINGS: Icon = Icon::new(
@@ -581,8 +590,9 @@ pub(crate) static STATES: Icon = Icon::new(
 mod tests {
     use super::*;
 
-    const ALL: [&Icon; 19] = [
+    const ALL: [&Icon; 20] = [
         &BACK,
+        &SWAP,
         &SETTINGS,
         &COUNTIES,
         &MUNICIPALITIES,

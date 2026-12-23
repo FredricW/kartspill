@@ -16,3 +16,4 @@ pub mod projection;
 pub mod route;
 pub mod terrain;
 pub mod tint;
+pub mod waypoints;

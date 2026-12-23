@@ -32,6 +32,7 @@ use serde::{Deserialize, Serialize};
 pub use brand::{NAME, app_icon};
 pub use kart_render::MapRenderer;
 use motion::Entrance;
+pub use route::{PLACE_LEVEL, SUGGESTED, is_town};
 use text::Lang;
 use theme::{Appearance, Palette};
 

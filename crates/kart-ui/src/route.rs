@@ -5,22 +5,23 @@ use std::sync::Arc;
 
 use kart_core::map::LoadedMap;
 use kart_core::names::normalize;
-use kart_core::pack::{Board, Names, Pack, Section};
+use kart_core::pack::{Board, Feature, Names, Pack, Section};
 use kart_core::route::{RoadNetwork, Route};
+use kart_core::waypoints;
 
+use crate::icon;
 use crate::text::Lang;
 use crate::theme::{self, Palette};
 
 /// Nivået i pakken med stedene rutene går mellom.
-const PLACE_LEVEL: &str = "sted";
-/// Et sted ligger langs veien når det er nærmere enn dette, i meter.
-const NEAR_ROAD: f32 = 2500.0;
+pub const PLACE_LEVEL: &str = "sted";
 /// Færre enn dette er for lite til en runde.
 const MIN_BOARD: usize = 4;
 /// Strekninger som foreslås når ingenting er valgt.
-const SUGGESTED: &[(&str, &str)] = &[
+pub const SUGGESTED: &[(&str, &str)] = &[
     ("Oslo", "Bergen"),
     ("Oslo", "Trondheim"),
+    ("Oslo", "Ålesund"),
     ("Oslo", "Kristiansand"),
     ("Kristiansand", "Stavanger"),
     ("Stavanger", "Bergen"),
@@ -110,6 +111,17 @@ impl Planner {
             .names
             .nb
             .clone();
+        self.find_route(pack);
+    }
+
+    /// Bytter fra og til, så ruten går motsatt vei. Den regnes ut på nytt,
+    /// og kan gå en annen vei tilbake.
+    fn swap(&mut self, pack: &Pack) {
+        self.ends.swap(0, 1);
+        self.find_route(pack);
+    }
+
+    fn find_route(&mut self, pack: &Pack) {
         self.plan = None;
         let [Some(from), Some(to)] = [self.ends[0].chosen, self.ends[1].chosen] else {
             return;
@@ -168,21 +180,14 @@ impl Planner {
                 units.push(unit);
             }
         }
-        let mut near: Vec<(f32, u32)> = (0..places.len() as u32)
-            .filter_map(|place| {
-                let (away, along) = plan.route.nearest(self.anchor(pack, place));
-                (away <= NEAR_ROAD || place == from || place == to).then_some((along, place))
-            })
-            .collect();
-        near.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let stops = waypoints::along(pack, self.map, self.level as usize, &plan.route, [from, to]);
 
         let mut boards = Vec::new();
         if units.len() >= MIN_BOARD {
             boards.push(board("kommuner", "kommuner", "municipalities", 0, units));
         }
-        if near.len() >= MIN_BOARD {
-            let near = near.into_iter().map(|(_, place)| place).collect();
-            boards.push(board("steder", "steder", "places", self.level, near));
+        if stops.len() >= MIN_BOARD {
+            boards.push(board("steder", "steder", "places", self.level, stops));
         }
         boards
     }
@@ -190,8 +195,12 @@ impl Planner {
     /// Feltene for fra og til. Gir `true` når ruten er endret.
     pub fn ui(&mut self, ui: &mut egui::Ui, pack: &Pack, lang: Lang, palette: &Palette) -> bool {
         let mut pick: Option<(usize, u32)> = None;
+        let mut swap = false;
         theme::card(palette).show(ui, |ui| {
             ui.set_width(ui.available_width());
+            let fields = ui.cursor().min;
+            let mut bottom = [fields.y; 2];
+            let width = ui.available_width() - theme::TOUCH;
             for (end, label) in [lang.pick("Fra", "From"), lang.pick("Til", "To")]
                 .into_iter()
                 .enumerate()
@@ -203,9 +212,11 @@ impl Planner {
                     );
                     let field = egui::TextEdit::singleline(&mut self.ends[end].text)
                         .hint_text(lang.pick("Skriv et sted", "Type a place"))
-                        .desired_width(ui.available_width());
+                        // Knappen som bytter fra og til, står ved siden av.
+                        .desired_width(ui.available_width() - theme::TOUCH - 8.0);
                     let field = ui.add(field);
                     crate::note_text_field(ui.ctx(), field.rect);
+                    bottom[end] = field.rect.max.y;
                     if field.changed() {
                         self.ends[end].chosen = None;
                     }
@@ -214,6 +225,8 @@ impl Planner {
                     let matches = self.search(pack, &self.ends[end].text);
                     if !matches.is_empty() {
                         ui.horizontal_wrapped(|ui| {
+                            // Knappen som bytter retning, står til høyre.
+                            ui.set_max_width(width);
                             ui.spacing_mut().item_spacing = egui::vec2(4.0, 4.0);
                             // Teksten i en knapp skal ikke brytes. Raden brytes mellom knappene.
                             ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Extend);
@@ -227,6 +240,16 @@ impl Planner {
                     }
                 }
             }
+            // Midt på høyre side av feltene. Forslagene under et felt kan skyve
+            // det andre nedover, og da står knappen ved det øverste.
+            let middle = (fields.y + bottom[1].min(bottom[0] + 44.0)) / 2.0;
+            let place = egui::Rect::from_center_size(
+                egui::pos2(fields.x + width + theme::TOUCH / 2.0, middle),
+                egui::Vec2::splat(theme::TOUCH),
+            );
+            let label = lang.pick("Bytt retning", "Swap direction");
+            let mut corner = ui.new_child(egui::UiBuilder::new().max_rect(place));
+            swap = crate::home::icon_button(&mut corner, palette, &icon::SWAP, label);
             if let Some(plan) = &self.plan {
                 ui.add_space(4.0);
                 ui.label(egui::RichText::new(summary(&plan.route, lang)).strong());
@@ -270,6 +293,9 @@ impl Planner {
         });
 
         let before = self.plan.as_ref().map(|plan| plan.codes.clone());
+        if swap {
+            self.swap(pack);
+        }
         if let Some((end, place)) = pick {
             self.choose(pack, end, place);
         }
@@ -288,35 +314,44 @@ impl Planner {
         pack.levels[self.level as usize]
             .features
             .iter()
-            .position(|place| place.names.nb == name)
+            .position(|place| place.names.nb == name && is_town(place))
             .map(|place| place as u32)
     }
 
     /// Opptil seks steder som passer med teksten. De som begynner med
-    /// teksten kommer først.
+    /// teksten kommer først, og byer og tettsteder før mindre steder.
     fn search(&self, pack: &Pack, text: &str) -> Vec<u32> {
         let wanted = normalize(text);
         if wanted.is_empty() {
             return Vec::new();
         }
-        let mut hits: Vec<(bool, &str, u32)> = pack.levels[self.level as usize]
+        let mut hits: Vec<(bool, bool, &str, u32)> = pack.levels[self.level as usize]
             .features
             .iter()
             .enumerate()
             .filter_map(|(index, place)| {
-                let found = std::iter::once(&place.names.nb)
+                let found = [&place.names.nb, &place.names.en]
+                    .into_iter()
                     .chain(&place.names.alt)
                     .filter_map(|name| normalize(name).find(&wanted))
                     .min()?;
-                Some((found != 0, place.names.nb.as_str(), index as u32))
+                Some((
+                    found != 0,
+                    !is_town(place),
+                    place.names.nb.as_str(),
+                    index as u32,
+                ))
             })
             .collect();
         hits.sort();
-        hits.into_iter()
-            .take(6)
-            .map(|(_, _, place)| place)
-            .collect()
+        hits.into_iter().take(6).map(|(.., place)| place).collect()
     }
+}
+
+/// Om stedet er en by eller et tettsted, og verken en severdighet eller et
+/// mindre sted.
+pub fn is_town(place: &Feature) -> bool {
+    place.facts.story.is_none() && place.facts.known.is_none()
 }
 
 /// Et valg i en rad som brytes. [`crate::chip`] lager sitt eget område og
@@ -351,4 +386,82 @@ fn summary(route: &Route, lang: Lang) -> String {
         count => text.push_str(&format!(" · {count} {}", lang.pick("ferjer", "ferries"))),
     }
     text
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn planner() -> (Arc<Pack>, Planner) {
+        let path = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../assets/packs/norge-2026.kartpack"
+        );
+        let pack = Arc::new(Pack::decode(&std::fs::read(path).unwrap()).unwrap());
+        let planner = Planner::new(std::slice::from_ref(&pack), None).unwrap();
+        (pack, planner)
+    }
+
+    fn stops(pack: &Pack, planner: &Planner) -> Vec<String> {
+        let boards = planner.boards(pack);
+        let board = boards.last().unwrap();
+        let places = &pack.levels[board.level as usize].features;
+        let name = |&place: &u32| places[place as usize].names.nb.clone();
+        board.features.iter().map(name).collect()
+    }
+
+    #[test]
+    fn every_suggested_route_exists() {
+        let (pack, mut planner) = planner();
+        for (from, to) in SUGGESTED {
+            let ends = [from, to].map(|name| planner.exact(&pack, name).unwrap());
+            planner.choose(&pack, 0, ends[0]);
+            planner.choose(&pack, 1, ends[1]);
+            assert!(planner.plan.is_some(), "{from}–{to}");
+        }
+    }
+
+    #[test]
+    fn a_place_is_found_by_its_english_name_and_only_once() {
+        let (pack, planner) = planner();
+        let places = &pack.levels[planner.level as usize].features;
+        let names = |text: &str| -> Vec<&str> {
+            let hits = planner.search(&pack, text).into_iter();
+            hits.map(|place| places[place as usize].names.nb.as_str())
+                .collect()
+        };
+        assert_eq!(names("Hardanger Bridge"), ["Hardangerbrua"]);
+        for name in ["Grotli", "Brokelandsheia", "Stiklestad"] {
+            assert_eq!(names(name), [name]);
+        }
+    }
+
+    /// Mellom Lesja og Åndalsnes er det ingen tettsteder på 87 kilometer.
+    /// Der er stoppene plassene folk som kjører der kjenner.
+    #[test]
+    fn the_road_to_alesund_passes_the_places_people_know() {
+        let (pack, mut planner) = planner();
+        for (end, name) in ["Oslo", "Ålesund"].into_iter().enumerate() {
+            let place = planner.exact(&pack, name).unwrap();
+            planner.choose(&pack, end, place);
+        }
+        let there = stops(&pack, &planner);
+        let known = ["Hunderfossen", "Sjoa", "Lesjaverk", "Bjorli", "Trollveggen"];
+        let found: Vec<&String> = there
+            .iter()
+            .filter(|stop| known.contains(&stop.as_str()))
+            .collect();
+        assert_eq!(found, known, "{there:?}");
+
+        // Motsatt vei er det de samme stedene i motsatt rekkefølge.
+        planner.swap(&pack);
+        let back = stops(&pack, &planner);
+        assert_eq!(back.first().unwrap(), "Ålesund");
+        assert_eq!(back.last().unwrap(), "Oslo");
+        assert!(
+            known
+                .iter()
+                .all(|&name| back.iter().any(|stop| stop == name))
+        );
+    }
 }
