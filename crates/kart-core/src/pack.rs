@@ -10,7 +10,7 @@ use serde::{Deserialize, Serialize};
 use crate::projection::Projection;
 
 pub const MAGIC: &[u8; 8] = b"KARTPACK";
-pub const FORMAT_VERSION: u16 = 9;
+pub const FORMAT_VERSION: u16 = 10;
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Pack {
@@ -95,6 +95,10 @@ pub struct Facts {
     /// Satt når forekomsten er en hendelse eller en severdighet, som har en
     /// tekst og en kilde å vise når svaret er gitt.
     pub story: Option<Story>,
+    /// Satt på et mindre sted som bare er et stopp langs en vei når det
+    /// ellers er langt mellom stoppene: hvor kjent det er, der mer er bedre
+    /// kjent. Se [`crate::waypoints`].
+    pub known: Option<u8>,
 }
 
 /// En hendelse som skjedde et sted, eller en severdighet. Navnet til en

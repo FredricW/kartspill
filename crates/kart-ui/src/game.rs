@@ -34,6 +34,9 @@ const TINY_PX: f32 = 16.0;
 const RING_RADIUS: f32 = 11.0;
 const RING_HIT: f32 = 24.0;
 const DOT_RADIUS: f32 = 4.5;
+/// En severdighet langs en vei er en rute på spissen, så langt fra midten
+/// til hjørnene.
+const DIAMOND_RADIUS: f32 = 7.0;
 /// En strek det spørres om, som en jernbanelinje: bredden, kanten i
 /// kortfargen på hver side, og hvor nær et trykk må være for å treffe.
 const LINE_WIDTH: f32 = 2.2;
@@ -94,6 +97,10 @@ const LEG_SECONDS: (f32, f32) = (8.0, 14.0);
 const HURRY: f32 = 5.0;
 const DWELL_SECONDS: f64 = 1.0;
 const LATE_DWELL_SECONDS: f64 = 2.2;
+/// Er stoppet en severdighet, står toget så lenge at teksten om den kan
+/// leses. Det kjører videre av seg selv, for den som følger den virkelige
+/// posisjonen, har ikke hendene fri.
+const STORY_DWELL_SECONDS: f64 = 7.0;
 const TRAIN_RADIUS: f32 = 7.0;
 /// Med den virkelige posisjonen: spilleren er framme ved et stopp så mange
 /// meter før det, for posisjonen er ikke nøyaktig og en stasjon er lang.
@@ -842,6 +849,12 @@ impl Game {
     fn story(&self, feature: u32) -> Option<&Story> {
         let features = &self.pack.levels[self.session.level as usize].features;
         features[feature as usize].facts.story.as_ref()
+    }
+
+    /// Om forekomsten er en severdighet langs en vei. Den tegnes annerledes
+    /// enn byene og tettstedene den står sammen med.
+    fn waypoint(&self, feature: u32) -> bool {
+        self.route.is_some() && self.story(feature).is_some()
     }
 
     /// Spørsmålet om forekomsten, når den er en hendelse. En severdighet har
@@ -1769,15 +1782,14 @@ impl Game {
                 if late {
                     finished |= self.act(Action::Skip, lang, now);
                 }
-                // En fortelling skal leses. Da går spilleren videre selv.
-                if self.told.is_none() {
-                    let dwell = if late {
-                        LATE_DWELL_SECONDS
-                    } else {
-                        DWELL_SECONDS
-                    };
-                    self.advance_at = Some(now + dwell);
-                }
+                let dwell = if self.told.is_some() {
+                    STORY_DWELL_SECONDS
+                } else if late {
+                    LATE_DWELL_SECONDS
+                } else {
+                    DWELL_SECONDS
+                };
+                self.advance_at = Some(now + dwell);
             }
             ctx.request_repaint();
         }
@@ -2135,7 +2147,19 @@ impl Game {
                     .ring(&painter, feature, mark, RING_RADIUS, palette);
                 // Kanten i kortfargen skiller prikken fra flaten under.
                 let radius = DOT_RADIUS * self.marks.swell(feature) * self.cheer_swell(feature);
-                painter.circle(mark, radius, color, Stroke::new(1.5, palette.card));
+                let edge = Stroke::new(1.5, palette.card);
+                if self.waypoint(feature) {
+                    let reach = radius * DIAMOND_RADIUS / DOT_RADIUS;
+                    let corners = vec![
+                        mark - vec2(0.0, reach),
+                        mark + vec2(reach, 0.0),
+                        mark + vec2(0.0, reach),
+                        mark - vec2(reach, 0.0),
+                    ];
+                    painter.add(egui::Shape::convex_polygon(corners, color, edge));
+                } else {
+                    painter.circle(mark, radius, color, edge);
+                }
             } else if size < TINY_PX {
                 let color = if flashing == Some(feature) {
                     palette.bad
@@ -2833,7 +2857,10 @@ impl Game {
                             }
                         },
                         Phase::Answered { .. } => {
-                            if self.advance_at.is_none() && !self.travelling() {
+                            // En fortelling på en reise går videre av seg
+                            // selv, men den som har lest den, slipper å vente.
+                            let waits = self.advance_at.is_none() || self.told.is_some();
+                            if waits && !self.travelling() {
                                 let button = egui::Button::new(lang.pick("Neste", "Next"))
                                     .min_size(vec2(width - 28.0, theme::TOUCH));
                                 if ui.add(button).clicked() {

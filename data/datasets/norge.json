@@ -36,7 +36,7 @@
       "url": "https://www.ssb.no/statbank"
     },
     {
-      "name": "Wikipedia og Wikidata (stedet til hendelser og severdigheter)",
+      "name": "Wikipedia og Wikidata (stedet til hendelser og severdigheter, og hvor kjent mindre steder er)",
       "license": "CC BY-SA 4.0 og CC0",
       "attribution": "Bidragsyterne til Wikipedia",
       "url": "https://www.wikidata.org/"
@@ -297,6 +297,12 @@
       "backdrop": 0,
       "points": {
         "norge": ".cache/work/norge-steder.geojson"
+      },
+      "landmarks": {
+        "norge": [
+          "data/landmarks/norge.json",
+          "data/landmarks/underveis.json"
+        ]
       }
     },
     {

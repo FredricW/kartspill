@@ -41,6 +41,12 @@ preview pack board out="target/preview.png" *flags:
 screen out="target/screen.png" *flags:
     cargo run --release -p kart-tools -- screen {{out}} {{flags}}
 
+# Uten steder skrives alle rutene appen foreslår. Severdigheter har ◆, og
+# mindre steder har + og hvor kjent de er.
+[doc("Skriver stoppene langs en rute, som `just stops Oslo Ålesund`.")]
+stops *ends:
+    cargo run --release -p kart-tools -- route assets/packs/norge-2026.kartpack {{ends}}
+
 # Ikonet er merket fra forsiden. Kjør denne når merket eller fargene endres.
 [doc("Tegner ikonet til appen til bildefilene i platforms/web.")]
 icons:
