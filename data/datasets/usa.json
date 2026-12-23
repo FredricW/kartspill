@@ -1,0 +1,81 @@
+{
+  "dataset": "usa",
+  "valid_from": "2026-01-01",
+  "label": "2026",
+  "revision": 1,
+  "facts": ".cache/work/usa-fakta.json",
+  "maps": [
+    {
+      "id": "usa",
+      "topojson": ".cache/work/usa.topojson",
+      "projection": { "laea": [45, -100] },
+      "unit": 10.0
+    }
+  ],
+  "expect_units": 51,
+  "names": "source",
+  "rename": {
+    "US-DC": {
+      "nb": "Washington D.C.",
+      "en": "Washington, D.C."
+    },
+    "US-NC": {
+      "nb": "Nord-Carolina"
+    },
+    "US-ND": {
+      "nb": "Nord-Dakota"
+    },
+    "US-SC": {
+      "nb": "Sør-Carolina"
+    },
+    "US-SD": {
+      "nb": "Sør-Dakota"
+    }
+  },
+  "sources": [
+    {
+      "name": "Natural Earth 5.1.2, 1:10 mill., delstater og provinser uten de store innsjøene",
+      "license": "Fritt",
+      "attribution": "Made with Natural Earth",
+      "url": "https://www.naturalearthdata.com/"
+    },
+    {
+      "name": "U.S. Census Bureau (folketall per delstat, anslag per 1. juli 2025)",
+      "license": "Fritt",
+      "attribution": "U.S. Census Bureau, Population Division",
+      "url": "https://www.census.gov/programs-surveys/popest.html"
+    }
+  ],
+  "unit_level": {
+    "id": "delstat",
+    "name": {
+      "nb": "Delstater",
+      "en": "States"
+    }
+  },
+  "parent_level": null,
+  "alt": {
+    "US-CA": ["Kalifornia"],
+    "US-DC": ["District of Columbia", "DC"],
+    "US-WA": ["Washington State", "Delstaten Washington"],
+    "US-WV": ["Vest-Virginia"]
+  },
+  "boards": [
+    {
+      "id": "delstater",
+      "name": {
+        "nb": "Delstater i USA",
+        "en": "US states"
+      },
+      "level": 0,
+      "map": "usa",
+      "codes": [
+        "US-AL", "US-AK", "US-AZ", "US-AR", "US-CA", "US-CO", "US-CT", "US-DE", "US-FL", "US-GA",
+        "US-HI", "US-ID", "US-IL", "US-IN", "US-IA", "US-KS", "US-KY", "US-LA", "US-ME", "US-MD",
+        "US-MA", "US-MI", "US-MN", "US-MS", "US-MO", "US-MT", "US-NE", "US-NV", "US-NH", "US-NJ",
+        "US-NM", "US-NY", "US-NC", "US-ND", "US-OH", "US-OK", "US-OR", "US-PA", "US-RI", "US-SC",
+        "US-SD", "US-TN", "US-TX", "US-UT", "US-VT", "US-VA", "US-WA", "US-WV", "US-WI", "US-WY"
+      ]
+    }
+  ]
+}
