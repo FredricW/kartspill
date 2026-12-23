@@ -92,15 +92,18 @@ pub struct Facts {
     /// Områdene forekomsten ligger i, for eksempel fylker. Det den har mest
     /// av seg i, står først.
     pub within: Vec<String>,
-    /// Satt når forekomsten er en hendelse og ikke et sted med eget navn.
+    /// Satt når forekomsten er en hendelse eller en severdighet, som har en
+    /// tekst og en kilde å vise når svaret er gitt.
     pub story: Option<Story>,
 }
 
-/// En hendelse som skjedde et sted. Navnet til forekomsten er en kort
-/// tittel på hendelsen, som «Brå brakk staven», og røper ikke stedet.
+/// En hendelse som skjedde et sted, eller en severdighet. Navnet til en
+/// hendelse er en kort tittel, som «Brå brakk staven», og røper ikke stedet.
+/// En severdighet, som Nidarosdomen, spørres etter med navnet sitt og har
+/// ikke noe spørsmål.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Story {
-    /// Spørsmålet spilleren får i stedet for navnet.
+    /// Spørsmålet spilleren får i stedet for navnet. Tomt for en severdighet.
     pub question: Text,
     /// Stedet det skjedde, som «Holmenkollen, Oslo».
     pub place: Text,
@@ -111,6 +114,13 @@ pub struct Story {
     pub precision: Precision,
 }
 
+impl Story {
+    /// Om spilleren får spørsmålet i stedet for navnet, som i en hendelse.
+    pub fn asks(&self) -> bool {
+        !self.question.nb.is_empty()
+    }
+}
+
 /// En tekst på bokmål og engelsk.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Text {
@@ -118,14 +128,15 @@ pub struct Text {
     pub en: String,
 }
 
-/// Siden opplysningene om en hendelse er hentet fra.
+/// Siden opplysningene om en hendelse eller severdighet er hentet fra.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Citation {
     pub name: String,
     pub url: String,
 }
 
-/// Hvor godt punktet på kartet treffer stedet der hendelsen skjedde.
+/// Hvor godt punktet på kartet treffer stedet der hendelsen skjedde, eller
+/// severdigheten.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Precision {
     /// Bygningen, anlegget eller minnesmerket selv.

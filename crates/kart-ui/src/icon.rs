@@ -505,6 +505,19 @@ pub(crate) static EVENTS: Icon = Icon::new(
     ],
 );
 
+/// En stavkirke med tak i to etasjer.
+pub(crate) static LANDMARKS: Icon = Icon::new(
+    BOX,
+    &[
+        Part::Area("M18 54V40h28v14z"),
+        Part::Area("M26 36V22h12v14z"),
+        Part::Area("M12 42l20-14 20 14z"),
+        Part::Area("M22 24l10-10 10 10z"),
+        Part::Area("M30 15l2-9 2 9z"),
+        Part::Line("M6 54h52M29 54v-7h6v7"),
+    ],
+);
+
 /// Veien i bredformat, til flisen som går over to kolonner.
 pub(crate) static ROUTE_WIDE: Icon = Icon::new(
     [300.0, 60.0],
@@ -546,7 +559,7 @@ pub(crate) static CAPITALS: Icon = Icon::new(
 mod tests {
     use super::*;
 
-    const ALL: [&Icon; 16] = [
+    const ALL: [&Icon; 17] = [
         &BACK,
         &SETTINGS,
         &COUNTIES,
@@ -561,6 +574,7 @@ mod tests {
         &ROUTE,
         &ROUTE_WIDE,
         &STATIONS,
+        &LANDMARKS,
         &COUNTRIES,
         &CAPITALS,
     ];

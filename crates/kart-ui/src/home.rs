@@ -34,6 +34,8 @@ pub(crate) enum Theme {
     Glaciers,
     /// Steder der noe skjedde, spurt etter med et spørsmål.
     Events,
+    /// Kjente bygg og naturperler, spurt etter med navnet.
+    Landmarks,
     /// Jernbanestasjonene, med banene tegnet på kartet.
     Stations,
     Route,
@@ -44,7 +46,7 @@ pub(crate) enum Theme {
 }
 
 impl Theme {
-    const NORWAY: [Self; 14] = [
+    const NORWAY: [Self; 15] = [
         Self::Counties,
         Self::Municipalities,
         Self::CountyArms,
@@ -56,6 +58,7 @@ impl Theme {
         Self::Lakes,
         Self::Islands,
         Self::Glaciers,
+        Self::Landmarks,
         Self::Events,
         // Jernbanen og veien står sammen til slutt.
         Self::Stations,
@@ -107,6 +110,7 @@ impl Theme {
             "bydel" => Self::Districts,
             "fjell" => Self::Mountains,
             "hendelse" => Self::Events,
+            crate::LANDMARK_LEVEL => Self::Landmarks,
             crate::STATION_LEVEL | crate::RAILWAY_LEVEL => Self::Stations,
             "land" => Self::Countries,
             "hovedstad" => Self::Capitals,
@@ -135,6 +139,7 @@ impl Theme {
             Self::Islands => lang.pick("Øyer", "Islands"),
             Self::Glaciers => lang.pick("Isbreer", "Glaciers"),
             Self::Events => lang.pick("Hendelser", "Events"),
+            Self::Landmarks => lang.pick("Severdigheter", "Landmarks"),
             Self::Stations => lang.pick("Jernbane", "Railways"),
             Self::Route => lang.pick("Vei", "Road"),
             Self::Countries => lang.pick("Land", "Countries"),
@@ -157,6 +162,7 @@ impl Theme {
             Self::Islands => &icon::ISLANDS,
             Self::Glaciers => &icon::GLACIERS,
             Self::Events => &icon::EVENTS,
+            Self::Landmarks => &icon::LANDMARKS,
             Self::Stations => &icon::STATIONS,
             Self::Route => &icon::ROUTE,
             Self::Countries => &icon::COUNTRIES,
@@ -180,6 +186,7 @@ impl Theme {
             Self::Islands => (0xc3e88d, 0x56781a),
             Self::Glaciers => (0xb4f9f8, 0x4a7d92),
             Self::Events => (0xffb86b, 0xa8501c),
+            Self::Landmarks => (0xf4a9c0, 0xa1386a),
             Self::Stations => (0xc0caf5, 0x4a5578),
             Self::Route => (0xf7768e, 0xc23a50),
             Self::Countries => (0x9ece6a, 0x2f7d3a),
@@ -1075,6 +1082,32 @@ mod tests {
                 let feature = &pack.levels[board.level as usize].features[feature as usize];
                 let story = feature.facts.story.as_ref();
                 assert!(story.is_some(), "{} mangler fortelling", feature.code);
+            }
+        }
+        assert_eq!(boards, 3);
+    }
+
+    /// En severdighet spørres etter med navnet, og har en tekst og en kilde
+    /// å vise etter svaret.
+    #[test]
+    fn every_shipped_landmark_has_a_story_without_a_question() {
+        let path = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../assets/packs/norge-2026.kartpack"
+        );
+        let pack = Pack::decode(&std::fs::read(path).unwrap()).unwrap();
+        let mut boards = 0;
+        for board in &pack.boards {
+            if Theme::of(&pack, board) != Some(Theme::Landmarks) {
+                continue;
+            }
+            boards += 1;
+            assert!(board.features.len() >= 15, "{} er for lite", board.id);
+            for &feature in &board.features {
+                let feature = &pack.levels[board.level as usize].features[feature as usize];
+                let story = feature.facts.story.as_ref();
+                assert!(story.is_some(), "{} mangler fortelling", feature.code);
+                assert!(!story.unwrap().asks(), "{} har et spørsmål", feature.code);
             }
         }
         assert_eq!(boards, 3);
