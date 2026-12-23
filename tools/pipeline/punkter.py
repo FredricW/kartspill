@@ -3,7 +3,8 @@
 
     punkter.py hovedsteder   Natural Earth-steder + navn fra Wikidata
     punkter.py byer          byene i N1000 + steder fra Kartverkets stedsnavn
-    punkter.py steder        byene og tettstedene i N1000, til veimodusen
+    punkter.py steder        byene og tettstedene i N1000 og mindre steder fra
+                             Kartverkets stedsnavn, til veimodusen
 
 Svar fra nettet lagres i .cache/sources, så neste bygg ikke trenger nett.
 Kjøres fra roten av repoet, etter at build.sh har skrevet råfilene.
@@ -18,6 +19,12 @@ from pathlib import Path
 
 SOURCES = Path(".cache/sources")
 WORK = Path(".cache/work")
+# Hvor kjent et mindre sted er, er antall Wikipedia-artikler og andre
+# Wikimedia-sider om det, opp til MOST_ARTICLES, og poeng for å være et
+# tettsted og for å ha navnet sitt på N1000.
+MOST_ARTICLES = 20
+KNOWN_TOWN = 5
+KNOWN_N1000 = 5
 AGENT = {"User-Agent": "stedsans-pipeline/1.0"}
 
 
@@ -189,13 +196,15 @@ def steder():
             place["alt"].append(row["fulltekst"])
 
     # Første punkt i registeret er stedets representasjonspunkt.
-    located = {}
+    located, kinds = {}, {}
     for layer in ["posisjon", "multipunkt"]:
         for feature in json.loads((WORK / f"ssr-steder-{layer}.geojson").read_text())["features"]:
             at = feature["geometry"]["coordinates"]
             while isinstance(at[0], list):
                 at = at[0]
-            located.setdefault(str(feature["properties"]["stedsnummer"]), at[:2])
+            number = str(feature["properties"]["stedsnummer"])
+            located.setdefault(number, at[:2])
+            kinds.setdefault(number, feature["properties"]["navneobjekttype"])
 
     points = []
     missing = []
@@ -218,7 +227,87 @@ def steder():
         )
     if missing:
         print(f"uten sted i stedsnavnregisteret: {missing}", file=sys.stderr)
-    write_points(WORK / "norge-steder.geojson", points)
+    small = smaller_places(located, kinds, set(places))
+    print(f"{len(points)} byer og tettsteder, {len(small)} mindre steder")
+    write_points(WORK / "norge-steder.geojson", points + small)
+
+
+def smaller_places(located, kinds, taken):
+    """Stedene i stedsnavnregisteret som ikke er i `taken`, og som noe sier at
+    folk kjenner: en artikkel på norsk Wikipedia, navnet på N1000, eller at
+    registeret regner det som et tettsted. `known` sier hvor kjent det er."""
+    candidates = {number: kind for number, kind in kinds.items() if number not in taken}
+    with (WORK / "n1000-navn.csv").open() as file:
+        on_map = {row["stedsnummer"] for row in csv.DictReader(file)}
+    articles = cached(SOURCES / "wikidata_steder.json", lambda: place_articles(candidates))
+
+    # Et sted har ett eller flere navn, og hvert navn en eller flere
+    # skrivemåter.
+    of_place = {}
+    with (WORK / "ssr-stedsnavn.csv").open() as file:
+        for row in csv.DictReader(file):
+            if row["sted_fk"] in candidates and row["navnestatus"] != "historisk":
+                of_place[row["objid"]] = (row["sted_fk"], row["sprak"], row["navnestatus"])
+    names = {}
+    with (WORK / "ssr-skrivemate.csv").open() as file:
+        for row in csv.DictReader(file):
+            if row["stedsnavn_fk"] not in of_place or row["skrivematestatus"] == "historisk":
+                continue
+            number, language, status = of_place[row["stedsnavn_fk"]]
+            # Det norske hovednavnet først, i den skrivemåten som er godkjent.
+            order = (
+                language != "norsk",
+                status != "hovednavn",
+                row["skrivematestatus"] not in ("vedtatt", "godkjent"),
+                row["komplettskrivemate"],
+            )
+            names.setdefault(number, []).append((order, row["komplettskrivemate"]))
+
+    points = []
+    for number, kind in sorted(candidates.items()):
+        known = min(articles.get(number, 0), MOST_ARTICLES)
+        # Grendene er mange, så de må ha en artikkel.
+        if kind != "grend" and number in on_map:
+            known += KNOWN_N1000
+        if kind in ("by", "tettsted"):
+            known += KNOWN_TOWN
+        if known == 0 or number not in names:
+            continue
+        name, *others = dict.fromkeys(name for _, name in sorted(names[number]))
+        points.append(
+            {
+                "at": located[number],
+                "code": number,
+                "name_nb": name,
+                "name_en": name,
+                "alt": "|".join(others),
+                "known": known,
+            }
+        )
+    return points
+
+
+def place_articles(numbers):
+    """Antall Wikimedia-sider om hvert sted som har en artikkel på norsk
+    Wikipedia, på bokmål eller nynorsk. Et sted uten artikkel er ikke med, for
+    på svensk og cebuano har en robot skrevet om nesten alle."""
+    found = {}
+    for language in ("no", "nn"):
+        query = f"""SELECT ?number ?links WHERE {{
+          ?article schema:isPartOf <https://{language}.wikipedia.org/> ; schema:about ?item .
+          ?item wdt:P1850 ?number ; wikibase:sitelinks ?links .
+        }}"""
+        url = "https://query.wikidata.org/sparql?" + urllib.parse.urlencode(
+            {"query": query, "format": "json"}
+        )
+        request = urllib.request.Request(url, headers=AGENT)
+        with urllib.request.urlopen(request, timeout=120) as response:
+            rows = json.load(response)["results"]["bindings"]
+        for row in rows:
+            number = row["number"]["value"]
+            if number in numbers:
+                found[number] = max(found.get(number, 0), int(row["links"]["value"]))
+    return found
 
 
 if __name__ == "__main__":

@@ -344,6 +344,15 @@ fn triangulate(points: &[[f32; 2]]) -> Vec<[u32; 3]> {
 const BOX: [f32; 2] = [64.0, 64.0];
 const SMALL: [f32; 2] = [24.0, 24.0];
 
+/// En pil opp og en ned, for å bytte fra og til.
+pub(crate) static SWAP: Icon = Icon::new(
+    SMALL,
+    &[
+        Part::Line("M8 19V5M4 9l4-4 4 4"),
+        Part::Line("M16 5v14M12 15l4 4 4-4"),
+    ],
+);
+
 pub(crate) static BACK: Icon = Icon::new(SMALL, &[Part::Line("M15 5l-7 7 7 7")]);
 
 pub(crate) static SETTINGS: Icon = Icon::new(
@@ -493,6 +502,17 @@ pub(crate) static ROUTE: Icon = Icon::new(
     ],
 );
 
+/// Et tog sett forfra, på sporet.
+pub(crate) static STATIONS: Icon = Icon::new(
+    BOX,
+    &[
+        Part::Area("M20 8h24c5 0 8 3 8 8v24c0 5-3 8-8 8H20c-5 0-8-3-8-8V16c0-5 3-8 8-8z"),
+        Part::Line("M19 16h26v14H19zM23 48l-7 10M41 48l7 10M19 54h26"),
+        Part::Speck(21.0, 39.0, 2.2),
+        Part::Speck(43.0, 39.0, 2.2),
+    ],
+);
+
 /// Et kalenderblad med en merket dag.
 pub(crate) static EVENTS: Icon = Icon::new(
     BOX,
@@ -504,6 +524,19 @@ pub(crate) static EVENTS: Icon = Icon::new(
         Part::Speck(43.0, 36.0, 1.2),
         Part::Speck(21.0, 46.0, 1.2),
         Part::Speck(43.0, 46.0, 1.2),
+    ],
+);
+
+/// En stavkirke med tak i to etasjer.
+pub(crate) static LANDMARKS: Icon = Icon::new(
+    BOX,
+    &[
+        Part::Area("M18 54V40h28v14z"),
+        Part::Area("M26 36V22h12v14z"),
+        Part::Area("M12 42l20-14 20 14z"),
+        Part::Area("M22 24l10-10 10 10z"),
+        Part::Area("M30 15l2-9 2 9z"),
+        Part::Line("M6 54h52M29 54v-7h6v7"),
     ],
 );
 
@@ -534,6 +567,16 @@ pub(crate) static COUNTRIES: Icon = Icon::new(
     ],
 );
 
+pub(crate) static SEAS: Icon = Icon::new(
+    BOX,
+    &[
+        Part::Area("M32 8c13.3 0 24 10.7 24 24s-10.7 24-24 24s-24-10.7-24-24s10.7-24 24-24z"),
+        Part::Mark("M15 24c3-3 6-3 9 0s6 3 9 0s6-3 9 0s6 3 9 0"),
+        Part::Mark("M12 34c3-3 6-3 9 0s6 3 9 0s6-3 9 0s6 3 9 0"),
+        Part::Mark("M20 44c3-3 6-3 9 0s6 3 9 0s6-3 9 0"),
+    ],
+);
+
 pub(crate) static CAPITALS: Icon = Icon::new(
     BOX,
     &[
@@ -544,12 +587,25 @@ pub(crate) static CAPITALS: Icon = Icon::new(
     ],
 );
 
+/// Et land delt i delstater, med én av dem uthevet.
+pub(crate) static STATES: Icon = Icon::new(
+    BOX,
+    &[
+        Part::Area(
+            "M7 20H36l4 3 4-1 2 4 4-2 5-5 3-3 1 3-3 5-1 5-2 4-2 4-2 4 3 7-2 2-3-7-6 0-4 2-4 6-3-5-4-3-4 0-7-2-6-8-2-7z",
+        ),
+        Part::Solid("M22 31H38V44.5L37 45 33 51 30 46 26 43H22z"),
+        Part::Line("M22 20V43M38 21.5V44.5M8.500 31H38M38 33H53"),
+    ],
+);
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    const ALL: [&Icon; 16] = [
+    const ALL: [&Icon; 21] = [
         &BACK,
+        &SWAP,
         &SETTINGS,
         &COUNTIES,
         &MUNICIPALITIES,
@@ -563,8 +619,12 @@ mod tests {
         &SVALBARD,
         &ROUTE,
         &ROUTE_WIDE,
+        &STATIONS,
+        &LANDMARKS,
         &COUNTRIES,
         &CAPITALS,
+        &STATES,
+        &SEAS,
     ];
 
     #[test]

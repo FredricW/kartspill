@@ -1,0 +1,1408 @@
+{
+  "landmarks": [
+    {
+      "code": "operahuset",
+      "theme": "bygg",
+      "at": [
+        10.75361,
+        59.90694
+      ],
+      "name": {
+        "nb": "Operahuset",
+        "en": "Oslo Opera House"
+      },
+      "place": {
+        "nb": "Bjørvika, Oslo",
+        "en": "Bjørvika, Oslo"
+      },
+      "text": {
+        "nb": "Snøhetta vant arkitektkonkurransen i 2000, og huset åpnet 12. april 2008 som det første operahuset Norge har hatt. Det er kledd med marmor fra Carrara og granitt fra Rennebu.",
+        "en": "Snøhetta won the design competition in 2000, and the house opened on 12 April 2008 as Norway's first ever opera house. It is clad in Carrara marble and granite from Rennebu."
+      },
+      "source": {
+        "name": "Store norske leksikon",
+        "url": "https://snl.no/Operahuset_i_Bjørvika"
+      },
+      "precision": "exact",
+      "note": "Marks the opera house building in Bjørvika. Koordinater: Wikidata Q43280 (Operahuset i Oslo); Kartverket gives a point 82 m away"
+    },
+    {
+      "code": "slottet",
+      "theme": "bygg",
+      "at": [
+        10.7275,
+        59.91722
+      ],
+      "name": {
+        "nb": "Slottet",
+        "en": "Royal Palace"
+      },
+      "place": {
+        "nb": "Oslo",
+        "en": "Oslo"
+      },
+      "text": {
+        "nb": "Slottet ble bygd 1825–1848 etter tegninger av Hans Linstow, men ble fast kongebolig først etter 1905. For å spare penger fikk fasaden pusset tegl i stedet for norsk naturstein.",
+        "en": "The palace was built in 1825–1848 to designs by Hans Linstow, but only became the permanent royal home after 1905. To save money, the facade got rendered brick instead of Norwegian stone."
+      },
+      "source": {
+        "name": "Store norske leksikon",
+        "url": "https://snl.no/Slottet"
+      },
+      "precision": "exact",
+      "note": "Marks the palace building at the end of Karl Johans gate. Koordinater: Wikidata Q863932 (Det kongelige slott); Kartverket and OSM within 20 m"
+    },
+    {
+      "code": "vigelandsanlegget",
+      "theme": "bygg",
+      "at": [
+        10.69889,
+        59.92767
+      ],
+      "name": {
+        "nb": "Vigelandsanlegget",
+        "en": "Vigeland Sculpture Park"
+      },
+      "place": {
+        "nb": "Frognerparken, Oslo",
+        "en": "Frogner Park, Oslo"
+      },
+      "text": {
+        "nb": "Gustav Vigeland formet både parken og de 214 skulpturene, med over 600 figurer til sammen. Anlegget vokste fram bit for bit gjennom mer enn 40 år, og Monolitten kom i 1936.",
+        "en": "Gustav Vigeland designed both the park and its 214 sculptures, with more than 600 figures in all. It grew piece by piece over more than 40 years, and the Monolith came in 1936."
+      },
+      "source": {
+        "name": "Store norske leksikon",
+        "url": "https://snl.no/Vigelandsparken"
+      },
+      "precision": "near",
+      "note": "Marks the middle of the sculpture park along its 850 m main axis. Koordinater: Wikidata Q7460945 (Vigelandsanlegget); Kartverket's park point is 15 m away"
+    },
+    {
+      "code": "holmenkollbakken",
+      "theme": "bygg",
+      "at": [
+        10.66778,
+        59.96389
+      ],
+      "name": {
+        "nb": "Holmenkollbakken",
+        "en": "Holmenkollen ski jump"
+      },
+      "place": {
+        "nb": "Oslo",
+        "en": "Oslo"
+      },
+      "text": {
+        "nb": "Det første rennet her ble holdt i 1892, og bakken var arena for OL i 1952. Dagens bakke av stål sto klar til VM i 2011, og Robert Johansson har rekorden med 144 meter.",
+        "en": "The first competition here was held in 1892, and the hill hosted the 1952 Olympics. Today's steel hill was ready for the 2011 World Championships; Robert Johansson holds the record at 144 m."
+      },
+      "source": {
+        "name": "Store norske leksikon",
+        "url": "https://snl.no/Holmenkollbakken"
+      },
+      "precision": "exact",
+      "note": "Marks the ski jump on the east slope of Holmenkollåsen. Koordinater: Wikidata Q33572 (Holmenkollbakken); Kartverket gives a point 106 m away"
+    },
+    {
+      "code": "oscarsborg",
+      "theme": "bygg",
+      "at": [
+        10.60667,
+        59.67361
+      ],
+      "name": {
+        "nb": "Oscarsborg festning",
+        "en": "Oscarsborg Fortress"
+      },
+      "place": {
+        "nb": "Drøbak, Frogn",
+        "en": "Drøbak, Frogn"
+      },
+      "text": {
+        "nb": "Hovedanlegget ble bygd 1845–1855 på Søndre Kaholmen og fikk navn da kong Oscar 1. kom på inspeksjon. En undersjøisk mur på over 1,5 km stenger det vestre løpet av sundet.",
+        "en": "The main fort was built in 1845–1855 on Søndre Kaholmen and got its name when King Oscar I came to inspect it. An underwater wall over 1.5 km long blocks the western channel of the sound."
+      },
+      "source": {
+        "name": "Store norske leksikon",
+        "url": "https://snl.no/Oscarsborg_festning"
+      },
+      "precision": "exact",
+      "note": "Marks the main fort on Søndre Kaholmen in Drøbaksundet. Koordinater: Wikidata Q2033069 (Oscarsborg festning); Kartverket gives a point 25 m away"
+    },
+    {
+      "code": "fredriksten",
+      "theme": "bygg",
+      "at": [
+        11.39722,
+        59.11981
+      ],
+      "name": {
+        "nb": "Fredriksten festning",
+        "en": "Fredriksten Fortress"
+      },
+      "place": {
+        "nb": "Halden",
+        "en": "Halden"
+      },
+      "text": {
+        "nb": "Festningen er oppkalt etter kong Frederik 3., og 1661 regnes som året den ble grunnlagt. Den ble beleiret flere ganger, men aldri inntatt.",
+        "en": "The fortress is named after King Frederik III, and 1661 is counted as its founding year. It was besieged several times but never taken."
+      },
+      "source": {
+        "name": "Store norske leksikon",
+        "url": "https://snl.no/Fredriksten_festning"
+      },
+      "precision": "exact",
+      "note": "Marks the fortress on the hill east of Halden centre. Koordinater: Wikidata Q1408884 (Fredriksten); Kartverket gives a point 44 m away"
+    },
+    {
+      "code": "gamlebyen-fredrikstad",
+      "theme": "bygg",
+      "at": [
+        10.9542,
+        59.20345
+      ],
+      "name": {
+        "nb": "Gamlebyen i Fredrikstad",
+        "en": "Fredrikstad Old Town"
+      },
+      "place": {
+        "nb": "Fredrikstad",
+        "en": "Fredrikstad"
+      },
+      "text": {
+        "nb": "Nord-Europas best bevarte festningsby ligger på østsiden av Glomma, omgitt av elva og en stjerneformet vollgrav. Byplanen og husenes preg har overlevd senere bybranner.",
+        "en": "Northern Europe's best-preserved fortified town lies on the east bank of the Glomma, ringed by the river and a star-shaped moat. Its street plan and character have survived later fires."
+      },
+      "source": {
+        "name": "Store norske leksikon",
+        "url": "https://snl.no/Gamlebyen_-_Fredrikstad"
+      },
+      "precision": "near",
+      "note": "Marks the middle of the fortified old town. Koordinater: Wikidata Q11971499 (Gamlebyen); Kartverket gives a point 74 m away"
+    },
+    {
+      "code": "sarpsfossen",
+      "theme": "natur",
+      "at": [
+        11.13056,
+        59.27583
+      ],
+      "name": {
+        "nb": "Sarpsfossen",
+        "en": "Sarpsfossen"
+      },
+      "place": {
+        "nb": "Sarpsborg",
+        "en": "Sarpsborg"
+      },
+      "text": {
+        "nb": "Etter sagaene anla Olav Haraldsson en by ved fossen i 1016, forløperen til Sarpsborg. Fossen i Glomma driver i dag tre kraftverk, det første fra 1899.",
+        "en": "According to the sagas, Olav Haraldsson founded a town by the falls in 1016, the forerunner of Sarpsborg. Today the falls on the Glomma drive three power stations, the first from 1899."
+      },
+      "source": {
+        "name": "Store norske leksikon",
+        "url": "https://snl.no/Sarpefossen"
+      },
+      "precision": "exact",
+      "note": "Marks the waterfall in the Glomma by Sarpsborg centre. Koordinater: Wikidata Q2225091 (Sarpefossen); Kartverket's waterfall point is 70 m away"
+    },
+    {
+      "code": "borrehaugene",
+      "theme": "bygg",
+      "at": [
+        10.4713,
+        59.38339
+      ],
+      "name": {
+        "nb": "Borrehaugene",
+        "en": "Borre mounds"
+      },
+      "place": {
+        "nb": "Borre, Horten",
+        "en": "Borre, Horten"
+      },
+      "text": {
+        "nb": "Et av Nord-Europas største felt med storhauger, bygd ca. 600–900. Utgravningen av en skipsgrav her i 1852 var den første arkeologiske undersøkelsen av en skipsgrav fra vikingtiden.",
+        "en": "One of Northern Europe's largest fields of great burial mounds, raised around 600–900. A ship grave dug here in 1852 was the first archaeological excavation of a Viking ship grave."
+      },
+      "source": {
+        "name": "Store norske leksikon",
+        "url": "https://snl.no/Borrehaugene"
+      },
+      "precision": "near",
+      "note": "Marks the mound field between Borre church and the Oslofjord. Koordinater: OpenStreetMap node 'Borrehaugene' (tourism attraction), chosen between Wikidata Q2624400 (120 m south, by the church) and Kartverket's park point (150 m north)"
+    },
+    {
+      "code": "slottsfjellet",
+      "theme": "bygg",
+      "at": [
+        10.40392,
+        59.27196
+      ],
+      "name": {
+        "nb": "Slottsfjellet",
+        "en": "Slottsfjellet"
+      },
+      "place": {
+        "nb": "Tønsberg",
+        "en": "Tønsberg"
+      },
+      "text": {
+        "nb": "På åsen ligger ruinene av borgen Tunsberghus, som Håkon Håkonsson først reiste. Utsiktstårnet fra 1888 bærer en innskrift av Bjørnstjerne Bjørnson.",
+        "en": "The hill holds the ruins of the castle Tunsberghus, first raised by Håkon Håkonsson. The lookout tower from 1888 carries an inscription by Bjørnstjerne Bjørnson."
+      },
+      "source": {
+        "name": "Store norske leksikon",
+        "url": "https://snl.no/Slottsfjellet"
+      },
+      "precision": "exact",
+      "note": "Marks the hill with the castle ruins by Tønsberg centre. Koordinater: Wikidata Q19389303 (Slottsfjellet); Kartverket's hill point is identical"
+    },
+    {
+      "code": "heddal-stavkirke",
+      "theme": "bygg",
+      "at": [
+        9.17625,
+        59.57956
+      ],
+      "name": {
+        "nb": "Heddal stavkirke",
+        "en": "Heddal Stave Church"
+      },
+      "place": {
+        "nb": "Heddal, Notodden",
+        "en": "Heddal, Notodden"
+      },
+      "text": {
+        "nb": "Heddal er den største av alle kjente stavkirker i Norge, og spiret rager nesten 25 meter. Kirken nevnes indirekte første gang i 1315, men når den ble bygd, er usikkert.",
+        "en": "Heddal is the largest of all known stave churches in Norway, its spire rising nearly 25 m. It is first mentioned indirectly in 1315, but when it was built is uncertain."
+      },
+      "source": {
+        "name": "Store norske leksikon",
+        "url": "https://snl.no/Heddal_stavkirke"
+      },
+      "precision": "exact",
+      "note": "Marks the church by Heddalsvatnet. Koordinater: Wikidata Q852020 (Heddal stavkirke); Kartverket gives a point 6 m away"
+    },
+    {
+      "code": "the-twist",
+      "theme": "bygg",
+      "at": [
+        10.36389,
+        60.22167
+      ],
+      "name": {
+        "nb": "The Twist",
+        "en": "The Twist"
+      },
+      "place": {
+        "nb": "Kistefos, Jevnaker",
+        "en": "Kistefos, Jevnaker"
+      },
+      "text": {
+        "nb": "The Twist er bro, kunstgalleri og skulptur i én bygning, tegnet av danske Bjarke Ingels Group. Dronning Sonja åpnet den i 2019 på Kistefos-Museet.",
+        "en": "The Twist is a bridge, an art gallery and a sculpture in one building, designed by the Danish firm Bjarke Ingels Group. Queen Sonja opened it at the Kistefos Museum in 2019."
+      },
+      "source": {
+        "name": "Store norske leksikon",
+        "url": "https://snl.no/Kistefos-Museet"
+      },
+      "precision": "exact",
+      "note": "Marks the gallery bridge over the Randselva at Kistefos; the point falls on the Jevnaker side of the river (Kartverket kommuneinfo). Koordinater: Wikidata Q111546399 (The Twist); OSM building 2 m away"
+    },
+    {
+      "code": "mjostarnet",
+      "theme": "bygg",
+      "at": [
+        10.93092,
+        60.87729
+      ],
+      "name": {
+        "nb": "Mjøstårnet",
+        "en": "Mjøstårnet"
+      },
+      "place": {
+        "nb": "Brumunddal, Ringsaker",
+        "en": "Brumunddal, Ringsaker"
+      },
+      "text": {
+        "nb": "Mjøstårnet sto ferdig i 2018 og er 85,4 meter høyt med 18 etasjer. Det er registrert som verdens nest høyeste trehus, med bærende limtre fra Moelven Limtre.",
+        "en": "Mjøstårnet was completed in 2018 and is 85.4 m tall with 18 floors. It is registered as the world's second-tallest timber building, with load-bearing glulam from Moelven Limtre."
+      },
+      "source": {
+        "name": "Store norske leksikon",
+        "url": "https://snl.no/Brumunddal"
+      },
+      "precision": "exact",
+      "note": "Marks the tower on the Mjøsa shore in Brumunddal. Koordinater: Wikidata Q56409092 (Mjøstårnet); OSM building 50 m away"
+    },
+    {
+      "code": "vikingskipet",
+      "theme": "bygg",
+      "at": [
+        11.1009,
+        60.793
+      ],
+      "name": {
+        "nb": "Vikingskipet",
+        "en": "Vikingskipet"
+      },
+      "place": {
+        "nb": "Hamar",
+        "en": "Hamar"
+      },
+      "text": {
+        "nb": "Hallen åpnet i 1992 og hadde hurtigløpet under OL i 1994. Den er formet som en hvelvet båt, med et tak av limtre som spenner opptil 96 meter.",
+        "en": "The hall opened in 1992 and hosted speed skating at the 1994 Olympics. It is shaped like an upturned boat, with a glulam roof spanning up to 96 m."
+      },
+      "source": {
+        "name": "Store norske leksikon",
+        "url": "https://snl.no/Vikingskipet_-_Hamar_Olympiahall"
+      },
+      "precision": "exact",
+      "note": "Marks the hall by Åkersvika. Koordinater: Wikidata Q1782828 (Vikingskipet); Kartverket gives a point 7 m away"
+    },
+    {
+      "code": "maihaugen",
+      "theme": "bygg",
+      "at": [
+        10.47843,
+        61.11282
+      ],
+      "name": {
+        "nb": "Maihaugen",
+        "en": "Maihaugen"
+      },
+      "place": {
+        "nb": "Lillehammer",
+        "en": "Lillehammer"
+      },
+      "text": {
+        "nb": "Anders Sandvig grunnla Maihaugen i 1904, og det er Norges største friluftsmuseum. Over 200 gamle hus står her, blant dem Garmo stavkirke fra 1200-tallet.",
+        "en": "Anders Sandvig founded Maihaugen in 1904, and it is Norway's largest open-air museum. Over 200 old buildings stand here, among them Garmo stave church from the 1200s."
+      },
+      "source": {
+        "name": "Store norske leksikon",
+        "url": "https://snl.no/Maihaugen"
+      },
+      "precision": "near",
+      "note": "Marks the open-air museum grounds. Koordinater: Wikidata Q389845 (Maihaugen); Kartverket gives a point 221 m away, at the museum building"
+    },
+    {
+      "code": "kongsvinger-festning",
+      "theme": "bygg",
+      "at": [
+        12.01161,
+        60.19952
+      ],
+      "name": {
+        "nb": "Kongsvinger festning",
+        "en": "Kongsvinger Fortress"
+      },
+      "place": {
+        "nb": "Kongsvinger",
+        "en": "Kongsvinger"
+      },
+      "text": {
+        "nb": "Festningen ble anlagt fra 1681–1682 under Anthony Coucheron for å stanse svenske angrep fra Värmland mot Christiania. Navnet «Kongens Winger» fikk den i 1683.",
+        "en": "The fortress was laid out from 1681–1682 under Anthony Coucheron to stop Swedish advances from Värmland towards Christiania. It was named \"Kongens Winger\" in 1683."
+      },
+      "source": {
+        "name": "Store norske leksikon",
+        "url": "https://snl.no/Kongsvinger_festning"
+      },
+      "precision": "exact",
+      "note": "Marks the fortress on the hill above Kongsvinger town. Koordinater: Wikidata Q4994285 (Kongsvinger festning); Kartverket gives a point 1 m away"
+    },
+    {
+      "code": "lindesnes-fyr",
+      "theme": "bygg",
+      "at": [
+        7.04667,
+        57.9825
+      ],
+      "name": {
+        "nb": "Lindesnes fyr",
+        "en": "Lindesnes Lighthouse"
+      },
+      "place": {
+        "nb": "Lindesnes",
+        "en": "Lindesnes"
+      },
+      "text": {
+        "nb": "Her ble det første fyrlyset i Norge tent 27. februar 1656. Fyret markerer det sørligste punktet på fastlandet og er i dag det eneste i landet med fast bemanning.",
+        "en": "Norway's first lighthouse beam was lit here on 27 February 1656. It marks the southernmost point of the mainland and is today the only lighthouse in the country still staffed."
+      },
+      "source": {
+        "name": "Store norske leksikon",
+        "url": "https://snl.no/Lindesnes_fyr"
+      },
+      "precision": "exact",
+      "note": "Marks the lighthouse at the tip of the Lindesnes peninsula. Koordinater: Wikidata Q773320 (Lindesnes fyr); Kartverket's lighthouse point is 1 m away"
+    },
+    {
+      "code": "christiansholm",
+      "theme": "bygg",
+      "at": [
+        8.00336,
+        58.14419
+      ],
+      "name": {
+        "nb": "Christiansholm festning",
+        "en": "Christiansholm Fortress"
+      },
+      "place": {
+        "nb": "Kristiansand",
+        "en": "Kristiansand"
+      },
+      "text": {
+        "nb": "Tårnfestningen ble bygd 1662–1672 på en holme for å forsvare den østre havna. Det ytre kanontårnet har fem meter tykke murer, og anlegget ble nedlagt som forsvarsverk i 1872.",
+        "en": "The tower fortress was built on an islet in 1662–1672 to guard the eastern harbour. Its outer gun tower has walls five metres thick, and it was retired as a defence work in 1872."
+      },
+      "source": {
+        "name": "Store norske leksikon",
+        "url": "https://snl.no/Kristiansholm_festning_-_Kristiansand"
+      },
+      "precision": "exact",
+      "note": "Marks the tower fort on its islet by the city centre; SNL spells it Kristiansholm and says both spellings are used. Koordinater: Wikidata Q4993413 (Christiansholm festning); Kartverket's point is identical"
+    },
+    {
+      "code": "bryggen",
+      "theme": "bygg",
+      "at": [
+        5.3233,
+        60.3975
+      ],
+      "name": {
+        "nb": "Bryggen",
+        "en": "Bryggen"
+      },
+      "place": {
+        "nb": "Bergen",
+        "en": "Bergen"
+      },
+      "text": {
+        "nb": "Havnestrøket har 65 fredete bygninger, og den fremste rekken av trehus ble bygd opp igjen etter bybrannen i 1702. Det tyske kontor holdt til her fra rundt 1350 til 1754. Verdensarv.",
+        "en": "The old harbour district has 65 listed buildings; its front row of wooden houses was rebuilt after the city fire of 1702. The Hanseatic German Kontor was based here c. 1350–1754. World Heritage."
+      },
+      "source": {
+        "name": "Store norske leksikon",
+        "url": "https://snl.no/Bryggen_i_Bergen"
+      },
+      "precision": "exact",
+      "note": "Marks the row of Hanseatic wharf buildings. Koordinater: Wikidata Q153430 (Bryggen); Kartverket (Severdighet) gives a point 110 m away"
+    },
+    {
+      "code": "troldhaugen",
+      "theme": "bygg",
+      "at": [
+        5.32948,
+        60.3196
+      ],
+      "name": {
+        "nb": "Troldhaugen",
+        "en": "Troldhaugen"
+      },
+      "place": {
+        "nb": "Bergen",
+        "en": "Bergen"
+      },
+      "text": {
+        "nb": "Edvard og Nina Griegs hjem fra 1885 til hans død i 1907, tegnet av fetteren Schak Bull. Grieg kalte villaen «mitt beste opus hittil». Den har vært museum siden 1928.",
+        "en": "Home of Edvard and Nina Grieg from 1885 until his death in 1907, designed by his cousin Schak Bull. Grieg called the villa his best opus so far. It has been a museum since 1928."
+      },
+      "source": {
+        "name": "Store norske leksikon",
+        "url": "https://snl.no/Troldhaugen"
+      },
+      "precision": "exact",
+      "note": "Marks Grieg's villa at Nordåsvannet. Koordinater: Wikidata Q1291307 (Troldhaugen); Kartverket agrees within 10 m"
+    },
+    {
+      "code": "stavanger-domkirke",
+      "theme": "bygg",
+      "at": [
+        5.73316,
+        58.96979
+      ],
+      "name": {
+        "nb": "Stavanger domkirke",
+        "en": "Stavanger Cathedral"
+      },
+      "place": {
+        "nb": "Stavanger",
+        "en": "Stavanger"
+      },
+      "text": {
+        "nb": "Middelalderkirke viet St. Svithun. 1125 regnes tradisjonelt som byggeåret, men den ble trolig reist i første fjerdedel av 1100-tallet. Skipet er romansk, koret gotisk fra 1200-tallet.",
+        "en": "Medieval church dedicated to St Swithun. 1125 is the traditional year of building, but it was probably raised in the first quarter of the 1100s. The nave is Romanesque, the choir Gothic from the 1200s."
+      },
+      "source": {
+        "name": "Store norske leksikon",
+        "url": "https://snl.no/Stavanger_domkirke"
+      },
+      "precision": "exact",
+      "note": "Marks the cathedral by Breiavatnet. Koordinater: Wikidata Q124504 (Stavanger domkirke); Kartverket agrees within 30 m"
+    },
+    {
+      "code": "utstein-kloster",
+      "theme": "bygg",
+      "at": [
+        5.59056,
+        59.10306
+      ],
+      "name": {
+        "nb": "Utstein kloster",
+        "en": "Utstein Abbey"
+      },
+      "place": {
+        "nb": "Mosterøy, Stavanger",
+        "en": "Mosterøy, Stavanger"
+      },
+      "text": {
+        "nb": "Norges best bevarte kloster, trolig grunnlagt av Magnus Lagabøte i andre halvdel av 1200-tallet for augustinerkanniker. Allerede på 900-tallet var Utstein kongsgård.",
+        "en": "Norway's best-preserved monastery, probably founded by King Magnus the Lawmender in the second half of the 1200s for Augustinian canons. Utstein was a royal estate as early as the 900s."
+      },
+      "source": {
+        "name": "Store norske leksikon",
+        "url": "https://snl.no/Utstein_kloster"
+      },
+      "precision": "exact",
+      "note": "Marks the monastery buildings on Klosterøy. Koordinater: Wikidata Q747178 (Utstein kloster); Kartverket (Severdighet) agrees within 20 m. Wikidata Q108707232 is a different item 1.2 km south and was not used"
+    },
+    {
+      "code": "haraldshaugen",
+      "theme": "bygg",
+      "at": [
+        5.25889,
+        59.42889
+      ],
+      "name": {
+        "nb": "Haraldshaugen",
+        "en": "Haraldshaugen"
+      },
+      "place": {
+        "nb": "Haugesund",
+        "en": "Haugesund"
+      },
+      "text": {
+        "nb": "Riksmonumentet ble reist i 1872, tusen år etter slaget i Hafrsfjord, på restene av en gravhaug som etter Snorre skal være Harald Hårfagres. Rundt en 17 meter høy bauta står 29 fylkessteiner.",
+        "en": "The national monument was raised in 1872, a thousand years after the Battle of Hafrsfjord, on a burial mound held from Snorri to be Harald Fairhair's. 29 county stones ring a 17 m central pillar."
+      },
+      "source": {
+        "name": "Store norske leksikon",
+        "url": "https://snl.no/Haraldshaugen"
+      },
+      "precision": "exact",
+      "note": "Marks the monument on the mound at Gard. Koordinater: Wikidata Q1771194 (Haraldshaugen); Kartverket (Offersted) agrees within 20 m"
+    },
+    {
+      "code": "preikestolen",
+      "theme": "natur",
+      "at": [
+        6.18748,
+        58.98666
+      ],
+      "name": {
+        "nb": "Preikestolen",
+        "en": "Pulpit Rock"
+      },
+      "place": {
+        "nb": "Lysefjorden, Strand",
+        "en": "Lysefjorden, Strand"
+      },
+      "text": {
+        "nb": "Et nesten flatt fjellplatå på omtrent 25 × 25 meter som stuper loddrett 604 meter ned i Lysefjorden. Folk i bygda kalte det «Hyvlatonnå», høveltanna, før turistene kom.",
+        "en": "A nearly flat rock platform of about 25 × 25 metres that drops sheer 604 metres into the Lysefjord. Before the tourists came, locals called it 'Hyvlatonnå', the plane blade."
+      },
+      "source": {
+        "name": "Store norske leksikon",
+        "url": "https://snl.no/Preikestolen"
+      },
+      "precision": "exact",
+      "note": "Marks the plateau. Koordinater: Wikidata Q746223 (Preikestolen); Kartverket gives the same point"
+    },
+    {
+      "code": "kjeragbolten",
+      "theme": "natur",
+      "at": [
+        6.59327,
+        59.03373
+      ],
+      "name": {
+        "nb": "Kjeragbolten",
+        "en": "Kjeragbolten"
+      },
+      "place": {
+        "nb": "Lysefjorden, Sandnes",
+        "en": "Lysefjorden, Sandnes"
+      },
+      "text": {
+        "nb": "En stor steinblokk som sitter fastkilt i en flere hundre meter dyp sprekk ved Kjerag, innerst i Lysefjorden. Fjellet har et nesten 1000 meter loddrett fall ned i fjorden.",
+        "en": "A large boulder wedged in a crevice several hundred metres deep at Kjerag, at the head of the Lysefjord. The mountain drops almost 1000 metres straight into the fjord."
+      },
+      "source": {
+        "name": "Store norske leksikon",
+        "url": "https://snl.no/Kjerag"
+      },
+      "precision": "exact",
+      "note": "Marks the wedged boulder west of the Kjerag plateau. It lies in Sandnes (former Forsand), not Sirdal. Koordinater: Wikidata Q6419456 (Kjeragbolten); Kartverket (Stein) agrees within 10 m"
+    },
+    {
+      "code": "trolltunga",
+      "theme": "natur",
+      "at": [
+        6.75399,
+        60.13298
+      ],
+      "name": {
+        "nb": "Trolltunga",
+        "en": "Trolltunga"
+      },
+      "place": {
+        "nb": "Tyssedal, Ullensvang",
+        "en": "Tyssedal, Ullensvang"
+      },
+      "text": {
+        "nb": "Et fjellutspring rundt 1180 moh., om lag 800 meter over Ringedalsvatnet. I 2019 gikk 81 000 hit, mot færre enn 1000 i året før 2010. Turen fra Skjeggedal er 28 km tur/retur.",
+        "en": "A rock ledge about 1180 m above sea level, some 800 m above Ringedalsvatnet. In 2019, 81,000 people hiked here, against fewer than 1,000 a year before 2010. The round trip from Skjeggedal is 28 km."
+      },
+      "source": {
+        "name": "Store norske leksikon",
+        "url": "https://snl.no/Trolltunga"
+      },
+      "precision": "exact",
+      "note": "Marks the rock ledge. Koordinater: Wikidata Q1512593 (Trolltunga); Kartverket (Fjellkant) agrees within 50 m"
+    },
+    {
+      "code": "voringsfossen",
+      "theme": "natur",
+      "at": [
+        7.25114,
+        60.42689
+      ],
+      "name": {
+        "nb": "Vøringsfossen",
+        "en": "Vøringsfossen"
+      },
+      "place": {
+        "nb": "Måbødalen, Eidfjord",
+        "en": "Måbødalen, Eidfjord"
+      },
+      "text": {
+        "nb": "Fossen faller 182 meter i elva Bjoreia ned i Måbødalen. Vannet går ellers til kraftverk, men fra 1. juni til 15. september slippes 12 kubikkmeter i sekundet ned i fossen.",
+        "en": "The falls drop 182 metres in the Bjoreia river into Måbødalen. The water otherwise feeds a power plant, but from 1 June to 15 September 12 cubic metres per second are let over the falls."
+      },
+      "source": {
+        "name": "Store norske leksikon",
+        "url": "https://snl.no/V%C3%B8ringsfossen"
+      },
+      "precision": "exact",
+      "note": "Marks the waterfall. Koordinater: Wikidata Q38588 (Vøringsfossen); Kartverket (Foss) agrees within 30 m"
+    },
+    {
+      "code": "latefossen",
+      "theme": "natur",
+      "at": [
+        6.58517,
+        59.94767
+      ],
+      "name": {
+        "nb": "Låtefossen",
+        "en": "Låtefossen"
+      },
+      "place": {
+        "nb": "Ullensvang",
+        "en": "Ullensvang"
+      },
+      "text": {
+        "nb": "To fosser fra Lotevatnet, Låtefoss og Skarsfoss, faller 165 meter og møtes like ved riksvei 13. Navnet kan komme av gården Låte, eller av låten, lyden av fossen.",
+        "en": "Two falls from Lotevatnet, Låtefoss and Skarsfoss, drop 165 metres and meet right by road 13. The name may come from the farm Låte, or from 'låt', the sound of the falls."
+      },
+      "source": {
+        "name": "Store norske leksikon",
+        "url": "https://snl.no/L%C3%A5tefoss"
+      },
+      "precision": "exact",
+      "note": "Marks the twin falls by road 13, about 16 km south of Odda. Koordinater: Wikidata Q37387 (Låtefossen); Kartverket (Foss) agrees within 40 m"
+    },
+    {
+      "code": "steinsdalsfossen",
+      "theme": "natur",
+      "at": [
+        6.10278,
+        60.37083
+      ],
+      "name": {
+        "nb": "Steinsdalsfossen",
+        "en": "Steinsdalsfossen"
+      },
+      "place": {
+        "nb": "Norheimsund, Kvam",
+        "en": "Norheimsund, Kvam"
+      },
+      "text": {
+        "nb": "En 50 meter høy foss et par kilometer vest for Norheimsund. Fossen er kjent for at man kan gå bak vannet.",
+        "en": "A 50-metre waterfall a couple of kilometres west of Norheimsund. It is known for the path that lets you walk behind the water."
+      },
+      "source": {
+        "name": "Store norske leksikon",
+        "url": "https://snl.no/Kvam"
+      },
+      "precision": "exact",
+      "note": "Marks the waterfall. Source is the SNL article on Kvam, as SNL has no article on the fall. Koordinater: Wikidata Q1789467 (Steinsdalsfossen); Kartverket (Foss) agrees within 10 m"
+    },
+    {
+      "code": "urnes-stavkirke",
+      "theme": "bygg",
+      "at": [
+        7.3225,
+        61.29806
+      ],
+      "name": {
+        "nb": "Urnes stavkirke",
+        "en": "Urnes Stave Church"
+      },
+      "place": {
+        "nb": "Lustrafjorden, Luster",
+        "en": "Lustrafjorden, Luster"
+      },
+      "text": {
+        "nb": "Norges eldste bevarte stavkirke, bygd tidlig på 1130-tallet. Treskurden fra en eldre kirke, gjenbrukt i veggene, har gitt navn til urnesstilen. Står på UNESCOs verdensarvliste.",
+        "en": "Norway's oldest surviving stave church, built in the early 1130s. Carvings from an older church, reused in its walls, gave their name to the Urnes style. A UNESCO World Heritage Site."
+      },
+      "source": {
+        "name": "Store norske leksikon",
+        "url": "https://snl.no/Urnes_stavkirke"
+      },
+      "precision": "exact",
+      "note": "Marks the church at Ornes. Koordinater: Wikidata Q210678 (Urnes stavkirke); Kartverket and OSM agree within 40 m"
+    },
+    {
+      "code": "borgund-stavkirke",
+      "theme": "bygg",
+      "at": [
+        7.81224,
+        61.04724
+      ],
+      "name": {
+        "nb": "Borgund stavkirke",
+        "en": "Borgund Stave Church"
+      },
+      "place": {
+        "nb": "Borgund, Lærdal",
+        "en": "Borgund, Lærdal"
+      },
+      "text": {
+        "nb": "Regnes som den best bevarte stavkirken, med tak over tak og dragehoder. Tømmeret ble felt vinteren 1180–1181, så kirken er trolig bygd like etter.",
+        "en": "Seen as the best-preserved stave church, with roof upon roof and dragon heads. Its timber was felled in the winter of 1180–1181, so it was probably built soon after."
+      },
+      "source": {
+        "name": "Store norske leksikon",
+        "url": "https://snl.no/Borgund_stavkirke"
+      },
+      "precision": "exact",
+      "note": "Marks the church. Koordinater: Wikidata Q755010 (Borgund stavkirke); Kartverket (Kirke) gives a point 80 m away"
+    },
+    {
+      "code": "stegastein",
+      "theme": "bygg",
+      "at": [
+        7.21177,
+        60.90863
+      ],
+      "name": {
+        "nb": "Stegastein",
+        "en": "Stegastein viewpoint"
+      },
+      "place": {
+        "nb": "Aurlandsfjorden, Aurland",
+        "en": "Aurlandsfjord, Aurland"
+      },
+      "text": {
+        "nb": "En gangbro som stikker ut fra kanten av Snøvegen, 640 meter over Aurlandsfjorden. Utsiktspunktet på Nasjonale turistveger åpnet i 2006.",
+        "en": "A walkway jutting out from the edge of the Snow Road, 640 metres above the Aurlandsfjord. The National Tourist Route viewpoint opened in 2006."
+      },
+      "source": {
+        "name": "Store norske leksikon",
+        "url": "https://snl.no/Stegastein"
+      },
+      "precision": "exact",
+      "note": "Marks the viewing platform. Koordinater: OpenStreetMap viewpoint node (Stegastein); Wikidata Q628686 is 60 m away. Kartverket has no entry"
+    },
+    {
+      "code": "kjosfossen",
+      "theme": "natur",
+      "at": [
+        7.1375,
+        60.74611
+      ],
+      "name": {
+        "nb": "Kjosfossen",
+        "en": "Kjosfossen"
+      },
+      "place": {
+        "nb": "Flåmsbana, Aurland",
+        "en": "Flåm Railway, Aurland"
+      },
+      "text": {
+        "nb": "En 225 meter høy foss i Flåmselva nedenfor Vatnahalsen. Togene på Flåmsbana stopper vanligvis her, og kraft fra vassdraget brukes blant annet til å drive banen.",
+        "en": "A 225-metre waterfall in the Flåm river below Vatnahalsen. Flåm Railway trains usually stop here, and power from the river is used among other things to run the line."
+      },
+      "source": {
+        "name": "Store norske leksikon",
+        "url": "https://snl.no/Kjosfoss"
+      },
+      "precision": "exact",
+      "note": "Marks the waterfall by the railway. Koordinater: Wikidata Q203406 (Kjosfossen); Kartverket (Foss) gives a point 80 m away"
+    },
+    {
+      "code": "briksdalsbreen",
+      "theme": "natur",
+      "at": [
+        6.8735,
+        61.6647
+      ],
+      "name": {
+        "nb": "Briksdalsbreen",
+        "en": "Briksdal Glacier"
+      },
+      "place": {
+        "nb": "Olden, Stryn",
+        "en": "Olden, Stryn"
+      },
+      "text": {
+        "nb": "En brearm fra Jostedalsbreen. I 1990–1994 rykket den 200 meter fram, den raskeste framrykkingen målt på en bre i Norge, men siden midten av 1990-tallet har den trukket seg 800 meter tilbake.",
+        "en": "An arm of Jostedalsbreen. In 1990–1994 it advanced 200 metres, the fastest advance recorded on any Norwegian glacier, but it has retreated 800 metres since the mid-1990s."
+      },
+      "source": {
+        "name": "Store norske leksikon",
+        "url": "https://snl.no/Briksdalsbreen"
+      },
+      "precision": "exact",
+      "note": "Marks the glacier front people walk to, the west end of the OSM glacier outline. Koordinater: OpenStreetMap glacier outline (Briksdalsbreen); Wikidata Q917018 and Kartverket mark the middle of the glacier 900 m further east"
+    },
+    {
+      "code": "dei-sju-systrene",
+      "theme": "natur",
+      "at": [
+        7.09422,
+        62.10703
+      ],
+      "name": {
+        "nb": "Dei sju systrene",
+        "en": "Seven Sisters"
+      },
+      "place": {
+        "nb": "Geirangerfjorden, Stranda",
+        "en": "Geirangerfjord, Stranda"
+      },
+      "text": {
+        "nb": "En rekke fosser på nordsiden av Geirangerfjorden som faller i sju adskilte fall nesten loddrett mot fjorden. Rett overfor ligger fossen Friaren.",
+        "en": "A row of waterfalls on the north side of the Geirangerfjord, dropping in seven separate falls almost straight to the fjord. Facing them across the fjord is the Friaren waterfall."
+      },
+      "source": {
+        "name": "Store norske leksikon",
+        "url": "https://snl.no/Dei_sju_systrene"
+      },
+      "precision": "exact",
+      "note": "Marks the waterfalls. Koordinater: Wikidata Q38339 (Dei sju systrene); Kartverket (Foss) agrees within 10 m"
+    },
+    {
+      "code": "hornelen",
+      "theme": "natur",
+      "at": [
+        5.24682,
+        61.85573
+      ],
+      "name": {
+        "nb": "Hornelen",
+        "en": "Hornelen"
+      },
+      "place": {
+        "nb": "Bremangerlandet, Bremanger",
+        "en": "Bremangerlandet, Bremanger"
+      },
+      "text": {
+        "nb": "Et fjell som reiser seg bratt fra havet til 860 moh., med nesten loddrette vegger øverst. Ifølge Snorre klatret Olav Tryggvason opp; østveggen er ellers først kjent besteget i 1897.",
+        "en": "A mountain rising steeply from the sea to 860 m, with near-vertical upper walls. Snorri says Olav Tryggvason climbed it; otherwise the east face is first known to have been climbed in 1897."
+      },
+      "source": {
+        "name": "Store norske leksikon",
+        "url": "https://snl.no/Hornelen"
+      },
+      "precision": "exact",
+      "note": "Marks the summit. Koordinater: Kartverket (Fjell, Hornelen) and OSM peak agree within 20 m; Wikidata Q1780789 is 1.5 km south and was not used"
+    },
+    {
+      "code": "atlanterhavsveien",
+      "theme": "bygg",
+      "at": [
+        7.3537,
+        63.0167
+      ],
+      "name": {
+        "nb": "Atlanterhavsveien",
+        "en": "Atlantic Ocean Road"
+      },
+      "place": {
+        "nb": "Hustadvika",
+        "en": "Hustadvika"
+      },
+      "text": {
+        "nb": "Veien hopper over holmer og skjær med åtte bruer mellom Vevang og Averøya, og åpnet i 1989. Den er en av de 18 nasjonale turistveiene.",
+        "en": "The road hops across islets and skerries on eight bridges between Vevang and the island of Averøya, and opened in 1989. It is one of Norway's 18 National Tourist Routes."
+      },
+      "source": {
+        "name": "Store norske leksikon",
+        "url": "https://snl.no/Atlanterhavsvegen"
+      },
+      "precision": "near",
+      "note": "Point marks the middle of Storseisundbrua, the largest bridge on the road. The municipal border runs across the bridge; the point is on the Hustadvika side, the east end is in Averøy. Koordinater: Wikidata Q264197 (Storseisundet Bridge) and Kartverket stedsnummer 816283 (Storseisundbrua), which lie 70 m apart on either side of the border; point set between them, checked in Hustadvika with Kartverket kommuneinfo."
+    },
+    {
+      "code": "trollstigen",
+      "theme": "bygg",
+      "at": [
+        7.67843,
+        62.45996
+      ],
+      "name": {
+        "nb": "Trollstigen",
+        "en": "Trollstigen"
+      },
+      "place": {
+        "nb": "Rauma",
+        "en": "Rauma"
+      },
+      "text": {
+        "nb": "Veien med elleve hårnålssvinger opp fjellsiden fra Isterdalen ble åpnet av kong Haakon 7. i 1936. Den knytter Åndalsnes til Valldal og er stengt om vinteren.",
+        "en": "The road with eleven hairpin bends up the mountainside from Isterdalen was opened by King Haakon VII in 1936. It links Åndalsnes with Valldal and is closed in winter."
+      },
+      "source": {
+        "name": "Store norske leksikon",
+        "url": "https://snl.no/Trollstigen"
+      },
+      "precision": "near",
+      "note": "Point marks the hairpin section of the road below the Trollstigen plateau. Koordinater: Kartverket stedsnummer 1073265 (Trollstigen, vegstrekning); Wikidata Q940332 gives a point 420 m away on the same road."
+    },
+    {
+      "code": "trollveggen",
+      "theme": "natur",
+      "at": [
+        7.72632,
+        62.48232
+      ],
+      "name": {
+        "nb": "Trollveggen",
+        "en": "Troll Wall"
+      },
+      "place": {
+        "nb": "Romsdalen, Rauma",
+        "en": "Romsdalen, Rauma"
+      },
+      "text": {
+        "nb": "Det loddrette stupet er rundt 1000 meter, det høyeste i Europa. Veggen ble klatret første gang i 1965 av et norsk og et britisk lag, etter nesten to uker.",
+        "en": "Its vertical drop of about 1,000 metres is the highest in Europe. The wall was first climbed in 1965 by a Norwegian and a British team, after almost two weeks."
+      },
+      "source": {
+        "name": "Store norske leksikon",
+        "url": "https://snl.no/Trollveggen"
+      },
+      "precision": "near",
+      "note": "Point marks the face of the wall above Romsdalen. Koordinater: Kartverket stedsnummer 436065 (Trollveggen, fjellside); Wikidata Q510772 gives a point 50 m away."
+    },
+    {
+      "code": "fjellstua-aksla",
+      "theme": "bygg",
+      "at": [
+        6.16418,
+        62.47412
+      ],
+      "name": {
+        "nb": "Fjellstua på Aksla",
+        "en": "Fjellstua on Aksla"
+      },
+      "place": {
+        "nb": "Ålesund",
+        "en": "Ålesund"
+      },
+      "text": {
+        "nb": "Serveringsstedet på toppen av byfjellet ble grunnlagt i 1903 og er det eldste i byen. Fra Byparken går 418 trappetrinn opp, og utsikten går over Ålesund, øyene og Sunnmørsalpene.",
+        "en": "The restaurant on top of the town mountain was founded in 1903 and is the oldest in town. 418 steps lead up from the town park, with views over Ålesund, the islands and the Sunnmøre Alps."
+      },
+      "source": {
+        "name": "Fjord Norway",
+        "url": "https://www.fjordnorway.com/no/mat-og-drikke/fjellstua-418"
+      },
+      "precision": "exact",
+      "note": "Point marks the Fjellstua building on Aksla. Koordinater: Wikidata Q11969102 (Fjellstua); Kartverket stedsnummer 400629 and OSM agree within 20 m."
+    },
+    {
+      "code": "mardalsfossen",
+      "theme": "natur",
+      "at": [
+        8.1199,
+        62.4714
+      ],
+      "name": {
+        "nb": "Mardalsfossen",
+        "en": "Mardalsfossen"
+      },
+      "place": {
+        "nb": "Eikesdalen, Molde",
+        "en": "Eikesdalen, Molde"
+      },
+      "text": {
+        "nb": "Fossen faller 705 meter i alt, med et fritt fall på 297 meter. Kraftutbyggingen av Mardøla i 1970 var svært omstridt og førte til Mardøla-aksjonen.",
+        "en": "The waterfall drops 705 metres in total, with a sheer fall of 297 metres. Damming the Mardøla river for hydropower in 1970 was fiercely disputed and sparked the Mardøla protest."
+      },
+      "source": {
+        "name": "Store norske leksikon",
+        "url": "https://snl.no/Mardalsfossen"
+      },
+      "precision": "exact",
+      "note": "Point marks the waterfall. Koordinater: Wikidata Q1471951 (Mardalsfossen); Kartverket stedsnummer 740074 lies 20 m away."
+    },
+    {
+      "code": "nidarosdomen",
+      "theme": "bygg",
+      "at": [
+        10.39691,
+        63.42691
+      ],
+      "name": {
+        "nb": "Nidarosdomen",
+        "en": "Nidaros Cathedral"
+      },
+      "place": {
+        "nb": "Trondheim",
+        "en": "Trondheim"
+      },
+      "text": {
+        "nb": "Katedralen ble reist mellom omkring 1150 og 1300, etter tradisjonen over graven til Olav den hellige. Den er 102 meter lang, og Haakon 7. ble kronet her i 1906.",
+        "en": "The cathedral was built between about 1150 and 1300, by tradition over the grave of Saint Olav. It is 102 metres long, and King Haakon VII was crowned here in 1906."
+      },
+      "source": {
+        "name": "Store norske leksikon",
+        "url": "https://snl.no/Nidarosdomen"
+      },
+      "precision": "exact",
+      "note": "Point marks the cathedral. Koordinater: Wikidata Q215023 (Nidarosdomen); Kartverket stedsnummer 377631 gives the same point."
+    },
+    {
+      "code": "roros-bergstad",
+      "theme": "bygg",
+      "at": [
+        11.38556,
+        62.57389
+      ],
+      "name": {
+        "nb": "Bergstaden Røros",
+        "en": "Røros Mining Town"
+      },
+      "place": {
+        "nb": "Røros",
+        "en": "Røros"
+      },
+      "text": {
+        "nb": "Byen vokste fram rundt smeltehytta til kobberverket, som startet driften i 1644. Røros bergstad kom på UNESCOs verdensarvliste i 1980.",
+        "en": "The town grew up around the smelting house of the copper works, which began operating in 1644. Røros Mining Town was added to the UNESCO World Heritage List in 1980."
+      },
+      "source": {
+        "name": "Store norske leksikon",
+        "url": "https://snl.no/R%C3%B8ros_bergstad_og_Circumferensen"
+      },
+      "precision": "near",
+      "note": "Point marks the old mining town centre near the smelting house; Røros kirke lies 400 m to the north. Koordinater: Wikidata Q19387263 (Røros Mining Town and the Circumference); Røros kirke is Wikidata Q1616892 and Kartverket stedsnummer 164070."
+    },
+    {
+      "code": "besseggen",
+      "theme": "natur",
+      "at": [
+        8.73196,
+        61.50422
+      ],
+      "name": {
+        "nb": "Besseggen",
+        "en": "Besseggen"
+      },
+      "place": {
+        "nb": "Jotunheimen, Vågå",
+        "en": "Jotunheimen, Vågå"
+      },
+      "text": {
+        "nb": "Den smale eggen går mellom Gjende og Bessvatnet, som ligger nesten 400 meter høyere. I 2019 gikk 60 000 mennesker turen, og i Ibsens «Peer Gynt» heter den Gjendineggen.",
+        "en": "The narrow ridge runs between lake Gjende and lake Bessvatnet, which lies almost 400 metres higher. 60,000 people hiked it in 2019, and in Ibsen's Peer Gynt it is called Gjendineggen."
+      },
+      "source": {
+        "name": "Store norske leksikon",
+        "url": "https://snl.no/Besseggen"
+      },
+      "precision": "near",
+      "note": "Point marks the ridge between Gjende and Bessvatnet. Koordinater: Kartverket stedsnummer 616966 (Besseggen, egg); Wikidata Q830100 gives a point 250 m away."
+    },
+    {
+      "code": "torghatten",
+      "theme": "natur",
+      "at": [
+        12.09072,
+        65.39829
+      ],
+      "name": {
+        "nb": "Torghatten",
+        "en": "Torghatten"
+      },
+      "place": {
+        "nb": "Torget, Brønnøy",
+        "en": "Torget, Brønnøy"
+      },
+      "text": {
+        "nb": "Gjennom det hatteformede fjellet går et hull som er 160 meter langt og 25–35 meter høyt. Sagnet sier at hatten ble kastet i veien for pilen til Hestmannen.",
+        "en": "A hole 160 metres long and 25–35 metres high runs through the hat-shaped mountain. Legend says a king threw his hat in the way of an arrow shot by the Horseman."
+      },
+      "source": {
+        "name": "Store norske leksikon",
+        "url": "https://snl.no/Torghatten"
+      },
+      "precision": "exact",
+      "note": "Point marks the mountain on the island of Torget. Koordinater: Kartverket stedsnummer 257208 (Torghatten, fjell); Wikidata Q1476265 gives a point 50 m away."
+    },
+    {
+      "code": "polarsirkelsenteret",
+      "theme": "bygg",
+      "at": [
+        15.32083,
+        66.55168
+      ],
+      "name": {
+        "nb": "Polarsirkelsenteret",
+        "en": "Arctic Circle Centre"
+      },
+      "place": {
+        "nb": "Saltfjellet, Rana",
+        "en": "Saltfjellet, Rana"
+      },
+      "text": {
+        "nb": "Senteret ved E6 over Saltfjellet har markert polarsirkelen på 66°33′N siden 1990. Sirkelen er grensen for området med midnattssol og mørketid.",
+        "en": "The centre by the E6 highway over Saltfjellet has marked the Arctic Circle at 66°33′N since 1990. The circle is the boundary of the area with midnight sun and polar night."
+      },
+      "source": {
+        "name": "Polarsirkelsenteret",
+        "url": "https://www.polarsirkelsenteret.no/"
+      },
+      "precision": "exact",
+      "note": "Point marks the visitor centre by the E6. Koordinater: Kartverket stedsnummer 816306 (Polarsirkelsenteret, severdighet); OSM gives a point 120 m away. No Wikidata coordinates found."
+    },
+    {
+      "code": "saltstraumen",
+      "theme": "natur",
+      "at": [
+        14.61635,
+        67.22805
+      ],
+      "name": {
+        "nb": "Saltstraumen",
+        "en": "Saltstraumen"
+      },
+      "place": {
+        "nb": "Bodø",
+        "en": "Bodø"
+      },
+      "text": {
+        "nb": "Fire ganger i døgnet presses tidevannet gjennom det 150 meter smale sundet. Saltstraumen er en av verdens sterkeste malstrømmer og sterkest ved nymåne og fullmåne.",
+        "en": "Four times a day the tide is forced through the strait, only 150 metres wide at its narrowest. Saltstraumen is one of the world's strongest maelstroms, strongest at new and full moon."
+      },
+      "source": {
+        "name": "Store norske leksikon",
+        "url": "https://snl.no/Saltstraumen"
+      },
+      "precision": "exact",
+      "note": "Point marks the narrowest part of the current, by the bridge. Koordinater: Kartverket stedsnummer 623012 (Saltstraumen, havstrøm); Wikidata Q1479760 (label vandalised in English) gives a point 300 m away."
+    },
+    {
+      "code": "svolvaergeita",
+      "theme": "natur",
+      "at": [
+        14.58842,
+        68.24626
+      ],
+      "name": {
+        "nb": "Svolværgeita",
+        "en": "Svolværgeita"
+      },
+      "place": {
+        "nb": "Svolvær, Vågan",
+        "en": "Svolvær, Vågan"
+      },
+      "text": {
+        "nb": "Tinden har to horn, Storehorn og Lillehorn, og de mest vågale hopper rundt 1,5 meter mellom dem. Den ble besteget første gang 1. august 1910.",
+        "en": "The pinnacle has two horns, Storehorn and Lillehorn, and the boldest climbers jump the roughly 1.5 metres between them. It was first climbed on 1 August 1910."
+      },
+      "source": {
+        "name": "Store norske leksikon",
+        "url": "https://snl.no/Svolv%C3%A6rgeita"
+      },
+      "precision": "exact",
+      "note": "Point marks the pinnacle on Fløyfjellet above Svolvær. Koordinater: Wikidata Q7652784 (Svolværgeita); Kartverket stedsnummer 320358 (Geita) and OSM agree within 20 m."
+    },
+    {
+      "code": "reinebringen",
+      "theme": "natur",
+      "at": [
+        13.07154,
+        67.92785
+      ],
+      "name": {
+        "nb": "Reinebringen",
+        "en": "Reinebringen"
+      },
+      "place": {
+        "nb": "Reine, Moskenes",
+        "en": "Reine, Moskenes"
+      },
+      "text": {
+        "nb": "Fjellet reiser seg rett over Reine. En steinsatt sherpatrapp tar deg 448 høydemeter opp fra bygda.",
+        "en": "The mountain rises straight above Reine. A stone Sherpa staircase climbs 448 metres up from the village."
+      },
+      "source": {
+        "name": "UT.no (Den Norske Turistforening)",
+        "url": "https://ut.no/turforslag/1112155883/reinebringen"
+      },
+      "precision": "exact",
+      "note": "Point marks the summit. Koordinater: Kartverket stedsnummer 441378 (Reinebringen, fjell); Wikidata Q31652043 gives a point 250 m away."
+    },
+    {
+      "code": "segla",
+      "theme": "natur",
+      "at": [
+        17.59553,
+        69.50746
+      ],
+      "name": {
+        "nb": "Segla",
+        "en": "Segla"
+      },
+      "place": {
+        "nb": "Fjordgård, Senja",
+        "en": "Fjordgård, Senja"
+      },
+      "text": {
+        "nb": "Fjellet er 639 meter høyt og stuper rundt 600 meter rett ned i Mefjorden. Det er blitt et symbol på de ville fjellene på yttersida av Senja.",
+        "en": "The mountain is 639 metres high and drops about 600 metres straight into Mefjorden. It has become a symbol of the wild mountains on the outer coast of Senja."
+      },
+      "source": {
+        "name": "UT.no (Den Norske Turistforening)",
+        "url": "https://ut.no/turforslag/1110112/segla-639-moh"
+      },
+      "precision": "exact",
+      "note": "Point marks the summit. Koordinater: Kartverket stedsnummer 443809 (Segla, fjell); Wikidata Q31503316 gives a point 30 m away."
+    },
+    {
+      "code": "ishavskatedralen",
+      "theme": "bygg",
+      "at": [
+        18.98749,
+        69.64801
+      ],
+      "name": {
+        "nb": "Ishavskatedralen",
+        "en": "Arctic Cathedral"
+      },
+      "place": {
+        "nb": "Tromsdalen, Tromsø",
+        "en": "Tromsdalen, Tromsø"
+      },
+      "text": {
+        "nb": "Kirken ble tegnet av Jan Inge Hovig og vigslet i 1965. Den er bygd av elleve betongplater kledd med aluminium, som kan minne om isflak.",
+        "en": "The church was designed by Jan Inge Hovig and consecrated in 1965. It is built of eleven aluminium-clad concrete panels that can call ice floes to mind."
+      },
+      "source": {
+        "name": "Store norske leksikon",
+        "url": "https://snl.no/Ishavskatedralen"
+      },
+      "precision": "exact",
+      "note": "Point marks the church. Koordinater: Kartverket stedsnummer 443345 (Ishavskatedralen/Tromsdalen kirke); Wikidata Q1319441 gives a point 10 m away."
+    },
+    {
+      "code": "meridianstotta",
+      "theme": "bygg",
+      "at": [
+        23.66341,
+        70.67001
+      ],
+      "name": {
+        "nb": "Meridianstøtta",
+        "en": "Meridian Column"
+      },
+      "place": {
+        "nb": "Fuglenes, Hammerfest",
+        "en": "Fuglenes, Hammerfest"
+      },
+      "text": {
+        "nb": "Støtta fra 1854 markerer nordenden av Struves meridianbue, som ble målt 2822 km herfra til Svartehavet for å finne jordens form. Støtta er verdensarv siden 2005.",
+        "en": "The 1854 column marks the northern end of the Struve Geodetic Arc, measured 2,822 km from here to the Black Sea to find the shape of the Earth. It has been World Heritage since 2005."
+      },
+      "source": {
+        "name": "Store norske leksikon",
+        "url": "https://snl.no/Struves_meridianbue"
+      },
+      "precision": "exact",
+      "note": "Point marks the monument at Fuglenes. Koordinater: Kartverket stedsnummer 226600 (Meridianstøtta, severdighet); Wikipedia (no) gives the same point within 10 m."
+    },
+    {
+      "code": "nordkapp",
+      "theme": "natur",
+      "at": [
+        25.78344,
+        71.16982
+      ],
+      "name": {
+        "nb": "Nordkapp",
+        "en": "North Cape"
+      },
+      "place": {
+        "nb": "Magerøya, Nordkapp",
+        "en": "Magerøya, Nordkapp"
+      },
+      "text": {
+        "nb": "Platået ligger 309 meter over havet og blir ofte kalt Norges nordligste punkt, men Knivskjelodden 4,5 km mot nordvest stikker lenger nord. Nesten 300 000 besøker det i året.",
+        "en": "The plateau stands 309 metres above the sea and is often called Norway's northernmost point, but Knivskjelodden, 4.5 km to the northwest, reaches further north. Nearly 300,000 visit each year."
+      },
+      "source": {
+        "name": "Store norske leksikon",
+        "url": "https://snl.no/Nordkapp"
+      },
+      "precision": "exact",
+      "note": "Point marks the visitor hall on the plateau, by the cliff edge. Koordinater: OSM Nominatim (Nordkapphallen); Kartverket stedsnummer 930710 (Nordkapp, nes) lies 100 m away; Wikidata Q4069 gives a point 280 m north, at the tip of the cliff."
+    },
+    {
+      "code": "vardohus",
+      "theme": "bygg",
+      "at": [
+        31.0953,
+        70.37207
+      ],
+      "name": {
+        "nb": "Vardøhus festning",
+        "en": "Vardøhus Fortress"
+      },
+      "place": {
+        "nb": "Vardø",
+        "en": "Vardø"
+      },
+      "text": {
+        "nb": "Den første festningen ble trolig anlagt rundt 1307. Dagens stjerneformede anlegg ble bygd 1734–1738 og regnes som verdens nordligste festning.",
+        "en": "The first fortress was probably founded around 1307. Today's star-shaped fort was built in 1734–1738 and is regarded as the northernmost fortress in the world."
+      },
+      "source": {
+        "name": "Store norske leksikon",
+        "url": "https://snl.no/Vard%C3%B8hus_festning"
+      },
+      "precision": "exact",
+      "note": "Point marks the star fort on Vardøya. Koordinater: Wikidata Q1476429 (Vardøhus); Kartverket stedsnummer 566599 and OSM agree within 20 m."
+    }
+  ]
+}

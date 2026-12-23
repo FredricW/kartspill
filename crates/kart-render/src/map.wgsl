@@ -48,6 +48,13 @@ struct Globals {
     // Hvor mye av bredden sin veiene tegnes med. De er tynnere når kartet
     // vises langt unna.
     road_width: f32,
+    // Svillene på tvers av jernbanen: avstanden mellom dem i kartenheter,
+    // hvor mye annenhver er tonet ut, og tykkelsen langs sporet og lengden
+    // på tvers i skjermpunkter. Uten lengde tegnes ingen.
+    tie_period: f32,
+    tie_fade: f32,
+    tie_thick: f32,
+    tie_reach: f32,
 };
 
 @group(0) @binding(0) var<uniform> globals: Globals;
@@ -261,11 +268,24 @@ struct LineOutput {
 struct Corner {
     clip: vec2<f32>,
     at_b: bool,
+    // Hvor langt hjørnet ligger fra midten av streken, i fysiske piksler.
+    // Fortegnet sier hvilken side.
+    across: f32,
+    // Hvor langt forbi enden av stykket hjørnet ligger, i fysiske piksler.
+    past: f32,
+    // Fysiske piksler per kartenhet langs stykket.
+    stretch: f32,
 };
 
 // De seks hjørnene i firkanten regnes ut i skjermrommet, så bredden er den
 // samme på alle zoomnivåer. `width` er i skjermpunkter.
 fn line_corner(corner: u32, segment: vec4<f32>, width: f32) -> Corner {
+    return wide_corner(corner, segment, width, width);
+}
+
+// Som `line_corner`, men firkanten er `reach` skjermpunkter på tvers. Forbi
+// endene rekker den fortsatt en halv `width`.
+fn wide_corner(corner: u32, segment: vec4<f32>, width: f32, reach: f32) -> Corner {
     let a = to_clip(segment.xy);
     let b = to_clip(segment.zw);
     let half_viewport = globals.viewport_px * 0.5;
@@ -280,10 +300,13 @@ fn line_corner(corner: u32, segment: vec4<f32>, width: f32) -> Corner {
     let at_b = corner == 2u || corner == 3u || corner == 5u;
     let side = select(-1.0, 1.0, corner == 1u || corner == 4u || corner == 5u);
     let half_width = width * globals.pixels_per_point * 0.5;
-    let along = select(-half_width, half_width, at_b);
+    let half_reach = reach * globals.pixels_per_point * 0.5;
     let base = select(a_px, b_px, at_b);
-    let position_px = base + direction * along + normal * side * half_width;
-    return Corner(position_px / half_viewport, at_b);
+    let position_px = base
+        + direction * select(-half_width, half_width, at_b)
+        + normal * side * half_reach;
+    let stretch = length / max(distance(segment.xy, segment.zw), 1e-12);
+    return Corner(position_px / half_viewport, at_b, side * half_reach, half_width, stretch);
 }
 
 fn line_vertex(corner: u32, segment: vec4<f32>, width: f32, color: vec4<f32>) -> LineOutput {
@@ -324,6 +347,78 @@ fn vs_road(
 @fragment
 fn fs_line(in: LineOutput) -> @location(0) vec4<f32> {
     return faded(glinted(in.color, in.at, undimmed(in.fade)) * in.shown, in.fade, in.position.xy);
+}
+
+struct RailOutput {
+    @builtin(position) position: vec4<f32>,
+    @location(0) @interpolate(flat) color: vec4<f32>,
+    @location(1) fade: vec2<f32>,
+    @location(2) shown: f32,
+    @location(3) at: vec2<f32>,
+    // Hvor langt fra midten av sporet stedet ligger, i fysiske piksler.
+    @location(4) across: f32,
+    // Hvor langt ute på sporet stedet ligger, i kartenheter.
+    @location(5) along: f32,
+    // Halve bredden av sporet i fysiske piksler, og fysiske piksler per
+    // kartenhet langs stykket.
+    @location(6) @interpolate(flat) half_width: f32,
+    @location(7) @interpolate(flat) stretch: f32,
+};
+
+// Jernbanen er en strek som en vei, med sviller på tvers. Firkanten er så
+// bred som svillene er lange, og `fs_rail` fyller sporet i midten og
+// svillene. `along` er hvor langt ute på sporet stykket begynner.
+@vertex
+fn vs_rail(
+    @builtin(vertex_index) corner: u32,
+    @location(0) segment: vec4<f32>,
+    @location(1) width: f32,
+    @location(2) color: vec4<f32>,
+    @location(3) along: f32,
+) -> RailOutput {
+    let track = width * globals.road_width;
+    // Kanten av sporet jevnes ut i `fs_rail`, så firkanten må rekke litt
+    // utenfor den.
+    let reach = max(track + 2.0 / globals.pixels_per_point, globals.tie_reach);
+    let placed = wide_corner(corner, segment, track, reach);
+    let end = select(segment.xy, segment.zw, placed.at_b);
+    let stretch = max(placed.stretch, 1e-12);
+    var out: RailOutput;
+    out.position = vec4<f32>(placed.clip, 0.0, 1.0);
+    out.color = color;
+    out.fade = to_fade(end);
+    out.shown = inked(end);
+    out.at = end;
+    out.across = placed.across;
+    out.along = along
+        + select(0.0, distance(segment.xy, segment.zw), placed.at_b)
+        + select(-placed.past, placed.past, placed.at_b) / stretch;
+    out.half_width = placed.past;
+    out.stretch = stretch;
+    return out;
+}
+
+@fragment
+fn fs_rail(in: RailOutput) -> @location(0) vec4<f32> {
+    let color =
+        faded(glinted(in.color, in.at, undimmed(in.fade)) * in.shown, in.fade, in.position.xy);
+    // Kantene er én fysisk piksel myke.
+    let track = 1.0 - smoothstep(in.half_width - 0.5, in.half_width + 0.5, abs(in.across));
+    if globals.tie_reach <= 0.0 {
+        return color * track;
+    }
+    let turn = in.along / globals.tie_period;
+    let nearest = round(turn);
+    let off = abs(turn - nearest) * globals.tie_period * in.stretch;
+    // Svillene tynnes ikke med sporet. Langt unna er det de som viser at
+    // streken er en jernbane.
+    let half_tie = globals.tie_thick * globals.pixels_per_point * 0.5;
+    var tie = 1.0 - smoothstep(half_tie - 0.5, half_tie + 0.5, off);
+    // Annenhver sville tones ut før avstanden mellom dem dobles.
+    if fract(nearest * 0.5) > 0.25 {
+        tie *= 1.0 - globals.tie_fade;
+    }
+    return color * max(track, tie);
 }
 
 struct OutlineOutput {

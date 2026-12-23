@@ -153,8 +153,9 @@ pub fn preview(pack_path: &str, board_id: &str, out_path: &str, options: &Option
         renderer.set_roads(
             &device,
             Some(terrain),
-            |class| theme::road_style(palette, options.layers.roads, class),
+            |class| theme::road_style(palette, options.layers, class),
             theme::road_thinning(&map),
+            theme::RAIL_TIES,
         );
     }
     // Omgivelsene svinner hen slik de gjør i spillet.

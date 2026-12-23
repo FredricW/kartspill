@@ -1,0 +1,116 @@
+{
+  "drop_classes": [
+    "reef",
+    "river",
+    "lagoon"
+  ],
+  "drop": [
+    "Caspian Sea",
+    "Garabogaz Bay"
+  ],
+  "oceans": [
+    {
+      "code": "Q97",
+      "parts": [
+        "North Atlantic Ocean",
+        "South Atlantic Ocean"
+      ],
+      "seas": [
+        "Norwegian Sea",
+        "Greenland Sea",
+        "North Sea",
+        "Baltic Sea",
+        "Irish Sea",
+        "English Channel",
+        "Bay of Biscay",
+        "Mediterranean Sea",
+        "Black Sea",
+        "Gulf of Guinea",
+        "Caribbean Sea",
+        "Gulf of Mexico",
+        "Labrador Sea",
+        "Davis Strait",
+        "Baffin Bay",
+        "Hudson Strait",
+        "Hudson Bay"
+      ]
+    },
+    {
+      "code": "Q788",
+      "parts": [
+        "Arctic Ocean"
+      ],
+      "seas": [
+        "Barents Sea",
+        "White Sea",
+        "Kara Sea",
+        "Laptev Sea",
+        "East Siberian Sea",
+        "Chukchi Sea",
+        "Beaufort Sea"
+      ]
+    },
+    {
+      "code": "Q1239",
+      "parts": [
+        "INDIAN OCEAN"
+      ],
+      "seas": [
+        "Red Sea",
+        "Gulf of Aden",
+        "Persian Gulf",
+        "Gulf of Oman",
+        "Arabian Sea",
+        "Laccadive Sea",
+        "Bay of Bengal",
+        "Andaman Sea",
+        "Mozambique Channel",
+        "Timor Sea",
+        "Great Australian Bight"
+      ]
+    },
+    {
+      "code": "Q98",
+      "parts": [
+        "North Pacific Ocean",
+        "South Pacific Ocean"
+      ],
+      "seas": [
+        "Bering Sea",
+        "Gulf of Alaska",
+        "Sea of Okhotsk",
+        "Sea of Japan",
+        "Yellow Sea",
+        "East China Sea",
+        "South China Sea",
+        "Gulf of Thailand",
+        "Philippine Sea",
+        "Sulu Sea",
+        "Celebes Sea",
+        "Java Sea",
+        "Banda Sea",
+        "Arafura Sea",
+        "Gulf of Carpentaria",
+        "Coral Sea",
+        "Solomon Sea",
+        "Tasman Sea",
+        "Golfo de California"
+      ]
+    },
+    {
+      "code": "Q7354",
+      "parts": [
+        "SOUTHERN OCEAN"
+      ],
+      "seas": [
+        "Weddell Sea",
+        "Bellingshausen Sea",
+        "Amundsen Sea",
+        "Ross Sea"
+      ]
+    }
+  ],
+  "into": {
+    "Foxe Basin": "Hudson Bay"
+  }
+}

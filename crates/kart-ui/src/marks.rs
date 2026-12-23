@@ -1,6 +1,6 @@
 //! Det som beveger seg på kartet når spilleren svarer: en ring som brer seg
 //! fra trykket, en prikk som spretter eller rister, og streker som vandrer
-//! rundt forekomsten som er uthevet.
+//! rundt forekomsten som er uthevet, eller langs den når den er en strek.
 //!
 //! Klokkene telles opp bilde for bilde, som i [`crate::motion`]. Her ligger
 //! bare hva som beveger seg og hvor langt det er kommet. Flatene på kartet
@@ -66,6 +66,16 @@ pub(crate) enum Emphasis {
     Solved,
     /// Spilleren fant den ikke, og den vises fram.
     Revealed,
+}
+
+/// Hvordan en uthevet strek, som en jernbanelinje, tegnes.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct LineMark {
+    /// Hvor mange ganger bredere streken er enn ellers.
+    pub width: f32,
+    /// Hvor langt strekene som vandrer langs den er kommet, i punkter, og
+    /// hvor sterke de er fra 0 til 1. `None` når ingen vandrer.
+    pub trace: Option<(f32, f32)>,
 }
 
 /// Hvor ofte skjermen må tegnes på nytt.
@@ -236,6 +246,33 @@ impl Marks {
             }
             _ => 1.0,
         }
+    }
+
+    /// Hvordan streken til `feature` tegnes mens den er uthevet: den blusser
+    /// opp når den er funnet, og har streker som vandrer langs seg når den
+    /// er spurt om eller vises fram. `None` når den ikke er uthevet.
+    pub fn line(&self, feature: u32) -> Option<LineMark> {
+        let (emphasised, emphasis, age) = self.emphasis()?;
+        if emphasised != feature {
+            return None;
+        }
+        Some(match emphasis {
+            Emphasis::Solved => LineMark {
+                width: 1.0 + 1.2 * pulse(age / PULSE),
+                trace: None,
+            },
+            Emphasis::Revealed | Emphasis::Asked => {
+                let speed = match emphasis {
+                    Emphasis::Asked => ASKED_SPEED,
+                    _ => TRACE_SPEED,
+                };
+                let shown = ease_out(age / TRACE);
+                LineMark {
+                    width: 1.0 + 0.8 * shown,
+                    trace: Some(((age * speed * TRACE_PERIOD) % TRACE_PERIOD, shown)),
+                }
+            }
+        })
     }
 
     /// Hvor langt navnelappen til `feature` er kommet fram, fra 0 til 1.
@@ -422,6 +459,26 @@ mod tests {
         assert_eq!(marks.advance(FLASH), (Pace::Still, true));
         assert_eq!(marks.flashing(), None);
         assert_eq!(marks.shift(3), 0.0);
+    }
+
+    #[test]
+    fn a_line_flares_when_found_and_has_dashes_wandering_when_asked() {
+        let mut marks = Marks::default();
+        assert_eq!(marks.line(2), None);
+        marks.ask(Some(2));
+        marks.advance(TRACE);
+        let asked = marks.line(2).unwrap();
+        assert_eq!(asked.width, 1.8);
+        let (first, shown) = asked.trace.unwrap();
+        assert_eq!(shown, 1.0);
+        marks.advance(0.1);
+        assert_ne!(marks.line(2).unwrap().trace.unwrap().0, first);
+        // Bare den uthevede streken tegnes annerledes.
+        assert_eq!(marks.line(3), None);
+        marks.solve(2);
+        marks.advance(PULSE * 0.4);
+        let found = marks.line(2).unwrap();
+        assert_eq!((found.width, found.trace), (2.2, None));
     }
 
     #[test]

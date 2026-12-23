@@ -1,6 +1,6 @@
-//! Terrenglag: høydelag, isbreer, skog og tettbebyggelse som tegnes oppå flatene, så
-//! det går an å kjenne igjen fjell og daler, og veier som tegnes som streker
-//! oppå dem igjen.
+//! Terrenglag: høydelag, isbreer, skog og tettbebyggelse som tegnes oppå
+//! flatene, så det går an å kjenne igjen fjell og daler, og veier og jernbane
+//! som tegnes som streker oppå dem igjen.
 //!
 //! Lagene ligger i egne filer og ikke i kartpakkene. Fjellene flytter seg
 //! ikke når en kommunegrense gjør det, så alle utgaver av et kart deler dem,
@@ -14,7 +14,7 @@ use serde::{Deserialize, Serialize};
 use crate::pack::{Names, Source, decode_points};
 
 pub const MAGIC: &[u8; 8] = b"KARTTERR";
-pub const FORMAT_VERSION: u16 = 2;
+pub const FORMAT_VERSION: u16 = 3;
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Terrain {
@@ -34,8 +34,8 @@ pub struct Region {
     pub unit: f32,
     /// I den rekkefølgen de tegnes.
     pub layers: Vec<Layer>,
-    /// Veiene, i den rekkefølgen de tegnes: de minste først, så de største
-    /// ligger øverst.
+    /// Veiene og jernbanen, i den rekkefølgen de tegnes: de minste veiene
+    /// først, så de største, og jernbanen øverst.
     pub roads: Vec<RoadLayer>,
 }
 
@@ -60,7 +60,7 @@ pub enum LayerKind {
     Ice,
 }
 
-/// Veiene av én klasse i et utsnitt, som streker.
+/// Veiene av én klasse i et utsnitt, eller jernbanen, som streker.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct RoadLayer {
     pub class: RoadClass,
@@ -70,8 +70,8 @@ pub struct RoadLayer {
     pub lines: Vec<u32>,
 }
 
-/// Hvor viktig en vei er. Spilleren velger om kartet viser hovedveiene eller
-/// alle veiene.
+/// Hvor viktig en vei er, eller at streken er jernbane. Spilleren velger om
+/// kartet viser hovedveiene eller alle veiene, og om det viser jernbanen.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum RoadClass {
     /// Veiene som binder landsdeler og land sammen, som europaveier og
@@ -79,6 +79,9 @@ pub enum RoadClass {
     Main,
     /// Resten av veiene i kilden, som fylkesveier.
     Minor,
+    /// Jernbanen: sporene det går tog på. Brett som spør om stasjoner viser
+    /// den alltid.
+    Rail,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -189,7 +192,14 @@ impl Terrain {
 
     /// Om minst ett utsnitt har veier.
     pub fn has_roads(&self) -> bool {
-        self.regions.iter().any(|region| !region.roads.is_empty())
+        let mut layers = self.regions.iter().flat_map(|region| &region.roads);
+        layers.any(|layer| layer.class != RoadClass::Rail)
+    }
+
+    /// Om minst ett utsnitt har jernbane.
+    pub fn has_rails(&self) -> bool {
+        let mut layers = self.regions.iter().flat_map(|region| &region.roads);
+        layers.any(|layer| layer.class == RoadClass::Rail)
     }
 
     /// Lagene som passer til kartet `map` i datasettet `dataset`.
@@ -226,9 +236,10 @@ pub struct LoadedTerrain {
     pub indices: Vec<u32>,
     /// Hva hvert lag er, og hvilke indekser som tegner det.
     pub layers: Vec<(LayerKind, Range<u32>)>,
-    /// Veiene som linjestykker: x og y der hvert stykke begynner og slutter.
+    /// Veiene og jernbanen som linjestykker: x og y der hvert stykke begynner
+    /// og slutter.
     pub road_segments: Vec<[f32; 4]>,
-    /// Klassen til hvert lag med veier, og hvilke linjestykker som tegner det.
+    /// Klassen til hvert lag med streker, og hvilke linjestykker som tegner det.
     pub roads: Vec<(RoadClass, Range<u32>)>,
 }
 
@@ -448,6 +459,22 @@ mod tests {
                 [8.0, 8.0, 9.0, 8.5],
             ]
         );
+    }
+
+    #[test]
+    fn rails_are_told_apart_from_roads() {
+        let mut terrain = tiny_terrain();
+        assert!(terrain.has_roads() && !terrain.has_rails());
+        let rail = road(RoadClass::Rail, &[&[[0.0, 5.0], [6.0, 5.0], [9.0, 2.0]]]);
+        terrain.regions[0].roads.push(rail);
+        assert!(terrain.has_rails());
+        assert!(terrain.catalog().has_rails());
+        assert_eq!(Terrain::decode(&terrain.encode()), Ok(terrain.clone()));
+        let loaded = LoadedTerrain::from_region(&terrain.regions[0]).unwrap();
+        assert_eq!(loaded.roads[2], (RoadClass::Rail, 4..6));
+        // Et utsnitt med bare jernbane har ingen veier.
+        terrain.regions[0].roads.drain(..2);
+        assert!(!terrain.has_roads() && terrain.has_rails());
     }
 
     #[test]

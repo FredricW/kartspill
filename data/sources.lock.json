@@ -143,6 +143,48 @@
     "sha256": "72e220b4f05acef255a957b54b18eec031019b0a2a153aca8842fb0631937b59",
     "retrieved": "2026-12-13"
   },
+  "ne_marine.zip": {
+    "url": "https://naciscdn.org/naturalearth/10m/physical/ne_10m_geography_marine_polys.zip",
+    "license": "Fritt, Natural Earth 5.1.2",
+    "sha256": "a2d3395904c41e718e02c3ec5bc988712164c524c236fad32d95d282ca303b2a",
+    "retrieved": "2026-12-13"
+  },
+  "wikidata_hav.json": {
+    "url": "https://www.wikidata.org/w/api.php?action=wbgetentities (navn på nb og en for havene, hentet av tools/pipeline/hav.py)",
+    "license": "CC0",
+    "sha256": "fc136502fa5083114d1a1ea23de236192e2a33cad6d6997265f3d04681bd2c04",
+    "retrieved": "2026-12-13"
+  },
+  "ne_admin1_lakes.zip": {
+    "url": "https://naciscdn.org/naturalearth/10m/cultural/ne_10m_admin_1_states_provinces_lakes.zip",
+    "license": "Fritt, Natural Earth 5.1.2 (filen er merket 5.1.1)",
+    "sha256": "7c41f8aa2827c6cfbd458faff584119bb3a628047f0c4b45cff5fa071cc8a11b",
+    "retrieved": "2026-12-13"
+  },
+  "census/NST-EST2025-ALLDATA.csv": {
+    "url": "https://www2.census.gov/programs-surveys/popest/datasets/2020-2025/state/totals/NST-EST2025-ALLDATA.csv",
+    "license": "Fritt, U.S. Census Bureau, Population Division",
+    "sha256": "92188e29cb0a67dcf95afa7d6c47359409782f086478b70ea4128eb70e223ca9",
+    "retrieved": "2026-12-13"
+  },
+  "banenettverk.zip": {
+    "url": "https://nedlasting.geonorge.no/geonorge/Samferdsel/Banenettverk/FGDB/Samferdsel_0000_Norge_25833_Banenettverk_FGDB.zip (utgaven fra 6. mars 2025)",
+    "license": "NLOD 1.0, © Bane NOR",
+    "sha256": "ebf47400055edc6e214c5f2a640cf7ee6433cdd691b87d5597c23ddf5bf187d7",
+    "retrieved": "2026-12-13"
+  },
+  "entur_gtfs.zip": {
+    "url": "https://storage.googleapis.com/marduk-production/outbound/gtfs/rb_norway-aggregated-gtfs-basic.zip (rutedata for hele landet, lages på nytt hver dag)",
+    "license": "NLOD, © Entur",
+    "sha256": "458dc2796b71503da9d643a12de6febefddb69e0efb8cf3ddea6b8d63bdaac55",
+    "retrieved": "2026-12-13"
+  },
+  "wikidata_steder.json": {
+    "url": "https://query.wikidata.org/sparql (antall Wikimedia-sider om steder med stedsnummer og artikkel på norsk Wikipedia, hentet av tools/pipeline/punkter.py)",
+    "license": "CC0",
+    "sha256": "eff92be12265c881f25e1bb7285ad247ec285fed13f67416ac48ef30ab38fb65",
+    "retrieved": "2026-12-23"
+  },
   "npolar/NP_S1000_SHP.zip": {
     "url": "https://api.npolar.no/dataset/63730e2e-b7a6-4d14-b341-c661ccdc5254/attachment/776d4f50-ce52-43fa-89bc-a6477c773205/_blob",
     "license": "CC BY 4.0, © Norsk Polarinstitutt, doi:10.21334/npolar.2014.63730e2e",

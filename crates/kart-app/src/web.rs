@@ -176,3 +176,238 @@ pub fn stop_loading_page() -> Option<(f32, f32)> {
     let state = js_sys::Array::from(&state);
     Some((state.get(0).as_f64()? as f32, state.get(1).as_f64()? as f32))
 }
+
+/// Det nettleseren sier om posisjonen.
+enum Fix {
+    At {
+        lon: f64,
+        lat: f64,
+        accuracy: f32,
+    },
+    /// Spilleren sa nei, eller nettleseren fant den ikke.
+    Failed,
+}
+
+/// Følger posisjonen med nettleserens geolocation, men bare mens appen vil
+/// ha den. Nettleseren spør spilleren første gang.
+pub struct Gps {
+    ctx: egui::Context,
+    inbox: Rc<RefCell<Vec<Fix>>>,
+    /// Nummeret nettleseren ga følgingen, og funksjonene den kaller.
+    watch: Option<(i32, Callbacks)>,
+}
+
+/// Posisjonene og feilene kommer som vanlige JavaScript-objekter. Typene
+/// for dem er ustabile i web-sys.
+type Callbacks = (
+    wasm_bindgen::closure::Closure<dyn FnMut(JsValue)>,
+    wasm_bindgen::closure::Closure<dyn FnMut(JsValue)>,
+);
+
+/// Feilkoden nettleseren gir når spilleren sier nei.
+const PERMISSION_DENIED: f64 = 1.0;
+
+/// Tallet `name` på `object`.
+fn number(object: &JsValue, name: &str) -> Option<f64> {
+    js_sys::Reflect::get(object, &name.into()).ok()?.as_f64()
+}
+
+impl Gps {
+    /// `None` når nettleseren ikke kan gi posisjonen.
+    pub fn new(ctx: egui::Context) -> Option<Self> {
+        geolocation()?;
+        Some(Self {
+            ctx,
+            inbox: Rc::default(),
+            watch: None,
+        })
+    }
+
+    pub fn pump(&mut self, app: &mut kart_ui::App) {
+        for fix in self.inbox.borrow_mut().drain(..) {
+            match fix {
+                Fix::At { lon, lat, accuracy } => app.set_position(lon, lat, accuracy),
+                Fix::Failed => app.position_failed(),
+            }
+        }
+        match (app.wants_position(), self.watch.is_some()) {
+            (true, false) => self.start(),
+            (false, true) => {
+                if let (Some((id, _)), Some(geolocation)) = (self.watch.take(), geolocation()) {
+                    geolocation.clear_watch(id);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn start(&mut self) {
+        use wasm_bindgen::closure::Closure;
+        let Some(geolocation) = geolocation() else {
+            return;
+        };
+        let (inbox, ctx) = (self.inbox.clone(), self.ctx.clone());
+        let found = Closure::<dyn FnMut(JsValue)>::new(move |position: JsValue| {
+            let Ok(coords) = js_sys::Reflect::get(&position, &"coords".into()) else {
+                return;
+            };
+            let (Some(lon), Some(lat), Some(accuracy)) = (
+                number(&coords, "longitude"),
+                number(&coords, "latitude"),
+                number(&coords, "accuracy"),
+            ) else {
+                return;
+            };
+            inbox.borrow_mut().push(Fix::At {
+                lon,
+                lat,
+                accuracy: accuracy as f32,
+            });
+            ctx.request_repaint();
+        });
+        let (inbox, ctx) = (self.inbox.clone(), self.ctx.clone());
+        let failed = Closure::<dyn FnMut(JsValue)>::new(move |error: JsValue| {
+            // En posisjon som ikke kom i tide, kommer kanskje neste gang. Et
+            // nei er et nei.
+            if number(&error, "code") == Some(PERMISSION_DENIED) {
+                inbox.borrow_mut().push(Fix::Failed);
+                ctx.request_repaint();
+            }
+        });
+        let options = web_sys::PositionOptions::new();
+        options.set_enable_high_accuracy(true);
+        options.set_maximum_age(2000);
+        let id = geolocation.watch_position_with_error_callback_and_options(
+            found.as_ref().unchecked_ref(),
+            Some(failed.as_ref().unchecked_ref()),
+            &options,
+        );
+        match id {
+            Ok(id) => self.watch = Some((id, (found, failed))),
+            Err(_) => self.inbox.borrow_mut().push(Fix::Failed),
+        }
+    }
+}
+
+fn geolocation() -> Option<web_sys::Geolocation> {
+    web_sys::window()?.navigator().geolocation().ok()
+}
+
+/// Holder skjermen våken med Screen Wake Lock, men bare mens appen vil det.
+/// Nettleseren slipper låsen når siden skjules, så den bes om på nytt når
+/// siden synes igjen. Typene for den er ustabile i web-sys.
+pub struct Awake {
+    lock: Rc<RefCell<Lock>>,
+    /// Ber om et nytt bilde når siden skjules eller synes igjen.
+    _visibility: wasm_bindgen::closure::Closure<dyn FnMut()>,
+}
+
+#[derive(Default)]
+struct Lock {
+    wanted: bool,
+    /// En forespørsel er sendt og ikke besvart.
+    asking: bool,
+    /// Nettleseren sa nei. Appen spør ikke igjen før den har sluppet låsen.
+    refused: bool,
+    /// Låsen nettleseren ga, en `WakeLockSentinel`.
+    sentinel: Option<JsValue>,
+}
+
+impl Awake {
+    /// `None` når nettleseren ikke kan holde skjermen våken.
+    pub fn new(ctx: egui::Context) -> Option<Self> {
+        wake_lock()?;
+        let visibility = wasm_bindgen::closure::Closure::<dyn FnMut()>::new(move || {
+            ctx.request_repaint();
+        });
+        web_sys::window()?
+            .document()?
+            .add_event_listener_with_callback(
+                "visibilitychange",
+                visibility.as_ref().unchecked_ref(),
+            )
+            .ok()?;
+        Some(Self {
+            lock: Rc::default(),
+            _visibility: visibility,
+        })
+    }
+
+    pub fn pump(&mut self, wanted: bool) {
+        let mut lock = self.lock.borrow_mut();
+        lock.wanted = wanted;
+        // Nettleseren slipper låsen selv når siden skjules.
+        if lock.sentinel.as_ref().is_some_and(|sentinel| {
+            js_sys::Reflect::get(sentinel, &"released".into())
+                .ok()
+                .and_then(|r| r.as_bool())
+                != Some(false)
+        }) {
+            lock.sentinel = None;
+        }
+        if !wanted {
+            lock.refused = false;
+            if let Some(sentinel) = lock.sentinel.take() {
+                release(&sentinel);
+            }
+            return;
+        }
+        if lock.sentinel.is_some() || lock.asking || lock.refused || hidden() {
+            return;
+        }
+        let Some(promise) = request_screen_lock() else {
+            lock.refused = true;
+            return;
+        };
+        lock.asking = true;
+        drop(lock);
+        let state = self.lock.clone();
+        wasm_bindgen_futures::spawn_local(async move {
+            let result = JsFuture::from(promise).await;
+            let mut lock = state.borrow_mut();
+            lock.asking = false;
+            match result {
+                // Appen kan ha sluppet låsen mens den ble bedt om.
+                Ok(sentinel) if lock.wanted => lock.sentinel = Some(sentinel),
+                Ok(sentinel) => release(&sentinel),
+                Err(_) => lock.refused = true,
+            }
+        });
+    }
+}
+
+fn wake_lock() -> Option<JsValue> {
+    let navigator = web_sys::window()?.navigator();
+    let wake_lock = js_sys::Reflect::get(&navigator, &"wakeLock".into()).ok()?;
+    (!wake_lock.is_undefined() && !wake_lock.is_null()).then_some(wake_lock)
+}
+
+/// `navigator.wakeLock.request("screen")`.
+fn request_screen_lock() -> Option<js_sys::Promise> {
+    let wake_lock = wake_lock()?;
+    let request: js_sys::Function = js_sys::Reflect::get(&wake_lock, &"request".into())
+        .ok()?
+        .dyn_into()
+        .ok()?;
+    request
+        .call1(&wake_lock, &"screen".into())
+        .ok()?
+        .dyn_into()
+        .ok()
+}
+
+fn release(sentinel: &JsValue) {
+    let release = js_sys::Reflect::get(sentinel, &"release".into())
+        .ok()
+        .and_then(|release| release.dyn_into::<js_sys::Function>().ok());
+    if let Some(release) = release {
+        // Svaret er et løfte som ingen trenger å vente på.
+        let _ = release.call0(sentinel);
+    }
+}
+
+fn hidden() -> bool {
+    web_sys::window()
+        .and_then(|window| window.document())
+        .is_none_or(|document| document.hidden())
+}

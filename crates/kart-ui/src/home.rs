@@ -37,15 +37,24 @@ pub(crate) enum Theme {
     Svalbard,
     /// Steder der noe skjedde, spurt etter med et spørsmål.
     Events,
+    /// Kjente bygg og naturperler, spurt etter med navnet.
+    Landmarks,
+    /// Jernbanestasjonene, med banene tegnet på kartet.
+    Stations,
     Route,
     Countries,
     Capitals,
     /// Landene, spurt etter med flagget.
     Flags,
+    /// Verdenshavene og randhavene på et kart over hele verden.
+    Seas,
+    /// Delstatene i et land, med ett kart per land. USA er det eneste landet
+    /// foreløpig, så tittelen på flisen sier det.
+    States,
 }
 
 impl Theme {
-    const NORWAY: [Self; 14] = [
+    const NORWAY: [Self; 16] = [
         Self::Counties,
         Self::Municipalities,
         Self::CountyArms,
@@ -58,10 +67,19 @@ impl Theme {
         Self::Islands,
         Self::Glaciers,
         Self::Svalbard,
+        Self::Landmarks,
         Self::Events,
+        // Jernbanen og veien står sammen til slutt.
+        Self::Stations,
         Self::Route,
     ];
-    const WORLD: [Self; 3] = [Self::Countries, Self::Capitals, Self::Flags];
+    const WORLD: [Self; 5] = [
+        Self::Countries,
+        Self::Capitals,
+        Self::Flags,
+        Self::Seas,
+        Self::States,
+    ];
 
     /// Temaet med de samme brettene spurt etter med navn, for et tema som
     /// spør med flagg eller våpen.
@@ -111,8 +129,12 @@ impl Theme {
             "bydel" => Self::Districts,
             "fjell" => Self::Mountains,
             "hendelse" => Self::Events,
+            crate::LANDMARK_LEVEL => Self::Landmarks,
+            crate::STATION_LEVEL | crate::RAILWAY_LEVEL => Self::Stations,
             "land" => Self::Countries,
             "hovedstad" => Self::Capitals,
+            "hav" | "verdenshav" => Self::Seas,
+            "delstat" => Self::States,
             _ => match board.id.split('-').next()? {
                 "fjorder" => Self::Fjords,
                 "innsjoer" => Self::Lakes,
@@ -139,9 +161,22 @@ impl Theme {
             Self::Glaciers => lang.pick("Isbreer", "Glaciers"),
             Self::Svalbard => "Svalbard",
             Self::Events => lang.pick("Hendelser", "Events"),
+            Self::Landmarks => lang.pick("Severdigheter", "Landmarks"),
+            Self::Stations => lang.pick("Jernbane", "Railways"),
             Self::Route => lang.pick("Vei", "Road"),
             Self::Countries => lang.pick("Land", "Countries"),
             Self::Capitals => lang.pick("Hovedsteder", "Capitals"),
+            Self::Seas => lang.pick("Hav", "Seas"),
+            Self::States => lang.pick("Delstater i USA", "US states"),
+        }
+    }
+
+    /// Det temaet teller opp, som i «50 delstater». Det er tittelen, uten
+    /// landet når tittelen sier hvor forekomstene ligger.
+    fn noun(self, lang: Lang) -> &'static str {
+        match self {
+            Self::States => lang.pick("Delstater", "States"),
+            _ => self.title(lang),
         }
     }
 
@@ -161,9 +196,13 @@ impl Theme {
             Self::Glaciers => &icon::GLACIERS,
             Self::Svalbard => &icon::SVALBARD,
             Self::Events => &icon::EVENTS,
+            Self::Landmarks => &icon::LANDMARKS,
+            Self::Stations => &icon::STATIONS,
             Self::Route => &icon::ROUTE,
             Self::Countries => &icon::COUNTRIES,
             Self::Capitals => &icon::CAPITALS,
+            Self::Seas => &icon::SEAS,
+            Self::States => &icon::STATES,
         }
     }
 
@@ -184,9 +223,13 @@ impl Theme {
             Self::Glaciers => (0xb4f9f8, 0x4a7d92),
             Self::Svalbard => (0xd5e3ff, 0x3d5a80),
             Self::Events => (0xffb86b, 0xa8501c),
+            Self::Landmarks => (0xf4a9c0, 0xa1386a),
+            Self::Stations => (0xc0caf5, 0x4a5578),
             Self::Route => (0xf7768e, 0xc23a50),
             Self::Countries => (0x9ece6a, 0x2f7d3a),
             Self::Capitals => (0xff86d0, 0xb02a86),
+            Self::Seas => (0x66c2ff, 0x0b63a6),
+            Self::States => (0x5fb3ff, 0x1565c0),
         };
         let hex: u32 = if dark { in_dark } else { in_light };
         Color32::from_rgb((hex >> 16) as u8, (hex >> 8) as u8, hex as u8)
@@ -238,10 +281,13 @@ impl App {
     }
 
     /// Modusene et tema kan spilles i. «Plasser» finnes der brettene spør om
-    /// steder og spørsmålet er et navn.
+    /// steder og spørsmålet er et navn, og «Reise» der stedene ligger langs
+    /// en bane eller en vei.
     fn modes(&self, theme: Theme) -> &'static [Mode] {
         let places = |&(pack, board): &(usize, usize)| has_places(&self.packs[pack], board);
-        if theme.clue() == Clue::Map && self.boards(theme).iter().any(places) {
+        if matches!(theme, Theme::Stations | Theme::Route) {
+            &[Mode::Find, Mode::Name, Mode::Pin, Mode::Journey]
+        } else if theme.clue() == Clue::Map && self.boards(theme).iter().any(places) {
             &[Mode::Find, Mode::Name, Mode::Pin]
         } else {
             &[Mode::Find, Mode::Name]
@@ -282,7 +328,7 @@ impl App {
                 [(pack, board)] => format!(
                     "{} {}",
                     self.packs[pack].boards[board].features.len(),
-                    theme.title(lang).to_lowercase()
+                    theme.noun(lang).to_lowercase()
                 ),
                 ref many => format!("{} {}", many.len(), lang.pick("brett", "boards")),
             }
@@ -305,7 +351,13 @@ impl App {
                     Theme::Route => lang.pick("steder", "places"),
                     // Brettene spør om hvert sitt: øyer, fjorder og fjell.
                     Theme::Svalbard => lang.name(&pack.levels[board.level as usize].name),
-                    _ => theme.title(lang),
+                    // Temaet heter etter jernbanen, og brettene spør om
+                    // banene eller stasjonene.
+                    Theme::Stations if pack.levels[board.level as usize].lines => {
+                        lang.pick("baner", "lines")
+                    }
+                    Theme::Stations => lang.pick("stasjoner", "stations"),
+                    _ => theme.noun(lang),
                 };
                 let config = SessionConfig {
                     board: board_index,
@@ -552,6 +604,14 @@ impl App {
                 "Du får et spørsmål og setter en nål så nær du kan. Stedene vises ikke, og avstanden gir poengene.",
                 "You get a question and place a pin as close as you can. The places are hidden, and the distance gives the points.",
             ),
+            (_, Mode::Journey, _) if theme == Theme::Route => lang.pick(
+                "Du kjører langs ruten og skal si hvilken kommune eller hvilket sted som kommer etter, før du er der.",
+                "You drive along the route and name the next municipality or place before you get there.",
+            ),
+            (_, Mode::Journey, _) => lang.pick(
+                "Du tar toget langs en bane og skal si hvilken stasjon som kommer etter, før toget er der.",
+                "You ride a train along a line and name the next station before the train gets there.",
+            ),
             (_, Mode::Pin, _) => lang.pick(
                 "Du får et navn og setter en nål så nær du kan. Stedene vises ikke, og avstanden gir poengene.",
                 "You get a name and place a pin as close as you can. The places are hidden, and the distance gives the points.",
@@ -595,12 +655,25 @@ impl App {
         };
         ui.label(egui::RichText::new(hint).small().color(palette.ink_soft));
         // En hendelse har ikke et navn å skrive.
-        if mode == Mode::Name && !events {
+        if matches!(mode, Mode::Name | Mode::Journey) && !events {
             theme::card(palette).show(ui, |ui| {
                 ui.set_width(ui.available_width());
                 let name = lang.pick("Skriv svaret selv", "Type the answer");
                 switch(ui, palette, name, &mut self.settings.typing, &[]);
+                // På en mobil på toget eller i bilen kan reisen være den
+                // virkelige.
+                if mode == Mode::Journey && self.device.offered {
+                    let name = lang.pick("Bruk posisjonen min", "Use my location");
+                    switch(ui, palette, name, &mut self.settings.live, &[]);
+                }
             });
+            if mode == Mode::Journey && self.device.offered && self.settings.live {
+                let hint = lang.pick(
+                    "Reisen følger deg der du er, og du gjetter neste stopp før du kommer dit.",
+                    "The journey follows you where you are, and you guess the next stop before you get there.",
+                );
+                ui.label(egui::RichText::new(hint).small().color(palette.ink_soft));
+            }
         }
     }
 
@@ -670,6 +743,7 @@ fn mode_name(mode: Mode, lang: Lang) -> &'static str {
         Mode::Find => lang.pick("Finn", "Find"),
         Mode::Name => lang.pick("Navngi", "Name"),
         Mode::Pin => lang.pick("Plasser", "Place"),
+        Mode::Journey => lang.pick("Reise", "Journey"),
     }
 }
 
@@ -708,7 +782,7 @@ fn surface(
 }
 
 /// En knapp med bare et ikon. Skjermlesere får `label`.
-fn icon_button(ui: &mut egui::Ui, palette: &Palette, icon: &Icon, label: &str) -> bool {
+pub(crate) fn icon_button(ui: &mut egui::Ui, palette: &Palette, icon: &Icon, label: &str) -> bool {
     let size = vec2(theme::TOUCH, theme::TOUCH);
     let (rect, response) = ui.allocate_exact_size(size, Sense::click());
     response.widget_info(|| WidgetInfo::labeled(Role::Button, true, label));
@@ -1049,6 +1123,70 @@ mod tests {
                 let feature = &pack.levels[board.level as usize].features[feature as usize];
                 let story = feature.facts.story.as_ref();
                 assert!(story.is_some(), "{} mangler fortelling", feature.code);
+            }
+        }
+        assert_eq!(boards, 3);
+    }
+
+    /// Brettet med delstatene spør om de 50. Washington D.C. tegnes, men er
+    /// ikke en delstat. Navnene godtas på begge språk.
+    #[test]
+    fn the_states_board_asks_about_the_fifty_states() {
+        use kart_core::names::{Match, matches};
+
+        let path = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../assets/packs/usa-2026.kartpack"
+        );
+        let pack = Pack::decode(&std::fs::read(path).unwrap()).unwrap();
+        let [board] = &pack.boards[..] else {
+            panic!("ventet ett brett, fant {}", pack.boards.len());
+        };
+        assert_eq!(Theme::of(&pack, board), Some(Theme::States));
+        let states = &pack.levels[board.level as usize].features;
+        let asked: Vec<&str> = board
+            .features
+            .iter()
+            .map(|&feature| states[feature as usize].code.as_str())
+            .collect();
+        assert_eq!(asked.len(), 50);
+        assert!(!asked.contains(&"US-DC"));
+        assert!(states.iter().any(|state| state.code == "US-DC"));
+
+        let names = |code: &str| &states.iter().find(|s| s.code == code).unwrap().names;
+        assert_eq!(names("US-ND").nb, "Nord-Dakota");
+        assert_eq!(names("US-ND").en, "North Dakota");
+        for (code, answer) in [
+            ("US-ND", "north dakota"),
+            ("US-SC", "Sør Carolina"),
+            ("US-WV", "Vest-Virginia"),
+            ("US-CA", "Kalifornia"),
+        ] {
+            assert_eq!(matches(answer, names(code), true), Match::Exact, "{answer}");
+        }
+    }
+
+    /// En severdighet spørres etter med navnet, og har en tekst og en kilde
+    /// å vise etter svaret.
+    #[test]
+    fn every_shipped_landmark_has_a_story_without_a_question() {
+        let path = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../assets/packs/norge-2026.kartpack"
+        );
+        let pack = Pack::decode(&std::fs::read(path).unwrap()).unwrap();
+        let mut boards = 0;
+        for board in &pack.boards {
+            if Theme::of(&pack, board) != Some(Theme::Landmarks) {
+                continue;
+            }
+            boards += 1;
+            assert!(board.features.len() >= 15, "{} er for lite", board.id);
+            for &feature in &board.features {
+                let feature = &pack.levels[board.level as usize].features[feature as usize];
+                let story = feature.facts.story.as_ref();
+                assert!(story.is_some(), "{} mangler fortelling", feature.code);
+                assert!(!story.unwrap().asks(), "{} har et spørsmål", feature.code);
             }
         }
         assert_eq!(boards, 3);

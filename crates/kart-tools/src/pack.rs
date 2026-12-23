@@ -3,9 +3,9 @@
 
 use anyhow::{Context, Result, bail, ensure};
 use kart_core::pack::{
-    Arc, Board, Citation, Facts, Feature, Level, Lod, MapGeometry, Names, Pack, PackMeta,
-    Precision, RoadCategory, RoadKind, RoadLink, Roads, Section, Shape, Side, Source, Story, Text,
-    encode_points,
+    Arc, Board, Citation, Facts, Feature, Level, LinePart, Lines, Lod, MapGeometry, Names, Pack,
+    PackMeta, Precision, RoadCategory, RoadKind, RoadLink, Roads, Section, Shape, Side, Source,
+    Story, Text, encode_points,
 };
 use kart_core::projection::Projection;
 use serde_json::Value;
@@ -104,19 +104,17 @@ pub fn build(definition_path: &str, out_path: &str) -> Result<()> {
 
     // Nivå 1: grupper fra feltet `parent`.
     let parent_level = definition["parent_level"].as_object();
-    let mut parents: BTreeMap<String, String> = BTreeMap::new();
+    // Navnet på bokmål og engelsk. Uten `parent_name_en` er de like.
+    let mut parents: BTreeMap<String, [String; 2]> = BTreeMap::new();
     if parent_level.is_some() {
         for properties in units.values() {
-            parents.insert(
-                properties["parent"]
-                    .as_str()
-                    .unwrap_or_default()
-                    .to_string(),
-                properties["parent_name"]
-                    .as_str()
-                    .unwrap_or_default()
-                    .to_string(),
-            );
+            let name = |key: &str| properties[key].as_str().unwrap_or_default().to_string();
+            let nb = name("parent_name");
+            let en = match name("parent_name_en") {
+                en if en.is_empty() => nb.clone(),
+                en => en,
+            };
+            parents.insert(name("parent"), [nb, en]);
         }
         if let Some(expected) = definition["expect_parents"].as_u64() {
             ensure!(
@@ -160,7 +158,15 @@ pub fn build(definition_path: &str, out_path: &str) -> Result<()> {
                     .cloned()
                     .unwrap_or_else(|| source_name.to_string()),
             ),
-            None => (source_name.to_string(), source_name.to_string()),
+            // Kilden har ett navn, eller et eget på engelsk i `name_en`.
+            None => (
+                source_name.to_string(),
+                properties["name_en"]
+                    .as_str()
+                    .filter(|name| !name.is_empty())
+                    .unwrap_or(source_name)
+                    .to_string(),
+            ),
         };
         // `rename` i datasettet går foran kilden.
         let renamed = |language: &str, name: String| {
@@ -206,12 +212,12 @@ pub fn build(definition_path: &str, out_path: &str) -> Result<()> {
         let id = level_id("parent_level");
         let features = parents
             .iter()
-            .map(|(code, name)| Feature {
+            .map(|(code, [nb, en])| Feature {
                 entity: registry.id(&id, code),
                 code: code.clone(),
                 names: Names {
-                    nb: name.clone(),
-                    en: name.clone(),
+                    nb: nb.clone(),
+                    en: en.clone(),
                     alt: alt(code),
                 },
                 parent: None,
@@ -229,6 +235,7 @@ pub fn build(definition_path: &str, out_path: &str) -> Result<()> {
             name: level_names("parent_level"),
             features,
             backdrop: None,
+            lines: false,
         });
     }
     levels.insert(
@@ -238,6 +245,7 @@ pub fn build(definition_path: &str, out_path: &str) -> Result<()> {
             name: level_names("unit_level"),
             features: unit_features,
             backdrop: None,
+            lines: false,
         },
     );
 
@@ -288,27 +296,7 @@ pub fn build(definition_path: &str, out_path: &str) -> Result<()> {
                 other => bail!("ukjent veislag {other:?}"),
             };
             let number = properties["number"].as_u64().unwrap_or(0) as u16;
-            let geometry = &feature["geometry"];
-            let lines: Vec<&Value> = match geometry["type"].as_str() {
-                Some("LineString") => vec![&geometry["coordinates"]],
-                Some("MultiLineString") => geometry["coordinates"]
-                    .as_array()
-                    .into_iter()
-                    .flatten()
-                    .collect(),
-                other => bail!("uventet veigeometri {other:?}"),
-            };
-            for line in lines {
-                let line: Vec<[f32; 2]> = line
-                    .as_array()
-                    .into_iter()
-                    .flatten()
-                    .filter_map(point)
-                    .map(|at| [at[0] as f32, -at[1] as f32])
-                    .collect();
-                if line.len() < 2 {
-                    continue;
-                }
+            for line in polylines(&feature["geometry"])? {
                 links.push(RoadLink {
                     vertex_count: line.len() as u32,
                     category,
@@ -351,6 +339,8 @@ pub fn build(definition_path: &str, out_path: &str) -> Result<()> {
         // Per kart: kode til sted. Forekomstene er alle koder, sortert.
         let mut per_map: Vec<BTreeMap<String, [f32; 2]>> = vec![BTreeMap::new(); maps.len()];
         let mut features: BTreeMap<String, Names> = BTreeMap::new();
+        // Hvor kjent et mindre sted er. De andre stedene har ikke tallet.
+        let mut known: BTreeMap<String, u8> = BTreeMap::new();
         for (map_id, path) in point_level["points"].as_object().into_iter().flatten() {
             let map = maps
                 .iter()
@@ -365,8 +355,12 @@ pub fn build(definition_path: &str, out_path: &str) -> Result<()> {
                 let code = properties["code"].as_str().context("punkt uten kode")?;
                 let at = point(&feature["geometry"]["coordinates"])
                     .with_context(|| format!("punktet {code} mangler koordinater"))?;
-                let name = |key: &str| properties[key].as_str().unwrap_or_default().to_string();
-                ensure!(!name("name_nb").is_empty(), "punktet {code} mangler navn");
+                ensure!(
+                    properties["name_nb"]
+                        .as_str()
+                        .is_some_and(|name| !name.is_empty()),
+                    "punktet {code} mangler navn"
+                );
                 ensure!(
                     per_map[map]
                         .insert(code.to_string(), [at[0] as f32, -at[1] as f32])
@@ -376,56 +370,64 @@ pub fn build(definition_path: &str, out_path: &str) -> Result<()> {
                 if let Some(rank) = properties["rank"].as_f64() {
                     ranks.insert((levels.len(), code.to_string()), rank);
                 }
+                if let Some(score) = properties["known"].as_u64() {
+                    let score = u8::try_from(score)
+                        .with_context(|| format!("known for {code} er over 255"))?;
+                    known.insert(code.to_string(), score);
+                }
+                // Et punkt kan ha et `theme`, som hendelsene.
                 if let Some(theme) = properties["theme"].as_str() {
                     themes.insert((levels.len(), code.to_string()), theme.to_string());
                 }
-                features.entry(code.to_string()).or_insert(Names {
-                    nb: name("name_nb"),
-                    en: match name("name_en") {
-                        en if en.is_empty() => name("name_nb"),
-                        en => en,
-                    },
-                    // Skrivemåtene i `alt` på punktnivået kommer i tillegg
-                    // til dem kilden har. `alt` på datasettet gjelder
-                    // enhetene, og et sted kan ha samme kode som en enhet.
-                    alt: point_level["alt"][code]
-                        .as_array()
-                        .into_iter()
-                        .flatten()
-                        .filter_map(|alt| alt.as_str().map(String::from))
-                        .chain(
-                            name("alt")
-                                .split('|')
-                                .filter(|alt| !alt.is_empty())
-                                .map(String::from),
-                        )
-                        .collect(),
-                });
+                // Skrivemåtene i `alt` på punktnivået kommer foran dem
+                // kilden har. `alt` på datasettet gjelder enhetene, og et
+                // sted kan ha samme kode som en enhet.
+                let mut names = feature_names(properties);
+                let own = point_level["alt"][code].as_array().into_iter().flatten();
+                names
+                    .alt
+                    .splice(0..0, own.filter_map(|alt| alt.as_str().map(String::from)));
+                features.entry(code.to_string()).or_insert(names);
             }
         }
-        // Hendelser: steder med et spørsmål og en fortelling. Stedet står som
-        // lengde- og breddegrad i filen, og legges på kartet her.
+        // Hendelser og severdigheter: steder med en fortelling, og for
+        // hendelsene et spørsmål. Stedet står som lengde- og breddegrad i
+        // filen, og legges på kartet her.
         let mut stories: BTreeMap<String, Story> = BTreeMap::new();
-        for (map_id, path) in point_level["events"].as_object().into_iter().flatten() {
+        let files = [Kind::Event, Kind::Landmark].into_iter().flat_map(|kind| {
+            point_level[kind.key()]
+                .as_object()
+                .into_iter()
+                .flatten()
+                // Et kart har én fil eller en liste med filer.
+                .flat_map(|(map_id, paths)| {
+                    let many = paths.as_array().map(Vec::as_slice);
+                    let paths = many.unwrap_or(std::slice::from_ref(paths));
+                    paths.iter().map(move |path| (map_id, path))
+                })
+                .map(move |entry| (kind, entry))
+        });
+        for (kind, (map_id, path)) in files {
             let map = maps
                 .iter()
                 .position(|map| &map.id == map_id)
                 .with_context(|| format!("punktnivået {id} viser til ukjent kart {map_id}"))?;
-            let path = path.as_str().context("hendelsesfil uten sti")?;
+            let path = path.as_str().context("fil uten sti")?;
             let file: Value = serde_json::from_str(
                 &std::fs::read_to_string(path).with_context(|| path.to_string())?,
             )?;
-            let events = file["events"]
+            let events = file[kind.key()]
                 .as_array()
-                .with_context(|| format!("{path} mangler events"))?;
+                .with_context(|| format!("{path} mangler {}", kind.key()))?;
             for event in events {
-                let event = event_from(event)?;
+                let event = event_from(event, kind)?;
                 let code = event.code;
                 let at = maps[map].projection.to_map(event.at[0], event.at[1]);
                 let [min_x, min_y, max_x, max_y] = maps[map].bounds;
                 ensure!(
                     (min_x..=max_x).contains(&at[0]) && (min_y..=max_y).contains(&at[1]),
-                    "hendelsen {code} ligger utenfor kartet {map_id}"
+                    "{} {code} ligger utenfor kartet {map_id}",
+                    kind.noun()
                 );
                 ensure!(
                     per_map[map].insert(code.clone(), at).is_none(),
@@ -434,6 +436,28 @@ pub fn build(definition_path: &str, out_path: &str) -> Result<()> {
                 themes.insert((levels.len(), code.clone()), event.theme);
                 features.entry(code.clone()).or_insert(event.names);
                 stories.insert(code, event.story);
+            }
+        }
+        // En severdighet kan også stå i stedsnavnregisteret, som Grotli. Da
+        // er det mindre stedet det samme, og bare severdigheten er med.
+        let twins: Vec<String> = known
+            .keys()
+            .filter(|code| {
+                stories.keys().any(|story| {
+                    features[story].nb == features[*code].nb
+                        && per_map.iter().any(|places| {
+                            let at = places.get(story).zip(places.get(*code));
+                            at.is_some_and(|(a, b)| (a[0] - b[0]).hypot(a[1] - b[1]) < SAME_PLACE)
+                        })
+                })
+            })
+            .cloned()
+            .collect();
+        for code in twins {
+            known.remove(&code);
+            features.remove(&code);
+            for places in &mut per_map {
+                places.remove(&code);
             }
         }
         ensure!(!features.is_empty(), "punktnivået {id} er tomt");
@@ -460,10 +484,15 @@ pub fn build(definition_path: &str, out_path: &str) -> Result<()> {
             features: features
                 .into_iter()
                 .map(|(code, names)| {
+                    let story = stories.remove(&code);
+                    // En severdighet kan stå på flere nivåer, og er den samme
+                    // på alle.
+                    let landmark = story.as_ref().is_some_and(|story| !story.asks());
                     Ok(Feature {
-                        entity: registry.id(id, &code),
+                        entity: registry.id(if landmark { LANDMARK_LEVEL } else { id }, &code),
                         facts: Facts {
-                            story: stories.remove(&code),
+                            story,
+                            known: known.remove(&code),
                             ..facts_of(&facts, id, &code)?
                         },
                         code,
@@ -474,6 +503,120 @@ pub fn build(definition_path: &str, out_path: &str) -> Result<()> {
                 })
                 .collect::<Result<_>>()?,
             backdrop: Some(backdrop),
+            lines: false,
+        });
+    }
+
+    // Linjenivåer: streker med navn, som jernbanelinjer, lagt oppå et
+    // flatenivå. Etikettpunktet står midt på den lengste streken.
+    let mut line_total = 0;
+    for line_level in definition["line_levels"].as_array().into_iter().flatten() {
+        let id = line_level["id"].as_str().context("linjenivå uten id")?;
+        let backdrop = line_level["backdrop"].as_u64().unwrap_or(0) as u32;
+        ensure!(
+            (backdrop as usize) < levels.len() && levels[backdrop as usize].backdrop.is_none(),
+            "linjenivået {id} har en bakgrunn som ikke er et flatenivå"
+        );
+        // Per kart: kode til streker. Forekomstene er alle koder, sortert.
+        let mut per_map: Vec<BTreeMap<String, Vec<Vec<[f32; 2]>>>> =
+            vec![BTreeMap::new(); maps.len()];
+        let mut features: BTreeMap<String, Names> = BTreeMap::new();
+        for (map_id, path) in line_level["lines"].as_object().into_iter().flatten() {
+            let map = maps
+                .iter()
+                .position(|map| &map.id == map_id)
+                .with_context(|| format!("linjenivået {id} viser til ukjent kart {map_id}"))?;
+            let path = path.as_str().context("linjefil uten sti")?;
+            let collection: Value = serde_json::from_str(
+                &std::fs::read_to_string(path).with_context(|| path.to_string())?,
+            )?;
+            for feature in collection["features"].as_array().into_iter().flatten() {
+                let properties = &feature["properties"];
+                let code = properties["code"].as_str().context("strek uten kode")?;
+                ensure!(
+                    properties["name_nb"]
+                        .as_str()
+                        .is_some_and(|name| !name.is_empty()),
+                    "streken {code} mangler navn"
+                );
+                let parts =
+                    polylines(&feature["geometry"]).with_context(|| format!("streken {code}"))?;
+                ensure!(!parts.is_empty(), "streken {code} mangler geometri");
+                ensure!(
+                    per_map[map].insert(code.to_string(), parts).is_none(),
+                    "to streker har koden {code} på kartet {map_id}"
+                );
+                if let Some(rank) = properties["rank"].as_f64() {
+                    ranks.insert((levels.len(), code.to_string()), rank);
+                }
+                if let Some(theme) = properties["theme"].as_str() {
+                    themes.insert((levels.len(), code.to_string()), theme.to_string());
+                }
+                features
+                    .entry(code.to_string())
+                    .or_insert(feature_names(properties));
+            }
+        }
+        ensure!(!features.is_empty(), "linjenivået {id} er tomt");
+        let level = levels.len();
+        for (map, lines) in per_map.iter().enumerate() {
+            let mut points: Vec<[f32; 2]> = Vec::new();
+            let mut parts = Vec::new();
+            for (feature, code) in features.keys().enumerate() {
+                for line in lines.get(code).into_iter().flatten() {
+                    parts.push(LinePart {
+                        feature: feature as u32,
+                        vertex_count: line.len() as u32,
+                    });
+                    points.extend(line);
+                }
+            }
+            line_total += parts.len();
+            maps[map].anchors.push(
+                features
+                    .keys()
+                    .map(|code| {
+                        lines
+                            .get(code)
+                            .map(|lines| midpoint(lines))
+                            .unwrap_or_default()
+                    })
+                    .collect(),
+            );
+            present.insert(
+                (map, level),
+                features
+                    .keys()
+                    .map(|code| lines.contains_key(code))
+                    .collect(),
+            );
+            if !parts.is_empty() {
+                let vertices = encode_points(&points, maps[map].unit);
+                maps[map].lines.push(Lines {
+                    level: level as u32,
+                    vertices,
+                    parts,
+                });
+            }
+        }
+        levels.push(Level {
+            id: id.to_string(),
+            name: names_from(&line_level["name"]),
+            features: features
+                .into_iter()
+                .map(|(code, names)| {
+                    Ok(Feature {
+                        entity: registry.id(id, &code),
+                        facts: facts_of(&facts, id, &code)?,
+                        code,
+                        names,
+                        parent: None,
+                        water: false,
+                    })
+                })
+                .collect::<Result<_>>()?,
+            backdrop: Some(backdrop),
+            lines: true,
         });
     }
 
@@ -524,7 +667,7 @@ pub fn build(definition_path: &str, out_path: &str) -> Result<()> {
         if let Some(theme) = board["theme"].as_str() {
             ensure!(
                 level == 0 || levels[level].backdrop.is_some(),
-                "brettet {id} har theme, men spør verken om flater eller steder"
+                "brettet {id} har theme, men spør verken om flater, steder eller streker"
             );
             all.retain(|&feature| {
                 let code = &levels[level].features[feature as usize].code;
@@ -710,10 +853,11 @@ pub fn build(definition_path: &str, out_path: &str) -> Result<()> {
     std::fs::write(out_path, &bytes)?;
     registry.save()?;
     println!(
-        "{out_path}: {} enheter, {} grupper, {} steder, {} kart, {} brett, {} punkter, {} trekanter, {} buer, {} veilenker, {:.0} kB",
+        "{out_path}: {} enheter, {} grupper, {} steder, {} streker, {} kart, {} brett, {} punkter, {} trekanter, {} buer, {} veilenker, {:.0} kB",
         pack.levels[0].features.len(),
         group_count.unwrap_or(0),
         point_total,
+        line_total,
         pack.maps.len(),
         pack.boards.len(),
         totals[0],
@@ -725,10 +869,15 @@ pub fn build(definition_path: &str, out_path: &str) -> Result<()> {
     Ok(())
 }
 
-/// Projeksjonen i en datasettdefinisjon: `{"utm": 33}` eller
-/// `{"laea": [breddegrad, lengdegrad]}`. Den må være den
-/// `tools/pipeline/build.sh` projiserer kartet med.
+/// Projeksjonen i en datasettdefinisjon: `{"utm": 33}`,
+/// `{"laea": [breddegrad, lengdegrad]}` eller `{"equal_earth": lengdegrad}`.
+/// Den må være den `tools/pipeline/build.sh` projiserer kartet med.
 fn projection(value: &Value) -> Option<Projection> {
+    if let Some(lon) = value["equal_earth"].as_f64() {
+        return (-180.0..=180.0)
+            .contains(&lon)
+            .then_some(Projection::EqualEarth { lon });
+    }
     if let Some(zone) = value["utm"].as_u64() {
         return (1..=60)
             .contains(&zone)
@@ -950,6 +1099,7 @@ fn build_map(
             }],
             anchors,
             roads: None,
+            lines: Vec::new(),
         },
         present,
         vertices: vertices.len(),
@@ -964,7 +1114,15 @@ fn facts_of(facts: &Value, level: &str, code: &str) -> Result<Facts> {
     }
     for key in entry.as_object().into_iter().flatten().map(|(key, _)| key) {
         ensure!(
-            ["population", "area", "height", "capital", "within"].contains(&key.as_str()),
+            [
+                "population",
+                "area",
+                "height",
+                "length",
+                "capital",
+                "within"
+            ]
+            .contains(&key.as_str()),
             "ukjent faktum {key} for {level} {code}"
         );
     }
@@ -972,6 +1130,7 @@ fn facts_of(facts: &Value, level: &str, code: &str) -> Result<Facts> {
         population: entry["population"].as_u64().map(|value| value as u32),
         area: entry["area"].as_f64().map(|value| value as f32),
         height: entry["height"].as_u64().map(|value| value as u16),
+        length: entry["length"].as_f64().map(|value| value as f32),
         capital: entry["capital"]
             .is_object()
             .then(|| names_from(&entry["capital"])),
@@ -982,42 +1141,81 @@ fn facts_of(facts: &Value, level: &str, code: &str) -> Result<Facts> {
             .filter_map(|value| value.as_str().map(String::from))
             .collect(),
         story: None,
+        known: None,
     })
 }
 
-/// Én hendelse i en hendelsesfil. Se `data/events/POLICY-hendelser.md`.
+/// Nivået severdighetene får id-ene sine fra i registeret.
+const LANDMARK_LEVEL: &str = "landemerke";
+
+/// Et mindre sted og en severdighet med samme navn er det samme når de ligger
+/// nærmere hverandre enn dette, i meter.
+const SAME_PLACE: f32 = 5000.0;
+
+/// Om en fil har hendelser eller severdigheter.
+#[derive(Clone, Copy, PartialEq)]
+enum Kind {
+    /// Se `data/events/POLICY-hendelser.md`.
+    Event,
+    /// Se `data/landmarks/POLICY-severdigheter.md`.
+    Landmark,
+}
+
+impl Kind {
+    /// Nøkkelen i datasettdefinisjonen og i filen.
+    fn key(self) -> &'static str {
+        match self {
+            Self::Event => "events",
+            Self::Landmark => "landmarks",
+        }
+    }
+
+    /// Ordet i feilmeldingene.
+    fn noun(self) -> &'static str {
+        match self {
+            Self::Event => "hendelsen",
+            Self::Landmark => "severdigheten",
+        }
+    }
+}
+
+/// Én hendelse i en hendelsesfil, eller én severdighet.
 struct Event {
     code: String,
     theme: String,
     /// Lengde- og breddegrad i grader.
     at: [f64; 2],
-    /// Tittelen på hendelsen.
+    /// Tittelen på hendelsen, eller navnet på severdigheten.
     names: Names,
     story: Story,
 }
 
-fn event_from(value: &Value) -> Result<Event> {
+fn event_from(value: &Value, kind: Kind) -> Result<Event> {
+    let noun = kind.noun();
     let code = value["code"]
         .as_str()
-        .context("hendelse uten kode")?
+        .with_context(|| format!("{noun} uten kode"))?
         .to_string();
+    // En hendelse har tittel, spørsmål og år. En severdighet har navn.
+    let fields: &[&str] = match kind {
+        Kind::Event => &["title", "question", "year"],
+        Kind::Landmark => &["name"],
+    };
     for key in value.as_object().into_iter().flatten().map(|(key, _)| key) {
         ensure!(
             [
                 "code",
                 "theme",
                 "at",
-                "title",
-                "question",
                 "place",
-                "year",
                 "text",
                 "source",
                 "precision",
                 "note"
             ]
-            .contains(&key.as_str()),
-            "ukjent felt {key} i hendelsen {code}"
+            .contains(&key.as_str())
+                || fields.contains(&key.as_str()),
+            "ukjent felt {key} i {noun} {code}"
         );
     }
     // Tekstene må få plass i kortene på en telefon.
@@ -1026,11 +1224,11 @@ fn event_from(value: &Value) -> Result<Event> {
             let text = value[key][language].as_str().unwrap_or_default().trim();
             ensure!(
                 !text.is_empty(),
-                "hendelsen {code} mangler {key} på {language}"
+                "{noun} {code} mangler {key} på {language}"
             );
             ensure!(
                 text.chars().count() <= longest,
-                "{key} på {language} i hendelsen {code} er lengre enn {longest} tegn"
+                "{key} på {language} i {noun} {code} er lengre enn {longest} tegn"
             );
             Ok(text.to_string())
         };
@@ -1039,27 +1237,30 @@ fn event_from(value: &Value) -> Result<Event> {
             en: read("en")?,
         })
     };
-    let title = text("title", 40)?;
-    let [lon, lat] = point(&value["at"]).with_context(|| format!("hendelsen {code} mangler at"))?;
+    let title = match kind {
+        Kind::Event => text("title", 40)?,
+        Kind::Landmark => text("name", 40)?,
+    };
+    let [lon, lat] = point(&value["at"]).with_context(|| format!("{noun} {code} mangler at"))?;
     ensure!(
         (-180.0..=180.0).contains(&lon) && (-90.0..=90.0).contains(&lat),
-        "hendelsen {code} har at utenfor kloden. Rekkefølgen er lengdegrad, breddegrad"
+        "{noun} {code} har at utenfor kloden. Rekkefølgen er lengdegrad, breddegrad"
     );
     let source = &value["source"];
     let url = source["url"].as_str().unwrap_or_default();
     ensure!(
         url.starts_with("https://"),
-        "kilden til hendelsen {code} er ikke en https-adresse"
+        "kilden til {noun} {code} er ikke en https-adresse"
     );
     let source_name = source["name"].as_str().unwrap_or_default();
     ensure!(
         !source_name.is_empty(),
-        "kilden til hendelsen {code} mangler navn"
+        "kilden til {noun} {code} mangler navn"
     );
     Ok(Event {
         theme: value["theme"]
             .as_str()
-            .with_context(|| format!("hendelsen {code} mangler theme"))?
+            .with_context(|| format!("{noun} {code} mangler theme"))?
             .to_string(),
         at: [lon, lat],
         names: Names {
@@ -1068,14 +1269,17 @@ fn event_from(value: &Value) -> Result<Event> {
             alt: vec![],
         },
         story: Story {
-            question: text("question", 80)?,
+            question: match kind {
+                Kind::Event => text("question", 80)?,
+                Kind::Landmark => Text::default(),
+            },
             place: text("place", 60)?,
             year: match &value["year"] {
                 Value::Null => None,
                 year => Some(
                     year.as_i64()
                         .and_then(|year| i16::try_from(year).ok())
-                        .with_context(|| format!("hendelsen {code} har et ugyldig år"))?,
+                        .with_context(|| format!("{noun} {code} har et ugyldig år"))?,
                 ),
             },
             text: text("text", 220)?,
@@ -1087,7 +1291,7 @@ fn event_from(value: &Value) -> Result<Event> {
                 Some("exact") => Precision::Exact,
                 Some("near") => Precision::Near,
                 Some("rough") => Precision::Rough,
-                other => bail!("hendelsen {code} har ukjent precision {other:?}"),
+                other => bail!("{noun} {code} har ukjent precision {other:?}"),
             },
         },
         code,
@@ -1102,6 +1306,75 @@ fn group_facts<'a>(members: impl Iterator<Item = &'a Facts>) -> Facts {
         population: members.iter().map(|facts| facts.population).sum(),
         area: members.iter().map(|facts| facts.area).sum(),
         ..Facts::default()
+    }
+}
+
+/// Strekene i en GeoJSON-geometri, i kartets koordinater med y nedover.
+/// Streker med færre enn to punkter er ikke med.
+fn polylines(geometry: &Value) -> Result<Vec<Vec<[f32; 2]>>> {
+    let lines: Vec<&Value> = match geometry["type"].as_str() {
+        Some("LineString") => vec![&geometry["coordinates"]],
+        Some("MultiLineString") => geometry["coordinates"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .collect(),
+        other => bail!("uventet geometri {other:?}, ventet streker"),
+    };
+    Ok(lines
+        .into_iter()
+        .map(|line| {
+            line.as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(point)
+                .map(|at| [at[0] as f32, -at[1] as f32])
+                .collect::<Vec<_>>()
+        })
+        .filter(|line| line.len() >= 2)
+        .collect())
+}
+
+/// Punktet midt på den lengste av strekene, målt langs den.
+fn midpoint(lines: &[Vec<[f32; 2]>]) -> [f32; 2] {
+    let length = |line: &[[f32; 2]]| -> f32 {
+        line.windows(2)
+            .map(|pair| (pair[1][0] - pair[0][0]).hypot(pair[1][1] - pair[0][1]))
+            .sum()
+    };
+    let Some(longest) = lines.iter().max_by(|a, b| length(a).total_cmp(&length(b))) else {
+        return [0.0; 2];
+    };
+    let mut left = length(longest) / 2.0;
+    for pair in longest.windows(2) {
+        let step = (pair[1][0] - pair[0][0]).hypot(pair[1][1] - pair[0][1]);
+        if step >= left && step > 0.0 {
+            let t = left / step;
+            return [
+                pair[0][0] + (pair[1][0] - pair[0][0]) * t,
+                pair[0][1] + (pair[1][1] - pair[0][1]) * t,
+            ];
+        }
+        left -= step;
+    }
+    longest[longest.len() - 1]
+}
+
+/// Navnene til et sted eller en strek i en GeoJSON-fil: `name_nb`, `name_en`
+/// og `alt`, der flere skrivemåter er skilt med `|`.
+fn feature_names(properties: &Value) -> Names {
+    let name = |key: &str| properties[key].as_str().unwrap_or_default().to_string();
+    Names {
+        nb: name("name_nb"),
+        en: match name("name_en") {
+            en if en.is_empty() => name("name_nb"),
+            en => en,
+        },
+        alt: name("alt")
+            .split('|')
+            .filter(|alt| !alt.is_empty())
+            .map(String::from)
+            .collect(),
     }
 }
 
@@ -1272,7 +1545,7 @@ mod tests {
 
     #[test]
     fn an_event_becomes_a_title_and_a_story() {
-        let event = event_from(&event()).unwrap();
+        let event = event_from(&event(), Kind::Event).unwrap();
         assert_eq!(event.code, "braa-staven");
         assert_eq!(event.theme, "popkultur");
         assert_eq!(event.at, [10.666, 59.9636]);
@@ -1287,10 +1560,76 @@ mod tests {
     }
 
     #[test]
+    fn a_definition_names_its_projection() {
+        assert_eq!(
+            projection(&json!({"utm": 33})),
+            Some(Projection::Utm { zone: 33 })
+        );
+        assert_eq!(
+            projection(&json!({"laea": [53, 14]})),
+            Some(Projection::Laea {
+                lat: 53.0,
+                lon: 14.0
+            })
+        );
+        assert_eq!(
+            projection(&json!({"equal_earth": 11})),
+            Some(Projection::EqualEarth { lon: 11.0 })
+        );
+        assert_eq!(projection(&json!({"equal_earth": 190})), None);
+        assert_eq!(projection(&json!({"mercator": 0})), None);
+    }
+
+    #[test]
+    fn a_landmark_is_asked_for_by_its_name() {
+        let value = json!({
+            "code": "nidarosdomen",
+            "theme": "bygg",
+            "at": [10.3969, 63.4269],
+            "name": {"nb": "Nidarosdomen", "en": "Nidaros Cathedral"},
+            "place": {"nb": "Trondheim", "en": "Trondheim"},
+            "text": {"nb": "Bygd over graven til Olav den hellige.", "en": "Built over the grave of St Olav."},
+            "source": {"name": "Store norske leksikon", "url": "https://snl.no/Nidarosdomen"},
+            "precision": "exact",
+            "note": "Punktet er kirken."
+        });
+        let landmark = event_from(&value, Kind::Landmark).unwrap();
+        assert_eq!(landmark.names.en, "Nidaros Cathedral");
+        assert!(!landmark.story.asks());
+        assert_eq!(landmark.story.place.nb, "Trondheim");
+        // En severdighet har verken spørsmål eller år, og en hendelse har
+        // ikke navn.
+        let mut with_question = value.clone();
+        with_question["question"] = json!({"nb": "Hvor?", "en": "Where?"});
+        assert!(event_from(&with_question, Kind::Landmark).is_err());
+        assert!(event_from(&value, Kind::Event).is_err());
+        assert!(event_from(&event(), Kind::Event).unwrap().story.asks());
+    }
+
+    #[test]
+    fn a_line_is_read_with_y_down_and_labelled_at_its_middle() {
+        let geometry = json!({
+            "type": "MultiLineString",
+            "coordinates": [
+                [[0.0, 0.0], [10.0, 0.0]],
+                [[0.0, 5.0], [30.0, 5.0], [30.0, 15.0]],
+                [[7.0, 7.0]]
+            ]
+        });
+        let lines = polylines(&geometry).unwrap();
+        // Streken med ett punkt er ikke med.
+        assert_eq!(lines.len(), 2);
+        assert_eq!(lines[1], [[0.0, -5.0], [30.0, -5.0], [30.0, -15.0]]);
+        // Den lengste er 40 lang, så midten er 20 inn på den.
+        assert_eq!(midpoint(&lines), [20.0, -5.0]);
+        assert!(polylines(&json!({"type": "Point", "coordinates": [1.0, 2.0]})).is_err());
+    }
+
+    #[test]
     fn an_event_without_a_year_is_fine() {
         let mut value = event();
         value["year"] = Value::Null;
-        assert_eq!(event_from(&value).unwrap().story.year, None);
+        assert_eq!(event_from(&value, Kind::Event).unwrap().story.year, None);
     }
 
     #[test]
@@ -1307,7 +1646,7 @@ mod tests {
             let mut value = event();
             damage(&mut value);
             assert!(
-                event_from(&value).is_err(),
+                event_from(&value, Kind::Event).is_err(),
                 "feil nummer {index} slapp gjennom"
             );
         }
