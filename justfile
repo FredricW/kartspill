@@ -44,8 +44,9 @@ screen out="target/screen.png" *flags:
 # Uten steder skrives alle rutene appen foreslår. Severdigheter har ◆, og
 # mindre steder har + og hvor kjent de er.
 [doc("Skriver stoppene langs en rute, som `just stops Oslo Ålesund`.")]
+[positional-arguments]
 stops *ends:
-    cargo run --release -p kart-tools -- route assets/packs/norge-2026.kartpack {{ends}}
+    cargo run --release -p kart-tools -- route assets/packs/norge-2026.kartpack "$@"
 
 # Ikonet er merket fra forsiden. Kjør denne når merket eller fargene endres.
 [doc("Tegner ikonet til appen til bildefilene i platforms/web.")]

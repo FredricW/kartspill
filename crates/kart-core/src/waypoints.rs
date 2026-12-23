@@ -99,7 +99,26 @@ pub fn along(pack: &Pack, map: usize, level: usize, route: &Route, ends: [u32; 2
             })
         })
         .collect();
-    choose(candidates)
+    choose(between(candidates, ends))
+}
+
+/// Stedene mellom endene. En ende kan ligge et stykke fra veien, som
+/// Trolltunga, og da kan et sted ved veien ligge før den eller etter den.
+/// Reisen går fra og til endene, så de andre stedene der er ikke med.
+fn between(mut candidates: Vec<Candidate>, ends: [u32; 2]) -> Vec<Candidate> {
+    let [from, to] = ends.map(|end| {
+        candidates
+            .iter()
+            .find(|candidate| candidate.feature == end)
+            .map(|candidate| candidate.along)
+    });
+    let (Some(from), Some(to)) = (from, to) else {
+        return Vec::new();
+    };
+    candidates.retain(|candidate| {
+        candidate.kind == Kind::End || (candidate.along > from && candidate.along < to)
+    });
+    candidates
 }
 
 fn choose(mut candidates: Vec<Candidate>) -> Vec<u32> {
@@ -229,6 +248,18 @@ mod tests {
             at(3, "Nær", Kind::Small(6), 9.0),
         ]);
         assert_eq!(stops, vec![0, 3, 1]);
+    }
+
+    #[test]
+    fn a_route_starts_and_stops_at_its_ends() {
+        let places = vec![
+            at(0, "Tyssedal", Kind::Town, 0.0),
+            at(1, "Trolltunga", Kind::End, 1.0),
+            at(2, "Odda", Kind::Town, 7.0),
+            at(3, "Bergen", Kind::End, 90.0),
+            at(4, "Laksevåg", Kind::Town, 92.0),
+        ];
+        assert_eq!(choose(between(places, [1, 3])), vec![1, 2, 3]);
     }
 
     #[test]

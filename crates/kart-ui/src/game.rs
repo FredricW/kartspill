@@ -1795,7 +1795,10 @@ impl Game {
         }
         if matches!(self.session.phase, Phase::Answered { .. }) && !leaving && !self.travelling() {
             let due = self.advance_at.is_some_and(|at| now >= at);
-            if due || (enter && !typing_now) || (enter && self.advance_at.is_none()) {
+            // Mens spilleren skriver svarene, går bare det som venter på
+            // spilleren videre med tasten, og det gjør en fortelling.
+            let waits = self.advance_at.is_none() || self.told.is_some();
+            if due || (enter && (!typing_now || waits)) {
                 finished |= self.next(lang, now);
             } else if let Some(at) = self.advance_at {
                 ctx.request_repaint_after(std::time::Duration::from_secs_f64((at - now).max(0.0)));

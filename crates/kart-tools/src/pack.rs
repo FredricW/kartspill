@@ -426,6 +426,28 @@ pub fn build(definition_path: &str, out_path: &str) -> Result<()> {
                 stories.insert(code, event.story);
             }
         }
+        // En severdighet kan også stå i stedsnavnregisteret, som Grotli. Da
+        // er det mindre stedet det samme, og bare severdigheten er med.
+        let twins: Vec<String> = known
+            .keys()
+            .filter(|code| {
+                stories.keys().any(|story| {
+                    features[story].nb == features[*code].nb
+                        && per_map.iter().any(|places| {
+                            let at = places.get(story).zip(places.get(*code));
+                            at.is_some_and(|(a, b)| (a[0] - b[0]).hypot(a[1] - b[1]) < SAME_PLACE)
+                        })
+                })
+            })
+            .cloned()
+            .collect();
+        for code in twins {
+            known.remove(&code);
+            features.remove(&code);
+            for places in &mut per_map {
+                places.remove(&code);
+            }
+        }
         ensure!(!features.is_empty(), "punktnivået {id} er tomt");
         let level = levels.len();
         for (map, positions) in per_map.iter().enumerate() {
@@ -1105,6 +1127,10 @@ fn facts_of(facts: &Value, level: &str, code: &str) -> Result<Facts> {
 
 /// Nivået severdighetene får id-ene sine fra i registeret.
 const LANDMARK_LEVEL: &str = "landemerke";
+
+/// Et mindre sted og en severdighet med samme navn er det samme når de ligger
+/// nærmere hverandre enn dette, i meter.
+const SAME_PLACE: f32 = 5000.0;
 
 /// Om en fil har hendelser eller severdigheter.
 #[derive(Clone, Copy, PartialEq)]

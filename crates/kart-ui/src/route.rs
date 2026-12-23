@@ -225,6 +225,8 @@ impl Planner {
                     let matches = self.search(pack, &self.ends[end].text);
                     if !matches.is_empty() {
                         ui.horizontal_wrapped(|ui| {
+                            // Knappen som bytter retning, står til høyre.
+                            ui.set_max_width(width);
                             ui.spacing_mut().item_spacing = egui::vec2(4.0, 4.0);
                             // Teksten i en knapp skal ikke brytes. Raden brytes mellom knappene.
                             ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Extend);
@@ -328,7 +330,8 @@ impl Planner {
             .iter()
             .enumerate()
             .filter_map(|(index, place)| {
-                let found = std::iter::once(&place.names.nb)
+                let found = [&place.names.nb, &place.names.en]
+                    .into_iter()
                     .chain(&place.names.alt)
                     .filter_map(|name| normalize(name).find(&wanted))
                     .min()?;
@@ -415,6 +418,21 @@ mod tests {
             planner.choose(&pack, 0, ends[0]);
             planner.choose(&pack, 1, ends[1]);
             assert!(planner.plan.is_some(), "{from}–{to}");
+        }
+    }
+
+    #[test]
+    fn a_place_is_found_by_its_english_name_and_only_once() {
+        let (pack, planner) = planner();
+        let places = &pack.levels[planner.level as usize].features;
+        let names = |text: &str| -> Vec<&str> {
+            let hits = planner.search(&pack, text).into_iter();
+            hits.map(|place| places[place as usize].names.nb.as_str())
+                .collect()
+        };
+        assert_eq!(names("Hardanger Bridge"), ["Hardangerbrua"]);
+        for name in ["Grotli", "Brokelandsheia", "Stiklestad"] {
+            assert_eq!(names(name), [name]);
         }
     }
 

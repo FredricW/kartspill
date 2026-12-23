@@ -1,6 +1,6 @@
 //! Skriver stoppene langs en rute, så utvalget kan leses over uten å spille.
 
-use anyhow::{Context, Result};
+use anyhow::{Context, Result, ensure};
 use kart_core::pack::Pack;
 use kart_core::route::RoadNetwork;
 use kart_core::waypoints;
@@ -8,6 +8,10 @@ use kart_core::waypoints;
 /// `ends` er navnene på stedene, to og to. Uten navn skrives alle rutene
 /// appen foreslår.
 pub fn list(pack_path: &str, ends: &[String]) -> Result<()> {
+    ensure!(
+        ends.len().is_multiple_of(2),
+        "stedene hører sammen to og to, fra og til"
+    );
     let pack = Pack::decode(&std::fs::read(pack_path).with_context(|| pack_path.to_string())?)
         .map_err(|error| anyhow::anyhow!("{pack_path}: {error}"))?;
     let map = pack

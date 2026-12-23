@@ -24,6 +24,8 @@ En grend må ha en artikkel for å være med. Et sted taper 3 per kilometer det 
 - **Punktet er der veien går forbi.** En fjellvidde har punktet ved fjellstua eller toppen av veien, med `precision` satt til `rough` eller `near`.
 - **Fjorder, innsjøer og elver er ikke stopp i seg selv.** Veien følger dem gjerne i mil etter mil, så de har ikke ett sted i rekkefølgen. Det som krysser dem har det, som Hardangerbrua og Slettafossen.
 - **Ligger to severdigheter ved siden av hverandre, er den ene med.** Hunderfossen står for Lilleputthammer og Hafjell også, og nevner dem i `place`.
+- **Teksten røper ikke neste stopp.** Den vises rett før neste spørsmål, så teksten ved en ferjekai sier ikke hvor ferja går.
+- **Et sted er med én gang.** Står severdigheten også i stedsnavnregisteret, som Grotli, tar `kart-tools pack` ut det mindre stedet.
 - Teksten bygger på siden det lenkes til. Koordinatene er fra Wikipedia, Kartverket eller OpenStreetMap, og `note` sier hva de er sjekket mot.
 
 Spørsmålet røper ikke at svaret er en severdighet. Den tegnes som en rute på spissen, men på en reise først når bilen er framme.
