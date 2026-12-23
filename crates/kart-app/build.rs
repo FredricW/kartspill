@@ -23,6 +23,7 @@ const PACKS: &[&str] = &[
     "packs/norge-bydeler-2026.kartpack",
     "packs/norge-natur-2026.kartpack",
     "packs/verden-natur-2026.kartpack",
+    "packs/svalbard-2026.kartpack",
 ];
 const TERRAIN: &[&str] = &[
     "terrain/verden.kartterreng",
@@ -30,6 +31,7 @@ const TERRAIN: &[&str] = &[
     "terrain/norge.kartterreng",
     "terrain/norge-bydeler.kartterreng",
     "terrain/verden-natur.kartterreng",
+    "terrain/svalbard.kartterreng",
 ];
 const EMBLEMS: &[&str] = &["emblems/verden.kartemblem", "emblems/norge.kartemblem"];
 

@@ -379,9 +379,15 @@ pub fn build(definition_path: &str, out_path: &str) -> Result<()> {
                 if let Some(theme) = properties["theme"].as_str() {
                     themes.insert((levels.len(), code.to_string()), theme.to_string());
                 }
-                features
-                    .entry(code.to_string())
-                    .or_insert(feature_names(properties));
+                // Skrivemåtene i `alt` på punktnivået kommer foran dem
+                // kilden har. `alt` på datasettet gjelder enhetene, og et
+                // sted kan ha samme kode som en enhet.
+                let mut names = feature_names(properties);
+                let own = point_level["alt"][code].as_array().into_iter().flatten();
+                names
+                    .alt
+                    .splice(0..0, own.filter_map(|alt| alt.as_str().map(String::from)));
+                features.entry(code.to_string()).or_insert(names);
             }
         }
         // Hendelser og severdigheter: steder med en fortelling, og for
@@ -713,11 +719,14 @@ pub fn build(definition_path: &str, out_path: &str) -> Result<()> {
         // En fjord på en fylkesgrense er da med i begge fylkene.
         let per_parent = board["per_parent"] == true;
         let per_within = board["per_within"] == true;
+        // Et brett som ikke deles opp kan også stå i en gruppe, under en
+        // egen overskrift på temasiden.
+        let group = board["group"]
+            .is_object()
+            .then(|| names_from(&board["group"]));
         if per_parent || per_within {
-            let group = board["group"]
-                .is_object()
-                .then(|| names_from(&board["group"]))
-                .with_context(|| format!("brettet {id} deles opp, men har ingen group"))?;
+            let group =
+                group.with_context(|| format!("brettet {id} deles opp, men har ingen group"))?;
             // Navnet på hver del på bokmål og engelsk, og forekomstene i den.
             let mut parts: Vec<(String, [String; 2], Vec<u32>)> = Vec::new();
             if per_parent {
@@ -782,7 +791,7 @@ pub fn build(definition_path: &str, out_path: &str) -> Result<()> {
                 map: map as u32,
                 level: level as u32,
                 section,
-                group: None,
+                group,
                 features,
             });
         } else {
@@ -792,7 +801,7 @@ pub fn build(definition_path: &str, out_path: &str) -> Result<()> {
                 map: map as u32,
                 level: level as u32,
                 section,
-                group: None,
+                group,
                 features: all,
             });
         }

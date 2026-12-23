@@ -52,6 +52,7 @@ fn main() -> Result<()> {
                 terrain: Vec::new(),
                 layers: kart_ui::Layers {
                     elevation: true,
+                    ice: true,
                     forest: true,
                     urban: true,
                     roads: kart_ui::Roads::Main,
@@ -73,8 +74,9 @@ fn main() -> Result<()> {
                     }
                     "terrain" => options.terrain.push(value.to_string()),
                     "layers" => {
-                        const LAYERS: [&str; 6] = [
+                        const LAYERS: [&str; 7] = [
                             "elevation",
+                            "ice",
                             "forest",
                             "urban",
                             "roads",
@@ -91,6 +93,7 @@ fn main() -> Result<()> {
                         let has = |layer: &str| value.split(',').any(|part| part == layer);
                         options.layers = kart_ui::Layers {
                             elevation: has("elevation"),
+                            ice: has("ice"),
                             forest: has("forest"),
                             urban: has("urban"),
                             roads: if has("all-roads") {
@@ -229,7 +232,7 @@ fn main() -> Result<()> {
              kart-tools emblems <data/emblems/x.json> <ut.kartemblem> [ark.png]\n      \
              kart-tools icons <mappe>\n      \
              kart-tools preview <kartpakke> <brett> <ut.png> [bredde høyde]\n          \
-             [--theme light|dark] [--layers elevation,forest,urban,roads|all-roads,rails] [--terrain <terrengfil>]\n          \
+             [--theme light|dark] [--layers elevation,ice,forest,urban,roads|all-roads,rails] [--terrain <terrengfil>]\n          \
              [--zoom <tall>] [--at <x,y>] [--globe on|off]\n      \
              kart-tools screen <ut.png> [bredde høyde] [--theme light|dark] [--lang nb|en]\n          \
              [--scale <tall>] [--tap <x,y>] [--drag <x1,y1,x2,y2>] [--scroll <punkter>]\n          \

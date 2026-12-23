@@ -31,6 +31,9 @@ use crate::touch::Touches;
 
 /// Enheter som er mindre enn dette på skjermen får en ring å trykke på.
 const TINY_PX: f32 = 16.0;
+/// Så nær hverandre, målt mot den lengste siden av kartet, regnes to øyer
+/// som naboer når fargene fordeles.
+const ISLAND_REACH: f32 = 0.04;
 const RING_RADIUS: f32 = 11.0;
 const RING_HIT: f32 = 24.0;
 const DOT_RADIUS: f32 = 4.5;
@@ -605,13 +608,24 @@ impl Game {
             (board_bounds[2] - board_bounds[0]).hypot(board_bounds[3] - board_bounds[1]) / 2.0,
         );
 
-        let neighbors = map.arcs.iter().filter_map(|arc| match arc.sides {
-            [Side::Unit(a), Side::Unit(b)] => Some((
-                *group_of_unit.get(a as usize)?,
-                *group_of_unit.get(b as usize)?,
-            )),
-            _ => None,
-        });
+        let mut neighbors: Vec<(u32, u32)> = map
+            .arcs
+            .iter()
+            .filter_map(|arc| match arc.sides {
+                [Side::Unit(a), Side::Unit(b)] => Some((
+                    *group_of_unit.get(a as usize)?,
+                    *group_of_unit.get(b as usize)?,
+                )),
+                _ => None,
+            })
+            .collect();
+        if neighbors.is_empty() {
+            // Et kart med bare øyer har ingen grenser mellom flatene. Da
+            // får øyer som ligger nær hverandre ulik farge.
+            let [min_x, min_y, max_x, max_y] = map.bounds;
+            let reach = (max_x - min_x).max(max_y - min_y) * ISLAND_REACH;
+            neighbors = kart_core::tint::near(&area_bounds, reach);
+        }
         let tints = kart_core::tint::color_graph(area_count, neighbors, 4);
 
         let fade = theme::fade(&map, board.section == Section::Nature, |unit| {

@@ -32,6 +32,9 @@ pub(crate) enum Theme {
     Lakes,
     Islands,
     Glaciers,
+    /// Svalbard og Jan Mayen: øyene, og stedene, fjordene, breene og fjellene
+    /// på dem. Alle brettene i pakken hører hit.
+    Svalbard,
     /// Steder der noe skjedde, spurt etter med et spørsmål.
     Events,
     /// Kjente bygg og naturperler, spurt etter med navnet.
@@ -51,7 +54,7 @@ pub(crate) enum Theme {
 }
 
 impl Theme {
-    const NORWAY: [Self; 15] = [
+    const NORWAY: [Self; 16] = [
         Self::Counties,
         Self::Municipalities,
         Self::CountyArms,
@@ -63,6 +66,7 @@ impl Theme {
         Self::Lakes,
         Self::Islands,
         Self::Glaciers,
+        Self::Svalbard,
         Self::Landmarks,
         Self::Events,
         // Jernbanen og veien står sammen til slutt.
@@ -109,10 +113,14 @@ impl Theme {
     }
 
     /// Temaet til et brett. Nivået brettet spør om avgjør. Naturpakken har
-    /// ett nivå for alt, og der sier brettets id hva det er.
+    /// ett nivå for alt, og der sier brettets id hva det er. Svalbard er ett
+    /// tema, så fjellene der ikke blandes med fjellene på fastlandet.
     pub fn of(pack: &Pack, board: &Board) -> Option<Self> {
         if board.section == Section::Route {
             return Some(Self::Route);
+        }
+        if pack.meta.dataset == "svalbard" {
+            return Some(Self::Svalbard);
         }
         Some(match pack.levels.get(board.level as usize)?.id.as_str() {
             "fylke" => Self::Counties,
@@ -151,6 +159,7 @@ impl Theme {
             Self::Lakes => lang.pick("Innsjøer", "Lakes"),
             Self::Islands => lang.pick("Øyer", "Islands"),
             Self::Glaciers => lang.pick("Isbreer", "Glaciers"),
+            Self::Svalbard => "Svalbard",
             Self::Events => lang.pick("Hendelser", "Events"),
             Self::Landmarks => lang.pick("Severdigheter", "Landmarks"),
             Self::Stations => lang.pick("Jernbane", "Railways"),
@@ -185,6 +194,7 @@ impl Theme {
             Self::Lakes => &icon::LAKES,
             Self::Islands => &icon::ISLANDS,
             Self::Glaciers => &icon::GLACIERS,
+            Self::Svalbard => &icon::SVALBARD,
             Self::Events => &icon::EVENTS,
             Self::Landmarks => &icon::LANDMARKS,
             Self::Stations => &icon::STATIONS,
@@ -211,6 +221,7 @@ impl Theme {
             Self::Lakes => (0x4fd6be, 0x0f7a6a),
             Self::Islands => (0xc3e88d, 0x56781a),
             Self::Glaciers => (0xb4f9f8, 0x4a7d92),
+            Self::Svalbard => (0xd5e3ff, 0x3d5a80),
             Self::Events => (0xffb86b, 0xa8501c),
             Self::Landmarks => (0xf4a9c0, 0xa1386a),
             Self::Stations => (0xc0caf5, 0x4a5578),
@@ -338,6 +349,8 @@ impl App {
                 let what = match theme {
                     Theme::Route if board.level == 0 => lang.pick("kommuner", "municipalities"),
                     Theme::Route => lang.pick("steder", "places"),
+                    // Brettene spør om hvert sitt: øyer, fjorder og fjell.
+                    Theme::Svalbard => lang.name(&pack.levels[board.level as usize].name),
                     // Temaet heter etter jernbanen, og brettene spør om
                     // banene eller stasjonene.
                     Theme::Stations if pack.levels[board.level as usize].lines => {

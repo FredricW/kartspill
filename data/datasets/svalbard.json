@@ -1,0 +1,393 @@
+{
+  "dataset": "svalbard",
+  "valid_from": "2026-01-01",
+  "label": "2026",
+  "revision": 1,
+  "facts": ".cache/work/svalbard-fakta.json",
+  "maps": [
+    {
+      "id": "svalbard",
+      "topojson": ".cache/work/svalbard.topojson",
+      "projection": {
+        "laea": [
+          78.0,
+          20.0
+        ]
+      },
+      "unit": 1.0
+    },
+    {
+      "id": "jan-mayen",
+      "topojson": ".cache/work/jan-mayen.topojson",
+      "projection": {
+        "laea": [
+          71.0,
+          -8.3
+        ]
+      },
+      "unit": 1.0
+    }
+  ],
+  "expect_units": 28,
+  "names": "source",
+  "sources": [
+    {
+      "name": "Kartdata Svalbard 1:1 000 000 (S1000), land og isbreer",
+      "license": "CC BY 4.0",
+      "attribution": "© Norsk Polarinstitutt",
+      "url": "https://doi.org/10.21334/npolar.2014.63730e2e"
+    },
+    {
+      "name": "Kartdata Svalbard 1:250 000 (S250), høydepunkter",
+      "license": "CC BY 4.0",
+      "attribution": "© Norsk Polarinstitutt",
+      "url": "https://doi.org/10.21334/npolar.2014.a23acc28"
+    },
+    {
+      "name": "Kartdata Jan Mayen 1:50 000 (J50), land, laguner og isbreer",
+      "license": "CC BY 4.0",
+      "attribution": "© Norsk Polarinstitutt",
+      "url": "https://doi.org/10.21334/npolar.2024.3d1b17f3"
+    },
+    {
+      "name": "Stedsnavn Svalbard (S0) og Stedsnavn Jan Mayen (J0)",
+      "license": "CC BY 4.0",
+      "attribution": "© Norsk Polarinstitutt",
+      "url": "https://doi.org/10.21334/npolar.2014.f8e14c1b"
+    },
+    {
+      "name": "Stedsnavn i norske polarområder (høyden til fjell)",
+      "license": "CC BY 4.0",
+      "attribution": "© Norsk Polarinstitutt",
+      "url": "https://doi.org/10.21334/npolar.2011.a2813eb6"
+    }
+  ],
+  "unit_level": {
+    "id": "oy",
+    "name": {
+      "nb": "Øyer",
+      "en": "Islands"
+    }
+  },
+  "parent_level": null,
+  "alt": {
+    "13614": [
+      "Vest-Spitsbergen",
+      "West Spitsbergen"
+    ],
+    "10422": [
+      "North East Land"
+    ],
+    "3217": [
+      "Edge Island"
+    ],
+    "741": [
+      "Barents Island"
+    ],
+    "11498": [
+      "Forlandet",
+      "Prince Charles Foreland"
+    ],
+    "7941": [
+      "White Island"
+    ],
+    "7534": [
+      "King Charles Land"
+    ],
+    "5844": [
+      "Hope Island"
+    ],
+    "1221": [
+      "Bear Island"
+    ],
+    "13031": [
+      "Seven Islands"
+    ]
+  },
+  "boards": [
+    {
+      "id": "oyer-store",
+      "name": {
+        "nb": "De store øyene",
+        "en": "The main islands"
+      },
+      "level": 0,
+      "map": "svalbard",
+      "codes": [
+        "13614",
+        "10422",
+        "3217",
+        "741",
+        "11498",
+        "7941",
+        "7534",
+        "5844",
+        "1221"
+      ]
+    },
+    {
+      "id": "oyer",
+      "name": {
+        "nb": "Alle øyene på kartet",
+        "en": "All islands on the map"
+      },
+      "level": 0,
+      "map": "svalbard"
+    },
+    {
+      "id": "bosetninger",
+      "name": {
+        "nb": "Bosetninger og stasjoner",
+        "en": "Settlements and stations"
+      },
+      "level": "bosetning",
+      "map": "svalbard"
+    },
+    {
+      "id": "fjorder-kjente",
+      "name": {
+        "nb": "Kjente fjorder og sund",
+        "en": "Well-known fjords and straits"
+      },
+      "level": "fjord",
+      "map": "svalbard",
+      "codes": [
+        "6374",
+        "69",
+        "1082",
+        "14730",
+        "5038",
+        "3948",
+        "7561",
+        "7729",
+        "8843",
+        "13378",
+        "11779",
+        "8372",
+        "16371",
+        "16295",
+        "5664",
+        "16074",
+        "12050",
+        "13948",
+        "4074",
+        "5514",
+        "5893",
+        "942",
+        "15588",
+        "15580"
+      ]
+    },
+    {
+      "id": "fjorder",
+      "name": {
+        "nb": "Alle fjorder og sund på kartet",
+        "en": "All fjords and straits on the map"
+      },
+      "level": "fjord",
+      "map": "svalbard"
+    },
+    {
+      "id": "landomrader",
+      "name": {
+        "nb": "Landområder",
+        "en": "Regions"
+      },
+      "level": "land",
+      "map": "svalbard"
+    },
+    {
+      "id": "isbreer-kapper",
+      "name": {
+        "nb": "Fonner og jøkler",
+        "en": "Ice caps and ice fields"
+      },
+      "level": "isbre",
+      "map": "svalbard",
+      "theme": "kappe"
+    },
+    {
+      "id": "isbreer",
+      "name": {
+        "nb": "Alle isbreene på kartet",
+        "en": "All glaciers on the map"
+      },
+      "level": "isbre",
+      "map": "svalbard"
+    },
+    {
+      "id": "fjell-hoyeste",
+      "name": {
+        "nb": "Høye fjell",
+        "en": "High mountains"
+      },
+      "level": "fjell",
+      "map": "svalbard",
+      "top": 20
+    },
+    {
+      "id": "fjell",
+      "name": {
+        "nb": "Alle fjellene på kartet",
+        "en": "All mountains on the map"
+      },
+      "level": "fjell",
+      "map": "svalbard"
+    },
+    {
+      "id": "nasjonalparker",
+      "name": {
+        "nb": "Nasjonalparker",
+        "en": "National parks"
+      },
+      "level": "vern",
+      "map": "svalbard",
+      "theme": "nasjonalpark"
+    },
+    {
+      "id": "verneomrader",
+      "name": {
+        "nb": "Nasjonalparker og naturreservater",
+        "en": "National parks and nature reserves"
+      },
+      "level": "vern",
+      "map": "svalbard"
+    },
+    {
+      "id": "jan-mayen",
+      "name": {
+        "nb": "Steder på Jan Mayen",
+        "en": "Places on Jan Mayen"
+      },
+      "level": "jan-mayen",
+      "map": "jan-mayen",
+      "group": {
+        "nb": "Jan Mayen",
+        "en": "Jan Mayen"
+      }
+    }
+  ],
+  "point_levels": [
+    {
+      "id": "bosetning",
+      "name": {
+        "nb": "Bosetninger",
+        "en": "Settlements"
+      },
+      "backdrop": 0,
+      "alt": {
+        "8560": [
+          "Longyear",
+          "Longyear City"
+        ],
+        "733": [
+          "Баренцбург"
+        ],
+        "11653": [
+          "Pyramida",
+          "Piramida",
+          "Пирамида"
+        ],
+        "4974": [
+          "Grumant",
+          "Грумант"
+        ],
+        "14240": [
+          "Svea"
+        ],
+        "10727": [
+          "Ny-Aalesund"
+        ],
+        "11397": [
+          "Hornsund",
+          "Hornsund polarstasjon",
+          "Den polske polarstasjonen",
+          "Den polske stasjonen",
+          "Polish Polar Station"
+        ],
+        "6370": [
+          "Kapp Linné"
+        ]
+      },
+      "points": {
+        "svalbard": ".cache/work/svalbard-bosetning.geojson"
+      }
+    },
+    {
+      "id": "fjord",
+      "name": {
+        "nb": "Fjorder og sund",
+        "en": "Fjords and straits"
+      },
+      "backdrop": 0,
+      "alt": {
+        "5664": [
+          "Hinlopen"
+        ]
+      },
+      "points": {
+        "svalbard": ".cache/work/svalbard-fjord.geojson"
+      }
+    },
+    {
+      "id": "land",
+      "name": {
+        "nb": "Landområder",
+        "en": "Regions"
+      },
+      "backdrop": 0,
+      "points": {
+        "svalbard": ".cache/work/svalbard-land.geojson"
+      }
+    },
+    {
+      "id": "isbre",
+      "name": {
+        "nb": "Isbreer",
+        "en": "Glaciers"
+      },
+      "backdrop": 0,
+      "points": {
+        "svalbard": ".cache/work/svalbard-isbre.geojson"
+      }
+    },
+    {
+      "id": "fjell",
+      "name": {
+        "nb": "Fjell",
+        "en": "Mountains"
+      },
+      "backdrop": 0,
+      "points": {
+        "svalbard": ".cache/work/svalbard-fjell.geojson"
+      }
+    },
+    {
+      "id": "vern",
+      "name": {
+        "nb": "Verneområder",
+        "en": "Protected areas"
+      },
+      "backdrop": 0,
+      "points": {
+        "svalbard": ".cache/work/svalbard-vern.geojson"
+      }
+    },
+    {
+      "id": "jan-mayen",
+      "name": {
+        "nb": "Steder",
+        "en": "Places"
+      },
+      "backdrop": 0,
+      "alt": {
+        "jm264": [
+          "Olonkin City"
+        ]
+      },
+      "points": {
+        "jan-mayen": ".cache/work/jan-mayen-steder.geojson"
+      }
+    }
+  ]
+}

@@ -1,6 +1,6 @@
 # Valg i terrenglagene
 
-Terrenglagene er høyde, skog, tettbebyggelse, veier og jernbane som tegnes
+Terrenglagene er høyde, isbreer, skog, tettbebyggelse, veier og jernbane som tegnes
 oppå kartene, så det går an å kjenne igjen fjell, daler og hvor folk ferdes. De er en hjelp
 til å finne fram og skal være grove. Hvert lag kan slås av og på i
 innstillingene.
@@ -25,6 +25,13 @@ sier hvilke kart hvert sett passer til.
   på kartet over hele verden. Flekker
   og hull som er mindre enn noen få slike ruter, er tatt bort.
 - **Is regnes som land.** Grønland har høyden til isen.
+
+## Isbreer
+
+Isen er et eget lag på Svalbard og Jan Mayen, der den dekker over halvparten
+av landet. Laget er et lyst slør, så is og bart land skiller seg fra
+hverandre også der høyden er den samme. Det er på til vanlig. Fastlandet har
+ikke laget: breene med navn er flater det spørres om på naturkartet.
 
 ## Skog
 
@@ -83,6 +90,25 @@ nok til å kjenne seg igjen og lar kartet være enkelt.
   trikk hørt med, og de er ikke i kilden.
 - **Broer og tunneler er spor**, som for veiene.
 - Valgene for stasjonene står i `data/datasets/POLICY-baner.md`.
+
+## Svalbard og Jan Mayen
+
+Kartene i `svalbard` har egne lag, som står i `svalbard.json`.
+
+- **Høyden** er ETOPO 2022 med 15 buesekunder, delt ved 200, 400, 700 og
+  1000 meter over havet. Trinnene står tettere enn på fastlandet, for det
+  høyeste fjellet på Svalbard er 1713 meter. Svalbard er jevnet ut til
+  400 meter og Jan Mayen til 200. Jan Mayen har de samme trinnene, så alt
+  over 1000 meter på Beerenberg er ett trinn. Modellen har høyden til isen
+  og ikke til grunnen under.
+- **Isbreene** er flatene i Norsk Polarinstitutts kart: S1000 for Svalbard,
+  forenklet til omtrent 350 meter, og J50 for Jan Mayen, forenklet til 60.
+  Flekker og hull under ti slike ruter er tatt bort.
+- **Veiene** er dem kartene har: rundt 100 km på Svalbard, ved Longyearbyen,
+  Barentsburg, Ny-Ålesund og Sveagruva, fra S250, og 20 km på Jan Mayen, fra
+  J50. Alle er hovedveier, for det finnes ingen andre. På kartet over hele
+  Svalbard er de knapt synlige før en går nær.
+- **Det er ingen skog der,** og kartene har ikke tettbebyggelse som flater.
 
 ## Mot kyst og vann
 

@@ -85,6 +85,9 @@ pub struct Palette {
     /// legges på én gang per trinn landet ligger over. Alfa styrer hvor mye
     /// hvert trinn gjør.
     pub relief: [u8; 4],
+    /// Isbreer. Sløret er lyst i begge utseender, så isen står fram mot
+    /// landet uten is.
+    pub ice: [u8; 4],
     pub forest: [u8; 4],
     pub urban: [u8; 4],
     /// Hovedveiene og de mindre veiene. Fargene er dekkende, og ligger nær
@@ -138,6 +141,7 @@ pub static DARK: Palette = Palette {
     coast: map(0x5873b8),
     faint: map(0x2f354d),
     relief: veil(0xc8d3f5, 20),
+    ice: veil(0xb4f9f8, 64),
     forest: veil(0x9ece6a, 36),
     urban: veil(0xe0af68, 150),
     road: map(0xa88c62),
@@ -174,6 +178,7 @@ pub static LIGHT: Palette = Palette {
     coast: map(0x5f7fcf),
     faint: map(0xa9b0c2),
     relief: veil(0x1f2a44, 26),
+    ice: veil(0xffffff, 120),
     forest: veil(0x2f7d3a, 50),
     urban: veil(0x8a4b2a, 140),
     road: map(0xab6a47),
@@ -332,6 +337,7 @@ pub fn terrain_colors(palette: &Palette, shown: Layers, terrain: &LoadedTerrain)
                 LayerKind::Elevation(_) => (palette.relief, shown.elevation),
                 LayerKind::Forest => (palette.forest, shown.forest),
                 LayerKind::Urban => (palette.urban, shown.urban),
+                LayerKind::Ice => (palette.ice, shown.ice),
             };
             if !shown {
                 return [0; 4];
@@ -425,6 +431,7 @@ mod tests {
     fn layers_that_are_off_are_transparent() {
         let shown = Layers {
             elevation: true,
+            ice: true,
             forest: false,
             urban: true,
             roads: Roads::Off,
@@ -495,6 +502,7 @@ mod tests {
     fn alpha_is_multiplied_into_the_color() {
         let all = Layers {
             elevation: true,
+            ice: true,
             forest: true,
             urban: true,
             roads: Roads::Off,

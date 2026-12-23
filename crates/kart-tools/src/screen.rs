@@ -17,15 +17,23 @@ const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
 /// Kantutjevningen kartet tegnes med, som i web-versjonen.
 const MAP_SAMPLES: u32 = 4;
 /// Kartpakkene i samme rekkefølge som appen bygger dem inn.
-const PACKS: [&str; 6] = [
+const PACKS: [&str; 7] = [
     "verden-2026",
     "usa-2026",
     "norge-2026",
     "norge-bydeler-2026",
     "norge-natur-2026",
     "verden-natur-2026",
+    "svalbard-2026",
 ];
-const TERRAIN: [&str; 5] = ["verden", "usa", "norge", "norge-bydeler", "verden-natur"];
+const TERRAIN: [&str; 6] = [
+    "verden",
+    "usa",
+    "norge",
+    "norge-bydeler",
+    "verden-natur",
+    "svalbard",
+];
 const EMBLEMS: [&str; 2] = ["verden", "norge"];
 
 /// Noe spilleren gjør før bildet tas.

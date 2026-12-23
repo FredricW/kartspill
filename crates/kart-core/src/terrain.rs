@@ -1,6 +1,6 @@
-//! Terrenglag: høydelag, skog og tettbebyggelse som tegnes oppå flatene, så
-//! det går an å kjenne igjen fjell og daler, og veier og jernbane som tegnes
-//! som streker oppå dem igjen.
+//! Terrenglag: høydelag, isbreer, skog og tettbebyggelse som tegnes oppå
+//! flatene, så det går an å kjenne igjen fjell og daler, og veier og jernbane
+//! som tegnes som streker oppå dem igjen.
 //!
 //! Lagene ligger i egne filer og ikke i kartpakkene. Fjellene flytter seg
 //! ikke når en kommunegrense gjør det, så alle utgaver av et kart deler dem,
@@ -56,6 +56,8 @@ pub enum LayerKind {
     Elevation(u16),
     Forest,
     Urban,
+    /// Isbreer. Står sist, så filer skrevet før laget fantes leses som før.
+    Ice,
 }
 
 /// Veiene av én klasse i et utsnitt, eller jernbanen, som streker.

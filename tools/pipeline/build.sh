@@ -75,6 +75,10 @@ projeksjon() {
     oslo | oslo-2028) laea 59.9 10.8 ;;
     bergen) laea 60.35 5.4 ;;
     stavanger) laea 58.95 5.7 ;;
+    # Svalbard og Jan Mayen ligger for langt fra UTM-sone 33 til å stå rett
+    # der. Sentrum er midt i øygruppa og midt på øya.
+    svalbard) laea 78 20 ;;
+    jan-mayen) laea 71 -8.3 ;;
   esac
 }
 
@@ -471,6 +475,80 @@ bydeler() {
   (cd "$root" && tools/pipeline/fakta.py bydeler)
 }
 
+# Svalbard: øyene er landflatene i Norsk Polarinstitutts kart i målestokk
+# 1:1 mill. (S1000), og navnene er instituttets stedsnavn. Navnet til en øy
+# står som et punkt, og `svalbard.py oyer` finner flaten det hører til.
+# Bosetninger, fjorder, isbreer, fjell, verneområder og landområder er
+# punkter, og fjellene får høyden fra høydepunktene i kartet i 1:250 000
+# (S250). Bjørnøya og Hopen står på sin rette plass.
+svalbard() {
+  local np="$src/npolar" navn proj
+  navn="$np/NP_S0_Stedsnavn_FileGDB/NP_S0_Stedsnavn_FileGDB/Stedsnavn.gdb"
+  proj="$(projeksjon svalbard)"
+  rm -f "$work"/svalbard-*.geojson
+  ogr2ogr -f GeoJSON -t_srs "$proj" "$work/svalbard-land-deler.geojson" \
+    "$np/NP_S1000_SHP/NP_S1000_SHP/S1000_Land_f.shp" -select OBJTYPE -explodecollections
+  ogr2ogr -f GeoJSON -t_srs "$proj" "$work/svalbard-navn-punkt.geojson" "$navn" S100_Stedsnavn_p
+  ogr2ogr -f GeoJSON -t_srs "$proj" "$work/svalbard-navn-linje.geojson" "$navn" S100_Stedsnavn_l
+  # Fjellene i lengde- og breddegrad, til oppslaget av høyder i registeret.
+  ogr2ogr -f GeoJSON -t_srs EPSG:4326 "$work/svalbard-navn-lengdebredde-punkt.geojson" "$navn" S100_Stedsnavn_p \
+    -select NP_ID -where "TERRENGFORM = 'Mountain'"
+  ogr2ogr -f GeoJSON -t_srs EPSG:4326 "$work/svalbard-navn-lengdebredde-linje.geojson" "$navn" S100_Stedsnavn_l \
+    -select NP_ID -where "TERRENGFORM = 'Mountain'"
+  ogr2ogr -f GeoJSON -t_srs "$proj" "$work/svalbard-hoyde.geojson" \
+    "$np/S250_SHP/S250_SHP/S250_Hoydepunkt_p.shp" -select HOEYDE
+  (cd "$root" && tools/pipeline/svalbard.py oyer && tools/pipeline/svalbard.py steder)
+
+  # Én flate per øy eller øygruppe, og én for holmene uten navn. Kartet er
+  # flatetro, så arealet til faktaene måles her, før flatene forenkles.
+  "$ms" "$work/svalbard-oyer.geojson" \
+    -dissolve code copy-fields=kind,name \
+    -each 'km2=this.area/1e6, rank=km2, parent="", parent_name=""' \
+    -simplify dp interval=60 keep-shapes \
+    -clean \
+    -rename-layers map \
+    -o "$work/svalbard.topojson" format=topojson no-quantization
+}
+
+# Jan Mayen på et eget kart: øya er for liten og ligger for langt unna til å
+# stå sammen med Svalbard. Landet er kartet i målestokk 1:50 000 (J50), med
+# lagunene trukket fra, og stedene er navnene på land i Polarinstituttets
+# stedsnavn for øya.
+jan_mayen() {
+  local np="$src/npolar" navn proj
+  navn="$np/NP_J0_Stedsnavn_FileGDB/NP_J0_Stedsnavn_FileGDB/J0_Stedsnavn.gdb"
+  proj="$(projeksjon jan-mayen)"
+  rm -f "$work"/jan-mayen-*.geojson
+  ogr2ogr -f GeoJSON -t_srs "$proj" -dim XY "$work/jan-mayen-land-kilde.geojson" \
+    "$np/J50_SHP/J50_SHP/J50_Land_f.shp" -select OBJTYPE
+  ogr2ogr -f GeoJSON -t_srs "$proj" -dim XY "$work/jan-mayen-vann-kilde.geojson" \
+    "$np/J50_SHP/J50_SHP/J50_Vann_f.shp" -select OBJTYPE
+  ogr2ogr -f GeoJSON -t_srs "$proj" "$work/jan-mayen-navn-punkt.geojson" "$navn" J0_Stedsnavn_p
+  ogr2ogr -f GeoJSON -t_srs "$proj" "$work/jan-mayen-navn-linje.geojson" "$navn" J0_Stedsnavn_l
+  (cd "$root" && tools/pipeline/svalbard.py jan-mayen)
+
+  # Bare lagunene er store nok til å synes. Koden er nummeret øya har i
+  # stedsnavnene, med merket svalbard.py setter foran.
+  "$ms" "$work/jan-mayen-vann-kilde.geojson" -filter 'this.area >= 250000' \
+    -o "$work/jan-mayen-laguner.geojson"
+  "$ms" "$work/jan-mayen-land-kilde.geojson" \
+    -erase "$work/jan-mayen-laguner.geojson" \
+    -dissolve \
+    -filter-islands min-area=20000 \
+    -each 'kind="unit", code="jm152", name="Jan Mayen", km2=this.area/1e6, rank=km2, parent="", parent_name=""' \
+    -simplify dp interval=25 keep-shapes \
+    -clean \
+    -rename-layers map \
+    -o "$work/jan-mayen.topojson" format=topojson no-quantization
+}
+
+# Svalbard og Jan Mayen hører til samme kartpakke. Faktaene leser begge kartene.
+polar() {
+  svalbard
+  jan_mayen
+  (cd "$root" && tools/pipeline/svalbard.py fakta)
+}
+
 # Veinettet i N1000: europa-, riks- og fylkesveier med bilferjer. Sammen
 # henger de i ett nett, så appen kan regne ut ruter selv. Stedene er byene og
 # tettstedene i N1000, som rutene går mellom og forbi, og mindre steder fra
@@ -806,6 +884,53 @@ terreng_verden() {
   done
 }
 
+# Ett kart fra Polarinstituttet: høyde fra ETOPO 2022, og isbreene og veiene
+# fra kartdataene. Det vokser ikke skog der, og kartene har ikke
+# tettbebyggelse som flater. Veiene er få og korte, og alle er hovedveier.
+#   $1 kart, $2 breflatene, $3 veiene, $4 rutestørrelse i høydemodellen,
+#   $5 forenkling av flatene i meter, $6 forenkling av veiene i meter,
+#   $7 rutenett i meter, deretter nivåene
+terreng_polarkart() {
+  local name="$1" ice="$2" roads="$3" cell="$4" detail="$5" road_detail="$6" grid="$7" proj utsnitt level
+  shift 7
+  proj="$(projeksjon "$name")"
+  utsnitt="$("$ms" "$work/$name.topojson" -info 2>&1 | sed -n 's/^Bounds: *//p')"
+  "$ms" "$work/$name.topojson" -dissolve -o force "$work/terreng-$name-land.geojson"
+
+  gdalbuildvrt -q -overwrite "$work/etopo-polar.vrt" "$src"/etopo/ETOPO_2022_v1_15s_*.tif
+  hoydeband "$name" "$work/etopo-polar.vrt" "$proj" "$utsnitt" "$cell" "$@"
+  for level in "$@"; do
+    hoydelag "$name" "$level"
+    terrenglag "$name" "$level" "$detail" "$((detail * detail * 10))" "$grid" "layer=\"elevation\", min=$level"
+  done
+  rm -f "$work/terreng-$name-is-kilde.geojson" "$work/terreng-$name-is-full.geojson"
+  ogr2ogr -f GeoJSON -t_srs "$proj" -dim XY "$work/terreng-$name-is-kilde.geojson" "$ice" -select OBJTYPE
+  "$ms" "$work/terreng-$name-is-kilde.geojson" -dissolve -o force "$work/terreng-$name-is-full.geojson"
+  terrenglag "$name" is "$detail" "$((detail * detail * 10))" "$grid" 'layer="ice"'
+  terrengfil "$name" "$@" is
+
+  rm -f "$work/terreng-$name-veier-kilde.geojson"
+  ogr2ogr -f GeoJSON -t_srs "$proj" -dim XY "$work/terreng-$name-veier-kilde.geojson" "$roads" \
+    -select OBJTYPE -where "OBJTYPE = 'Veg'"
+  "$ms" "$work/terreng-$name-veier-kilde.geojson" -each 'road="main"' \
+    -o force "$work/terreng-$name-veier-full.geojson"
+  veilag "$name" "$work/terreng-$name-veier-full.geojson" "$road_detail" "$grid"
+}
+
+terreng_polar() {
+  local np="$src/npolar"
+  # Det høyeste fjellet på Svalbard er 1713 meter, så trinnene står tettere
+  # enn på fastlandet. Jan Mayen har de samme trinnene, så innstillingene
+  # kan si dem på én linje.
+  # S1000 har ikke veiene, så de er fra kartet i 1:250 000.
+  terreng_polarkart svalbard "$np/NP_S1000_SHP/NP_S1000_SHP/S1000_Isbreer_f.shp" \
+    "$np/S250_SHP/S250_SHP/S250_TekniskSituasjon_l.shp" 400 350 60 20 \
+    200 400 700 1000
+  terreng_polarkart jan-mayen "$np/J50_SHP/J50_SHP/J50_Isbreer_f.shp" \
+    "$np/J50_SHP/J50_SHP/J50_TekniskSituasjon_l.shp" 200 60 20 5 \
+    200 400 700 1000
+}
+
 # USA: like fint som Europa, for spilleren går nær de små delstatene. Det
 # øverste trinnet er 3000 meter, som viser de høyeste fjellene i vest.
 terreng_usa() {
@@ -821,7 +946,7 @@ terreng_hav() {
     12000 500 500 1000 2000 4000
 }
 
-terreng() { terreng_norge; terreng_bydeler; terreng_verden; terreng_usa; terreng_hav; }
+terreng() { terreng_norge; terreng_bydeler; terreng_verden; terreng_usa; terreng_hav; terreng_polar; }
 
 # Tallene spillet viser om en forekomst når svaret er gitt. Kjøres etter
 # kartene, fordi den leser filene de skriver.
@@ -847,7 +972,8 @@ fakta() {
 
 case "${1:-alle}" in
   norge) norge ;;
-  europa | afrika | asia | oseania | verden | hovedsteder | byer | bydeler | natur | hav | veier | baner | usa | fakta | terreng) "$1" ;;
+  europa | afrika | asia | oseania | verden | hovedsteder | byer | bydeler | natur | hav | veier | baner | usa | fakta | terreng | svalbard | polar) "$1" ;;
+  jan-mayen) jan_mayen ;;
   nord-amerika) nord_amerika ;;
   sor-amerika) sor_amerika ;;
   terreng-norge) terreng_norge ;;
@@ -855,6 +981,7 @@ case "${1:-alle}" in
   terreng-verden) terreng_verden ;;
   terreng-usa) terreng_usa ;;
   terreng-hav) terreng_hav ;;
-  alle) norge; byer; bydeler; veier; baner; natur; verden; usa; hav; fakta; terreng ;;
-  *) echo "bruk: build.sh [norge|bydeler|baner|natur|verden|<verdensdel>|usa|hav|fakta|terreng|alle]" >&2; exit 1 ;;
+  terreng-polar) terreng_polar ;;
+  alle) norge; byer; bydeler; veier; baner; natur; verden; usa; hav; polar; fakta; terreng ;;
+  *) echo "bruk: build.sh [norge|bydeler|baner|natur|verden|<verdensdel>|usa|hav|polar|fakta|terreng|alle]" >&2; exit 1 ;;
 esac
