@@ -50,6 +50,7 @@ fn main() -> Result<()> {
                     forest: true,
                     urban: true,
                     roads: kart_ui::Roads::Main,
+                    rails: false,
                 },
                 zoom: 1.0,
                 at: [0.5, 0.5],
@@ -67,8 +68,14 @@ fn main() -> Result<()> {
                     }
                     "terrain" => options.terrain.push(value.to_string()),
                     "layers" => {
-                        const LAYERS: [&str; 5] =
-                            ["elevation", "forest", "urban", "roads", "all-roads"];
+                        const LAYERS: [&str; 6] = [
+                            "elevation",
+                            "forest",
+                            "urban",
+                            "roads",
+                            "all-roads",
+                            "rails",
+                        ];
                         for layer in value.split(',') {
                             ensure!(
                                 LAYERS.contains(&layer),
@@ -88,6 +95,7 @@ fn main() -> Result<()> {
                             } else {
                                 kart_ui::Roads::Off
                             },
+                            rails: has("rails"),
                         };
                         picked_layers = true;
                     }
@@ -180,6 +188,30 @@ fn main() -> Result<()> {
                         let seconds = value.parse().context("settle skal være et tall")?;
                         options.steps.push(screen::Step::Settle(seconds));
                     }
+                    "position" => {
+                        let at: Vec<f64> = value
+                            .split(',')
+                            .map(str::parse)
+                            .collect::<Result<_, _>>()
+                            .context("position skrives som lengdegrad,breddegrad")?;
+                        let [lon, lat] = at[..] else {
+                            bail!("position skrives som lengdegrad,breddegrad");
+                        };
+                        options.steps.push(screen::Step::Position([lon, lat]));
+                    }
+                    "travel" => {
+                        let at: Vec<f64> = value
+                            .split(',')
+                            .map(str::parse)
+                            .collect::<Result<_, _>>()
+                            .context("travel skrives som lengdegrad,breddegrad,sekunder")?;
+                        let [lon, lat, seconds] = at[..] else {
+                            bail!("travel skrives som lengdegrad,breddegrad,sekunder");
+                        };
+                        options
+                            .steps
+                            .push(screen::Step::Travel([lon, lat], seconds as f32));
+                    }
                     "film" => options.film = Some(value.parse().context("film skal være et tall")?),
                     other => bail!("ukjent valg --{other}"),
                 }
@@ -192,7 +224,7 @@ fn main() -> Result<()> {
              kart-tools emblems <data/emblems/x.json> <ut.kartemblem> [ark.png]\n      \
              kart-tools icons <mappe>\n      \
              kart-tools preview <kartpakke> <brett> <ut.png> [bredde høyde]\n          \
-             [--theme light|dark] [--layers elevation,forest,urban,roads|all-roads] [--terrain <terrengfil>]\n          \
+             [--theme light|dark] [--layers elevation,forest,urban,roads|all-roads,rails] [--terrain <terrengfil>]\n          \
              [--zoom <tall>] [--at <x,y>] [--globe on|off]\n      \
              kart-tools screen <ut.png> [bredde høyde] [--theme light|dark] [--lang nb|en]\n          \
              [--scale <tall>] [--tap <x,y>] [--drag <x1,y1,x2,y2>] [--scroll <punkter>]\n          \

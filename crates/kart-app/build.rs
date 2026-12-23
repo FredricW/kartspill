@@ -18,6 +18,7 @@ use kart_core::terrain::Terrain;
 /// Filene i `assets`, i den rekkefølgen appen leser dem.
 const PACKS: &[&str] = &[
     "packs/verden-2026.kartpack",
+    "packs/usa-2026.kartpack",
     "packs/norge-2026.kartpack",
     "packs/norge-bydeler-2026.kartpack",
     "packs/norge-natur-2026.kartpack",
@@ -25,6 +26,7 @@ const PACKS: &[&str] = &[
 ];
 const TERRAIN: &[&str] = &[
     "terrain/verden.kartterreng",
+    "terrain/usa.kartterreng",
     "terrain/norge.kartterreng",
     "terrain/norge-bydeler.kartterreng",
     "terrain/verden-natur.kartterreng",

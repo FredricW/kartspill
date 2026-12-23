@@ -6,6 +6,8 @@ use kart_core::pack::Pack;
 use kart_core::terrain::Terrain;
 use kart_ui::MapRenderer;
 
+#[cfg(target_os = "ios")]
+mod ios;
 #[cfg(target_arch = "wasm32")]
 mod web;
 
@@ -37,6 +39,16 @@ pub struct KartApp {
     /// Henter resten av datafilene.
     #[cfg(target_arch = "wasm32")]
     loader: web::Loader,
+    /// Følger posisjonen, når nettleseren kan gi den.
+    #[cfg(target_arch = "wasm32")]
+    gps: Option<web::Gps>,
+    #[cfg(target_os = "ios")]
+    gps: ios::Gps,
+    /// Holder skjermen våken under en reise, når nettleseren kan.
+    #[cfg(target_arch = "wasm32")]
+    awake: Option<web::Awake>,
+    #[cfg(target_os = "ios")]
+    awake: ios::Awake,
     /// Lastesiden har gitt merket videre til åpningen.
     #[cfg(target_arch = "wasm32")]
     handed_over: bool,
@@ -96,10 +108,26 @@ impl KartApp {
         let mut app = kart_ui::App::new(packs, terrain, emblems, saved.as_deref());
         #[cfg(target_arch = "wasm32")]
         app.await_data();
+        #[cfg(target_arch = "wasm32")]
+        let gps = web::Gps::new(cc.egui_ctx.clone());
+        #[cfg(target_arch = "wasm32")]
+        if gps.is_some() {
+            app.offer_position();
+        }
+        #[cfg(target_os = "ios")]
+        app.offer_position();
         Self {
             app,
             #[cfg(target_arch = "wasm32")]
             loader: web::Loader::start(cc.egui_ctx.clone()),
+            #[cfg(target_arch = "wasm32")]
+            gps,
+            #[cfg(target_os = "ios")]
+            gps: ios::Gps::new(),
+            #[cfg(target_arch = "wasm32")]
+            awake: web::Awake::new(cc.egui_ctx.clone()),
+            #[cfg(target_os = "ios")]
+            awake: ios::Awake::new(),
             #[cfg(target_arch = "wasm32")]
             handed_over: false,
             #[cfg(target_arch = "wasm32")]
@@ -167,11 +195,21 @@ impl eframe::App for KartApp {
         #[cfg(target_arch = "wasm32")]
         {
             self.loader.pump(&mut self.app);
+            if let Some(gps) = &mut self.gps {
+                gps.pump(&mut self.app);
+            }
             self.take_over_from_loading_page();
         }
+        #[cfg(target_os = "ios")]
+        self.gps.pump(&mut self.app, ui.ctx());
         self.app.ui(ui);
+        #[cfg(target_os = "ios")]
+        self.awake.pump(self.app.wants_awake());
         #[cfg(target_arch = "wasm32")]
         {
+            if let Some(awake) = &mut self.awake {
+                awake.pump(self.app.wants_awake());
+            }
             self.publish_text_fields(ui.ctx());
             self.publish_background(ui.ctx());
         }
@@ -266,5 +304,107 @@ mod tests {
             });
             assert!(known, "terrenglagene viser til {name}, som ikke finnes");
         }
+    }
+
+    /// Sporene som tegnes på kartene i en pakke, per kart: jernbanen i
+    /// terrenglagene.
+    fn rails(pack: &Pack) -> Vec<Vec<[f32; 4]>> {
+        use kart_core::terrain::RoadClass;
+        let terrain: Vec<Terrain> = TERRAIN
+            .iter()
+            .map(|asset| Terrain::decode(asset.bytes).unwrap())
+            .collect();
+        pack.maps
+            .iter()
+            .map(|map| {
+                let region = terrain
+                    .iter()
+                    .find_map(|terrain| terrain.region_for(&pack.meta.dataset, &map.id))
+                    .unwrap();
+                let loaded = LoadedTerrain::from_region(region).unwrap();
+                loaded
+                    .roads
+                    .iter()
+                    .filter(|(class, _)| *class == RoadClass::Rail)
+                    .flat_map(|(_, range)| {
+                        &loaded.road_segments[range.start as usize..range.end as usize]
+                    })
+                    .copied()
+                    .collect()
+            })
+            .collect()
+    }
+
+    /// Avstanden fra et punkt til det nærmeste sporet.
+    fn off_the_rails(rails: &[[f32; 4]], at: [f32; 2]) -> f32 {
+        rails
+            .iter()
+            .map(|&[ax, ay, bx, by]| kart_core::geo::segment_distance(at, [ax, ay], [bx, by]))
+            .fold(f32::MAX, f32::min)
+    }
+
+    /// Sporene er forenklet til 100 meter og lagt på et rutenett.
+    const ON_THE_RAILS: f32 = 250.0;
+
+    /// Stasjonene ligger i kartpakken og sporene i terrenglagene. De kommer
+    /// fra samme kilde, og en stasjon som ikke ligger på et spor som tegnes,
+    /// betyr at de to er bygd av ulike utgaver.
+    #[test]
+    fn every_station_lies_on_the_railway_that_is_drawn() {
+        let mut stations = 0;
+        for pack in PACKS.iter().map(|asset| Pack::decode(asset.bytes).unwrap()) {
+            let Some(level) = pack.levels.iter().position(|level| level.id == "stasjon") else {
+                continue;
+            };
+            let rails = rails(&pack);
+            for board in pack
+                .boards
+                .iter()
+                .filter(|board| board.level == level as u32)
+            {
+                let map = &pack.maps[board.map as usize];
+                let rails = &rails[board.map as usize];
+                assert!(!rails.is_empty(), "{} har ingen jernbane", map.id);
+                for &feature in &board.features {
+                    let away = off_the_rails(rails, map.anchors[level][feature as usize]);
+                    let name = &pack.levels[level].features[feature as usize].names.nb;
+                    assert!(away <= ON_THE_RAILS, "{name} ligger {away:.0} m fra sporet");
+                    stations += 1;
+                }
+            }
+        }
+        assert!(stations > 0, "ingen brett spør om stasjoner");
+    }
+
+    /// Banene det spørres om er de samme sporene som terrenglagene tegner,
+    /// så en bane ligger oppå sporet sitt når begge vises.
+    #[test]
+    fn every_railway_line_follows_the_railway_that_is_drawn() {
+        use kart_core::map::LoadedLines;
+        let mut lines = 0;
+        for pack in PACKS.iter().map(|asset| Pack::decode(asset.bytes).unwrap()) {
+            let Some(level) = pack.levels.iter().position(|level| level.id == "bane") else {
+                continue;
+            };
+            assert!(pack.levels[level].lines, "banene er ikke streker");
+            let rails = rails(&pack);
+            for (map, rails) in rails.iter().enumerate() {
+                let loaded = LoadedLines::from_pack(&pack, map, level as u32).unwrap();
+                for (feature, parts) in loaded.features.iter().enumerate() {
+                    let name = &pack.levels[level].features[feature].names.nb;
+                    assert!(!parts.is_empty(), "{name} har ingen strek");
+                    // Hvert fjerde punkt er nok til å se at de følger hverandre.
+                    for &at in parts.iter().flatten().step_by(4) {
+                        let away = off_the_rails(rails, at);
+                        assert!(away <= ON_THE_RAILS, "{name} går {away:.0} m fra sporet");
+                    }
+                    // Etikettpunktet står på streken.
+                    let anchor = pack.maps[map].anchors[level][feature];
+                    assert!(off_the_rails(rails, anchor) <= ON_THE_RAILS);
+                    lines += 1;
+                }
+            }
+        }
+        assert!(lines > 0, "ingen pakke har baner");
     }
 }

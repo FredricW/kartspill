@@ -1,7 +1,7 @@
 # Valg i terrenglagene
 
-Terrenglagene er høyde, skog, tettbebyggelse og veier som tegnes oppå kartene,
-så det går an å kjenne igjen fjell, daler og hvor folk ferdes. De er en hjelp
+Terrenglagene er høyde, skog, tettbebyggelse, veier og jernbane som tegnes
+oppå kartene, så det går an å kjenne igjen fjell, daler og hvor folk ferdes. De er en hjelp
 til å finne fram og skal være grove. Hvert lag kan slås av og på i
 innstillingene.
 
@@ -66,6 +66,24 @@ nok til å kjenne seg igjen og lar kartet være enkelt.
 - **Veiene til veimodusen er noe annet.** De ligger i kartpakken, henger
   sammen i ett nett og har ferjene med. Veiene her er bare til å se på.
 
+## Jernbane
+
+- **Norge.** Sporene i drift fra Bane NORs banenettverk, både banene med
+  persontog og godsbanene. Nedlagte baner, museumsbaner og T-bane er ikke
+  med. Sporene er forenklet til omtrent 100 meter, halvparten av veiene,
+  for stasjonene på jernbanebrettene skal ligge på dem.
+- **Slått av til vanlig.** Kartet er enklere uten, og hovedveiene viser alt
+  hvor folk ferdes. Brettene som spør om stasjoner viser jernbanen uansett.
+- **Sviller på tvers.** Jernbanen tegnes som en strek med korte tverrstreker,
+  slik kart pleier å vise den. Fargen alene skilte den ikke godt nok fra
+  veiene, særlig for den som ser dårlig forskjell på farger. Svillene står
+  fast på kartet og holder omtrent samme avstand på skjermen. Når kartet
+  zoomes ut, tones annenhver sville bort før avstanden dobles.
+- **Bykartene og verdensdelene har ikke jernbane.** I en by ville T-bane og
+  trikk hørt med, og de er ikke i kilden.
+- **Broer og tunneler er spor**, som for veiene.
+- Valgene for stasjonene står i `data/datasets/POLICY-baner.md`.
+
 ## Mot kyst og vann
 
 - **Lagene klippes mot landet på kartet.** De tre kartene over Norge har hver
@@ -90,3 +108,17 @@ for grove til en by. De står i `norge-bydeler.json`, med ett sett per by.
   Nabokommunene har ikke terreng. Veiene går over hele kartet.
 - **Tettbebyggelsen dekker det meste av en by.** Laget er slått av til
   vanlig, som på de andre kartene.
+
+## USA
+
+Kartet over delstatene i `usa` har egne lag i `usa.json`, laget på samme måte
+som lagene til verdensdelene: høyde fra ETOPO 2022 med 60 buesekunder, og
+byflater og veier fra Natural Earth.
+
+- **Like fint som Europa.** Høydemodellen jevnes ut til 3 km, for spilleren
+  går nær de små delstatene i nordøst.
+- **Trinnene er 500, 1000, 2000 og 3000 meter.** Bare noen få topper i USA
+  når 4000 meter, så det øverste trinnet er senket til 3000 og viser Rocky
+  Mountains, Sierra Nevada og Alaska Range.
+- **Lagene dekker delstatene.** Canada, Mexico og de andre landene rundt har
+  ikke terreng, og veiene slutter ved grensen.

@@ -24,7 +24,7 @@
       "url": "https://www.naturalearthdata.com/"
     },
     {
-      "name": "Sentralt stedsnavnregister (stedet til byene og hendelsene)",
+      "name": "Sentralt stedsnavnregister (stedet til byene, hendelsene og severdighetene)",
       "license": "CC BY 4.0",
       "attribution": "© Kartverket",
       "url": "https://www.kartverket.no/api-og-data/stedsnavndata"
@@ -36,16 +36,28 @@
       "url": "https://www.ssb.no/statbank"
     },
     {
-      "name": "Wikipedia og Wikidata (stedet til hendelser)",
+      "name": "Wikipedia og Wikidata (stedet til hendelser og severdigheter)",
       "license": "CC BY-SA 4.0 og CC0",
       "attribution": "Bidragsyterne til Wikipedia",
       "url": "https://www.wikidata.org/"
     },
     {
-      "name": "OpenStreetMap (stedet til hendelser)",
+      "name": "OpenStreetMap (stedet til hendelser og severdigheter)",
       "license": "ODbL 1.0",
       "attribution": "© OpenStreetMap-bidragsyterne",
       "url": "https://www.openstreetmap.org/copyright"
+    },
+    {
+      "name": "Jernbane – Banenettverk (stasjonene og banene de ligger på)",
+      "license": "NLOD 1.0",
+      "attribution": "© Bane NOR",
+      "url": "https://kartkatalog.geonorge.no/metadata/jernbane-banenettverk/c3da3591-cded-4584-a4b1-bc61b7d1f4f2"
+    },
+    {
+      "name": "Rutedata for Norge (stasjonene tog stopper på)",
+      "license": "NLOD",
+      "attribution": "© Entur",
+      "url": "https://developer.entur.org/stops-and-timetable-data"
     }
   ],
   "unit_level": {
@@ -176,6 +188,70 @@
       "theme": "historie"
     },
     {
+      "id": "severdigheter",
+      "name": {
+        "nb": "Kjente severdigheter",
+        "en": "Famous landmarks"
+      },
+      "level": "landemerke"
+    },
+    {
+      "id": "severdigheter-bygg",
+      "name": {
+        "nb": "Bygg og byggverk",
+        "en": "Buildings and structures"
+      },
+      "level": "landemerke",
+      "theme": "bygg"
+    },
+    {
+      "id": "severdigheter-natur",
+      "name": {
+        "nb": "Naturperler",
+        "en": "Natural wonders"
+      },
+      "level": "landemerke",
+      "theme": "natur"
+    },
+    {
+      "id": "baner",
+      "name": {
+        "nb": "Banene",
+        "en": "The lines"
+      },
+      "level": "bane"
+    },
+    {
+      "id": "stasjoner-knutepunkter",
+      "name": {
+        "nb": "Byer og knutepunkter",
+        "en": "Towns and junctions"
+      },
+      "level": "stasjon",
+      "theme": "knutepunkt"
+    },
+    {
+      "id": "stasjoner",
+      "name": {
+        "nb": "Alle stasjoner",
+        "en": "All stations"
+      },
+      "level": "stasjon"
+    },
+    {
+      "id": "bane",
+      "name": {
+        "nb": "{}",
+        "en": "{}"
+      },
+      "level": "stasjon",
+      "per_within": true,
+      "group": {
+        "nb": "Stasjoner per bane",
+        "en": "Stations by line"
+      }
+    },
+    {
       "id": "kommuner-i",
       "name": {
         "nb": "Kommuner i {}",
@@ -232,6 +308,41 @@
       "backdrop": 1,
       "events": {
         "norge": "data/events/norge.json"
+      }
+    },
+    {
+      "id": "stasjon",
+      "name": {
+        "nb": "Stasjoner",
+        "en": "Stations"
+      },
+      "backdrop": 1,
+      "points": {
+        "norge": ".cache/work/norge-stasjoner.geojson"
+      }
+    },
+    {
+      "id": "landemerke",
+      "name": {
+        "nb": "Severdigheter",
+        "en": "Landmarks"
+      },
+      "backdrop": 1,
+      "landmarks": {
+        "norge": "data/landmarks/norge.json"
+      }
+    }
+  ],
+  "line_levels": [
+    {
+      "id": "bane",
+      "name": {
+        "nb": "Baner",
+        "en": "Railway lines"
+      },
+      "backdrop": 1,
+      "lines": {
+        "norge": ".cache/work/norge-baner.geojson"
       }
     }
   ],

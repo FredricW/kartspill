@@ -14,6 +14,8 @@
   <key>MinimumOSVersion</key><string>16.0</string>
   <key>UIDeviceFamily</key><array><integer>1</integer><integer>2</integer></array>
   <key>UILaunchScreen</key><dict/>
+  <!-- «Reise» kan følge toget eller bilen spilleren sitter i. -->
+  <key>NSLocationWhenInUseUsageDescription</key><string>Stedsans bruker posisjonen din til å følge reisen du er på, så du kan gjette neste stopp før du kommer dit.</string>
   <!-- Uten denne låser iPhone appen til 60 Hz. -->
   <key>CADisableMinimumFrameDurationOnPhone</key><true/>
   <key>UISupportedInterfaceOrientations</key>

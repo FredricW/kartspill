@@ -11,6 +11,8 @@ mkdir -p "$work"
 
 utm33='+proj=utm +zone=33 +ellps=GRS80 +units=m +no_defs'
 ne="$src/ne/ne_10m_admin_0_countries_swe.shp"
+# Delstater og provinser, i utgaven der de store innsjøene er skåret ut.
+ne1="$src/ne_admin1_lakes/ne_10m_admin_1_states_provinces_lakes.shp"
 
 norge() {
   local gdb
@@ -63,6 +65,9 @@ projeksjon() {
     nord-amerika) laea 42 -96 ;;
     sor-amerika) laea -21 -60 ;;
     oseania) laea -17 152 ;;
+    # USA har projeksjonen til «US National Atlas», som viser alle de 50
+    # delstatene der de ligger.
+    usa) laea 45 -100 ;;
     # Hele verden i Equal Earth. Med 11 grader øst midt på ligger klippet i
     # Beringstredet, og verken Russland eller Alaska deles.
     verden) echo "+proj=eqearth +lon_0=11 +ellps=WGS84 +units=m +no_defs" ;;
@@ -82,6 +87,7 @@ utsnitt() {
     nord-amerika) echo -4500000,-4300000,4900000,4700000 ;;
     sor-amerika) echo -3600000,-4000000,3000000,3950000 ;;
     oseania) echo -4300000,-3700000,4400000,3700000 ;;
+    usa) echo -6050000,-3000000,3350000,4650000 ;;
     verden) echo -17300000,-8450000,17300000,8450000 ;;
   esac
 }
@@ -165,6 +171,68 @@ oseania() {
 }
 
 verden() { europa; afrika; asia; nord_amerika; sor_amerika; oseania; hovedsteder; }
+
+# Delstatene eller provinsene i ett land, fra Natural Earths lag for første
+# forvaltningsnivå. Landene rundt er bakgrunn det ikke kan trykkes på. De
+# kommer fra samme lag, så grensen mot naboene passer, og de store innsjøene
+# er skåret ut av både landet og naboene.
+#
+# Et nytt land trenger en linje i `projeksjon` og `utsnitt`, et kall hit og en
+# definisjon i data/datasets. Koden til en enhet er ISO 3166-2, som «US-CA».
+#   $1 kart, $2 landkode (ISO 3166-1), $3 filter (mapshaper-uttrykk) som
+#   velger flatene i nærheten, $4 forenkling i meter
+delstater() {
+  local name="$1" land="$2" filter="$3" interval="$4" min=4000000
+  "$ms" "$ne1" \
+    -filter "$filter" \
+    -each "kind = iso_a2 == '$land' ? 'unit' : 'context', code = kind == 'unit' ? iso_3166_2 : iso_a2, name = kind == 'unit' ? name : admin" \
+    -proj "$(projeksjon "$name")" \
+    -clip bbox="$(utsnitt "$name")" \
+    -dissolve code copy-fields=kind,name \
+    -o "$work/$name-alle.geojson"
+  # Arealet til faktaene, før småøyene fjernes og flatene forenkles. Kartet
+  # er flatetro, så arealet kan måles rett i det.
+  "$ms" "$work/$name-alle.geojson" \
+    -filter 'kind == "unit"' \
+    -each 'km2 = this.area / 1e6' \
+    -filter-fields code,name,km2 \
+    -o "$work/$name-areal.csv"
+
+  # Småøyer fjernes, men den største delen av hver enhet beholdes.
+  "$ms" "$work/$name-alle.geojson" \
+    -filter-islands min-area=$min \
+    -o "$work/$name-store.geojson"
+  "$ms" "$work/$name-alle.geojson" \
+    -explode \
+    -each 'area = this.area' \
+    -sort area descending \
+    -uniq code \
+    -filter "area < $min" \
+    -erase "$work/$name-store.geojson" \
+    -o "$work/$name-sma.geojson"
+
+  "$ms" -i "$work/$name-store.geojson" "$work/$name-sma.geojson" combine-files \
+    -merge-layers force name=map \
+    -dissolve code copy-fields=kind,name \
+    -simplify interval="$interval" keep-shapes \
+    -each 'parent="", parent_name=""' \
+    -filter-fields kind,code,name,parent,parent_name \
+    -clean \
+    -o "$work/$name.topojson" format=topojson no-quantization
+}
+
+# USA: de 50 delstatene og Washington D.C., med Alaska og Hawaii der de
+# ligger. Valgene står i data/datasets/POLICY-usa.md.
+usa() {
+  # Naboene er Amerika nord for ekvator og Russland lengst i øst.
+  delstater usa US 'this.bounds[0] < -50 && this.bounds[3] > 5 || iso_a2 == "RU" && this.bounds[2] > 150' 1500
+  # Delstatshovedstedene til faktaene.
+  "$ms" "$src/ne_places/ne_10m_populated_places.shp" \
+    -filter 'ADM0_A3 == "USA" && FEATURECLA == "Admin-1 capital"' \
+    -filter-fields NAME,ADM1NAME \
+    -o "$work/usa-hovedsteder.csv"
+  (cd "$root" && tools/pipeline/fakta.py usa)
+}
 
 # Hovedstedene, projisert til hvert verdensdelskart.
 hovedsteder() {
@@ -429,8 +497,37 @@ veier() {
   (cd "$root" && tools/pipeline/punkter.py steder)
 }
 
-# Terrenglag: høyde, skog, tettbebyggelse og veier som tegnes oppå kartene.
-# De kjøres etter kartene, fordi lagene klippes mot landet i dem.
+# Jernbanen: sporene i drift fra Bane NORs banenettverk, og stasjonene tog
+# stopper på etter rutedataene til Entur. Sporene tegnes som et terrenglag
+# (se `terreng_norge`), og stasjonene er steder i Norge-pakken. Kjøres etter
+# `byer`, fordi knutepunktene blant annet er stasjonen i hver by.
+baner() {
+  local gdb
+  gdb="$(ls -d "$src"/banenettverk/*.gdb)"
+  rm -f "$work/bane-lenker.geojson" "$work/bane-stasjoner.geojson"
+  # Hver lenke står to ganger i kilden, så like streker slås sammen. Sporene
+  # i drift har status I. Nykirke-Barkåker (VESB_NYK) åpnet etter at filen
+  # ble laget og står som planlagt i den.
+  ogr2ogr -f GeoJSON "$work/bane-lenker.geojson" "$gdb" -dialect sqlite \
+    -sql "SELECT banekortnavn, banenavn, SHAPE FROM banelenke
+          WHERE banestatus = 'I' OR banekortnavn IN ('VESB_NYK')
+          GROUP BY ST_AsBinary(SHAPE)"
+  # Stedet står både i kartets koordinater og som lengde- og breddegrad.
+  ogr2ogr -f GeoJSON "$work/bane-stasjoner.geojson" "$gdb" -dialect sqlite \
+    -sql "SELECT stasjonsnavn, banekortnavn, baneformal, gyldigtil,
+                 ST_X(ST_Transform(SHAPE, 4326)) lon, ST_Y(ST_Transform(SHAPE, 4326)) lat, SHAPE
+          FROM stasjonsnode"
+  (cd "$root" && tools/pipeline/baner.py)
+  # Banene det spørres om: sporene til hver bane skjøtes til sammenhengende
+  # streker og forenkles like mye som jernbanen i terrenglaget.
+  "$ms" "$work/bane-linjer.geojson" \
+    -dissolve code copy-fields=name_nb,name_en,alt,length \
+    -simplify interval=100 \
+    -o force precision=20 "$work/norge-baner.geojson"
+}
+
+# Terrenglag: høyde, skog, tettbebyggelse, veier og jernbane som tegnes oppå
+# kartene. De kjøres etter kartene, fordi lagene klippes mot landet i dem.
 
 # Høydebånd fra en høydemodell, som flater med feltene `lo` og `hi`.
 #   $1 utsnitt, $2 høydemodell, $3 projeksjon, $4 utsnittet som
@@ -520,7 +617,19 @@ veilag() {
     -o force precision="$4" "$work/terreng-$1-veier.geojson"
 }
 
-# Norge: høyde fra ETOPO 2022, skog, tettbebyggelse og veier fra N1000.
+# Gjør jernbanen i et utsnitt om til filen `kart-tools terrain` leser, på
+# samme måte som `veilag` gjør med veiene. Jernbanen ligger i en egen fil.
+#   $1 utsnitt, $2 kilde, $3 forenkling i meter, $4 rutenett i meter
+banelag() {
+  "$ms" "$2" \
+    -each 'road = "rail"' \
+    -dissolve road \
+    -simplify interval="$3" \
+    -o force precision="$4" "$work/terreng-$1-bane.geojson"
+}
+
+# Norge: høyde fra ETOPO 2022, skog, tettbebyggelse og veier fra N1000, og
+# jernbane fra Bane NOR. Kjøres etter `baner`.
 terreng_norge() {
   local gdb level
   gdb="$(ls -d "$src"/*N1000Kartdata*.gdb)"
@@ -566,6 +675,9 @@ terreng_norge() {
     -each 'road = vegkategori=="F" ? "minor" : "main"' \
     -o force "$work/terreng-norge-veier-full.geojson"
   veilag norge "$work/terreng-norge-veier-full.geojson" 200 20
+  # Jernbanen er sporene i drift, med broer og tunneler som veiene. Den er
+  # det stasjonsbrettene handler om, og forenkles halvparten så mye.
+  banelag norge "$work/bane-lenker.geojson" 100 20
 }
 
 # Ett bykart: skog, tettbebyggelse og veier fra N250, og høyde fra ETOPO
@@ -620,16 +732,17 @@ terreng_bydeler() {
 # Ett utsnitt av verden: høyde fra ETOPO 2022, tettbebyggelse og veier fra
 # Natural Earth.
 #   $1 utsnitt, $2 kartet lagene klippes mot, $3 uttrykket som velger
-#   landet på det, $4 rutestørrelsen i høydemodellen i meter, som styrer
-#   hvor grovt lagene tegnes, $5 rutenett i meter, $6 rangen hovedveiene
-#   har, $7 laveste rang en vei kan ha
+#   landet på det, $4 rangen hovedveiene har, $5 laveste rang en vei kan ha,
+#   $6 rutestørrelse i høydemodellen i meter, som styrer hvor grovt lagene
+#   tegnes, $7 rutenett i meter, deretter nivåene i høydelagene
 terreng_utsnitt() {
-  local name="$1" map="$2" land="$3" cell="$4" grid="$5" main="$6" rank="$7" level
+  local name="$1" map="$2" land="$3" main="$4" rank="$5" cell="$6" grid="$7" level
+  shift 7
   "$ms" "$map" -filter "$land" -dissolve \
     -o force "$work/terreng-$name-land.geojson"
   hoydeband "$name" "$src/etopo/ETOPO_2022_v1_60s_N90W180_surface.tif" \
-    "$(projeksjon "$name")" "$(utsnitt "$name")" "$cell" 500 1000 2000 4000
-  for level in 500 1000 2000 4000; do
+    "$(projeksjon "$name")" "$(utsnitt "$name")" "$cell" "$@"
+  for level in "$@"; do
     hoydelag "$name" "$level"
     terrenglag "$name" "$level" "$((cell * 3 / 5))" "$((4 * cell * cell))" "$grid" \
       "layer=\"elevation\", min=$level"
@@ -644,7 +757,7 @@ terreng_utsnitt() {
     -dissolve \
     -o "$work/terreng-$name-tettsted-full.geojson"
   terrenglag "$name" tettsted "$((cell / 3))" "$((cell * cell))" "$grid" 'layer="urban"'
-  terrengfil "$name" 500 1000 2000 4000 tettsted
+  terrengfil "$name" "$@" tettsted
   # Natural Earth gir hver vei en rang, der 3 er de viktigste. Slaget står
   # bare for noen verdensdeler, så rangen bestemmer: veiene med rangen
   # `main` er hovedveier, og resten går til og med `rank`. Enda mindre veier
@@ -662,18 +775,31 @@ terreng_utsnitt() {
   veilag "$name" "$work/terreng-$name-veier-full.geojson" "$cell" "$grid"
 }
 
+# Ett kart i verdensmålestokk med enheter på land. Lagene dekker enhetene
+# på kartet og ikke landene rundt. Rang 3 er hovedveier, og resten går til
+# og med rang 6.
+#   $1 kart, $2 rutestørrelse, $3 rutenett, deretter nivåene i høydelagene
+terreng_ne() {
+  local name="$1"
+  shift
+  terreng_utsnitt "$name" "$work/$name.topojson" 'kind=="unit"' 3 6 "$@"
+}
+
 # Verdensdelene. Europakartet viser minst og er finest, Asiakartet viser
 # mest.
 terreng_verden() {
-  local name cell grid
-  for name in europa afrika asia nord-amerika sor-amerika oseania; do
-    case "$name" in
-      europa) cell=3000 grid=200 ;;
-      asia) cell=6000 grid=400 ;;
-      *) cell=5000 grid=400 ;;
-    esac
-    terreng_utsnitt "$name" "$work/$name.topojson" 'kind=="unit"' "$cell" "$grid" 3 6
+  local name
+  terreng_ne europa 3000 200 500 1000 2000 4000
+  terreng_ne asia 6000 400 500 1000 2000 4000
+  for name in afrika nord-amerika sor-amerika oseania; do
+    terreng_ne "$name" 5000 400 500 1000 2000 4000
   done
+}
+
+# USA: like fint som Europa, for spilleren går nær de små delstatene. Det
+# øverste trinnet er 3000 meter, som viser de høyeste fjellene i vest.
+terreng_usa() {
+  terreng_ne usa 3000 200 500 1000 2000 3000
 }
 
 # Verdenskartet med havene. Det viser tre ganger så mye som Asiakartet, så
@@ -681,10 +807,11 @@ terreng_verden() {
 # hovedveier: i denne målestokken dekker de landet og tar blikket fra havene,
 # så de vises bare når spilleren ber om alle veiene.
 terreng_hav() {
-  terreng_utsnitt verden "$work/hav-verden.topojson" 'kind=="context"' 12000 500 0 3
+  terreng_utsnitt verden "$work/hav-verden.topojson" 'kind=="context"' 0 3 \
+    12000 500 500 1000 2000 4000
 }
 
-terreng() { terreng_norge; terreng_bydeler; terreng_verden; terreng_hav; }
+terreng() { terreng_norge; terreng_bydeler; terreng_verden; terreng_usa; terreng_hav; }
 
 # Tallene spillet viser om en forekomst når svaret er gitt. Kjøres etter
 # kartene, fordi den leser filene de skriver.
@@ -710,13 +837,14 @@ fakta() {
 
 case "${1:-alle}" in
   norge) norge ;;
-  europa | afrika | asia | oseania | verden | hovedsteder | byer | bydeler | natur | hav | veier | fakta | terreng) "$1" ;;
+  europa | afrika | asia | oseania | verden | hovedsteder | byer | bydeler | natur | hav | veier | baner | usa | fakta | terreng) "$1" ;;
   nord-amerika) nord_amerika ;;
   sor-amerika) sor_amerika ;;
   terreng-norge) terreng_norge ;;
   terreng-bydeler) terreng_bydeler ;;
   terreng-verden) terreng_verden ;;
+  terreng-usa) terreng_usa ;;
   terreng-hav) terreng_hav ;;
-  alle) norge; byer; bydeler; veier; natur; verden; hav; fakta; terreng ;;
-  *) echo "bruk: build.sh [norge|bydeler|natur|verden|<verdensdel>|hav|fakta|terreng|alle]" >&2; exit 1 ;;
+  alle) norge; byer; bydeler; veier; baner; natur; verden; usa; hav; fakta; terreng ;;
+  *) echo "bruk: build.sh [norge|bydeler|baner|natur|verden|<verdensdel>|usa|hav|fakta|terreng|alle]" >&2; exit 1 ;;
 esac
