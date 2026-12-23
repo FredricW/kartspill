@@ -1,0 +1,1070 @@
+{
+  "landmarks": [
+    {
+      "code": "hunderfossen",
+      "theme": "vei",
+      "at": [
+        10.42826,
+        61.22424
+      ],
+      "name": {
+        "nb": "Hunderfossen",
+        "en": "Hunderfossen"
+      },
+      "place": {
+        "nb": "Fåberg, nær Lilleputthammer og Hafjell",
+        "en": "Fåberg, near Lilleputthammer and Hafjell"
+      },
+      "text": {
+        "nb": "Eventyrparken ble grunnlagt i 1984 og har fått navnet etter fossen ved siden av. Det store trollet rommer tablåer fra Asbjørnsen og Moes eventyr, formgitt i Ivo Caprinos ånd.",
+        "en": "The theme park was founded in 1984 and is named after the waterfall beside it. The giant troll holds scenes from Asbjørnsen and Moe's folk tales, in the spirit of Ivo Caprino."
+      },
+      "source": {
+        "name": "Wikipedia",
+        "url": "https://no.wikipedia.org/wiki/Hunderfossen_Eventyrpark"
+      },
+      "precision": "exact",
+      "note": "Punktet er fornøyelsesparken. Koordinater: Wikipedia, sjekket mot OpenStreetMap"
+    },
+    {
+      "code": "mjosbrua",
+      "theme": "vei",
+      "at": [
+        10.66583,
+        60.92833
+      ],
+      "name": {
+        "nb": "Mjøsbrua",
+        "en": "Mjøsa Bridge"
+      },
+      "place": {
+        "nb": "Mellom Moelv og Biri",
+        "en": "Between Moelv and Biri"
+      },
+      "text": {
+        "nb": "Brua over Mjøsa er 1420 meter lang og åpnet i 1985. Da flyttet E6 til vestsiden av innsjøen mellom Biri og Lillehammer.",
+        "en": "The bridge across lake Mjøsa is 1,420 metres long and opened in 1985. The E6 then moved to the western shore between Biri and Lillehammer."
+      },
+      "source": {
+        "name": "Wikipedia",
+        "url": "https://no.wikipedia.org/wiki/Mj%C3%B8sbrua"
+      },
+      "precision": "exact",
+      "note": "Punktet er brua. Koordinater: Wikipedia, sjekket mot OpenStreetMap"
+    },
+    {
+      "code": "ringebu-stavkirke",
+      "theme": "vei",
+      "at": [
+        10.17297,
+        61.50934
+      ],
+      "name": {
+        "nb": "Ringebu stavkirke",
+        "en": "Ringebu Stave Church"
+      },
+      "place": {
+        "nb": "Ringebu",
+        "en": "Ringebu"
+      },
+      "text": {
+        "nb": "Kirken er fra omkring 1220 og er en av de største av de 28 stavkirkene som står igjen. Den ble ombygd og utvidet på 1600-tallet.",
+        "en": "The church dates from around 1220 and is one of the largest of the 28 surviving stave churches. It was rebuilt and extended in the 17th century."
+      },
+      "source": {
+        "name": "Wikipedia",
+        "url": "https://no.wikipedia.org/wiki/Ringebu_stavkirke"
+      },
+      "precision": "exact",
+      "note": "Punktet er kirken. Koordinater: Wikipedia"
+    },
+    {
+      "code": "eidsvollsbygningen",
+      "theme": "vei",
+      "at": [
+        11.17083,
+        60.30083
+      ],
+      "name": {
+        "nb": "Eidsvollsbygningen",
+        "en": "Eidsvoll House"
+      },
+      "place": {
+        "nb": "Eidsvoll verk",
+        "en": "Eidsvoll verk"
+      },
+      "text": {
+        "nb": "Her skrev Riksforsamlingen Grunnloven i 1814 og valgte Christian Frederik til konge. Huset var hovedbygningen på jernverket Eidsvoll Verk.",
+        "en": "This is where the constituent assembly wrote the Norwegian constitution in 1814 and elected Christian Frederik king. It was the main house of the Eidsvoll ironworks."
+      },
+      "source": {
+        "name": "Wikipedia",
+        "url": "https://no.wikipedia.org/wiki/Eidsvollsbygningen"
+      },
+      "precision": "exact",
+      "note": "Punktet er bygningen. Koordinater: Wikipedia, sjekket mot Kartverkets stedsnavnregister og OpenStreetMap"
+    },
+    {
+      "code": "slettafossen",
+      "theme": "vei",
+      "at": [
+        8.0776,
+        62.32455
+      ],
+      "name": {
+        "nb": "Slettafossen",
+        "en": "Slettafossen"
+      },
+      "place": {
+        "nb": "Romsdalen, Rauma",
+        "en": "Romsdalen, Rauma"
+      },
+      "text": {
+        "nb": "Elva Rauma faller rundt 18 meter gjennom et trangt juv. Turistforeningen betalte for et skilt her alt i 1871, og det går en bru over fossen.",
+        "en": "The river Rauma drops about 18 metres through a narrow gorge. The Trekking Association paid for a sign here as early as 1871, and a bridge crosses the falls."
+      },
+      "source": {
+        "name": "Wikipedia",
+        "url": "https://no.wikipedia.org/wiki/Slettafossen"
+      },
+      "precision": "exact",
+      "note": "Punktet er fossen. Koordinater: Wikipedia, sjekket mot Kartverkets stedsnavnregister og OpenStreetMap"
+    },
+    {
+      "code": "hardangervidda",
+      "theme": "vei",
+      "at": [
+        7.50343,
+        60.36806
+      ],
+      "name": {
+        "nb": "Hardangervidda",
+        "en": "Hardangervidda"
+      },
+      "place": {
+        "nb": "Riksvei 7 ved Dyranut, Eidfjord",
+        "en": "Road 7 at Dyranut, Eidfjord"
+      },
+      "text": {
+        "nb": "Vidda er rundt 8000 kvadratkilometer og Nord-Europas største høyfjellsplatå. De sentrale delene ble nasjonalpark i 1981.",
+        "en": "The plateau covers about 8,000 square kilometres and is the largest mountain plateau in northern Europe. Its central parts became a national park in 1981."
+      },
+      "source": {
+        "name": "Wikipedia",
+        "url": "https://no.wikipedia.org/wiki/Hardangervidda"
+      },
+      "precision": "rough",
+      "note": "Punktet er Dyranut turisthytte, der riksvei 7 går over vidda. Koordinater: Kartverkets stedsnavnregister"
+    },
+    {
+      "code": "hardangerbrua",
+      "theme": "vei",
+      "at": [
+        6.82972,
+        60.47917
+      ],
+      "name": {
+        "nb": "Hardangerbrua",
+        "en": "Hardanger Bridge"
+      },
+      "place": {
+        "nb": "Eidfjorden, Ulvik og Eidfjord",
+        "en": "Eidfjorden, Ulvik and Eidfjord"
+      },
+      "text": {
+        "nb": "Hengebrua åpnet i 2013. Hovedspennet på 1310 meter er det lengste i Norge, og 30 meter lengre enn Golden Gate i San Francisco.",
+        "en": "The suspension bridge opened in 2013. Its main span of 1,310 metres is the longest in Norway, 30 metres longer than the Golden Gate in San Francisco."
+      },
+      "source": {
+        "name": "Wikipedia",
+        "url": "https://no.wikipedia.org/wiki/Hardangerbrua"
+      },
+      "precision": "exact",
+      "note": "Punktet er brua. Koordinater: Wikipedia, sjekket mot OpenStreetMap"
+    },
+    {
+      "code": "skjervsfossen",
+      "theme": "vei",
+      "at": [
+        6.6363,
+        60.5879
+      ],
+      "name": {
+        "nb": "Skjervsfossen",
+        "en": "Skjervsfossen"
+      },
+      "place": {
+        "nb": "Mellom Granvin og Voss",
+        "en": "Between Granvin and Voss"
+      },
+      "text": {
+        "nb": "Fossen ligger ved Skjervet, der veien mellom Voss og Hardanger ble lagt i store slyng i 1863–1880, så den ble lettere å kjøre med hest.",
+        "en": "The waterfall is at Skjervet, where the road between Voss and Hardanger was laid in wide bends in 1863–1880 to make it easier for horses."
+      },
+      "source": {
+        "name": "Wikipedia",
+        "url": "https://no.wikipedia.org/wiki/Skjervefossen"
+      },
+      "precision": "exact",
+      "note": "Punktet er fossen. Koordinater: Wikipedia, sjekket mot Kartverkets stedsnavnregister og OpenStreetMap"
+    },
+    {
+      "code": "jutulhogget",
+      "theme": "vei",
+      "at": [
+        10.90389,
+        61.99861
+      ],
+      "name": {
+        "nb": "Jutulhogget",
+        "en": "Jutulhogget"
+      },
+      "place": {
+        "nb": "Alvdal og Rendalen",
+        "en": "Alvdal and Rendalen"
+      },
+      "text": {
+        "nb": "Gjelet er 2,4 kilometer langt. Det ble gravd ut på kort tid for rundt 10 400 år siden, da en bredemt sjø brast. I sagnet er det to jutuler som er uvenner.",
+        "en": "The gorge is 2.4 kilometres long. It was carved in a short time about 10,400 years ago, when an ice-dammed lake burst. Legend blames two feuding giants."
+      },
+      "source": {
+        "name": "Wikipedia",
+        "url": "https://no.wikipedia.org/wiki/Jutulhogget"
+      },
+      "precision": "exact",
+      "note": "Punktet er gjelet. Koordinater: Wikipedia, sjekket mot OpenStreetMap"
+    },
+    {
+      "code": "storelgen",
+      "theme": "vei",
+      "at": [
+        10.88431,
+        61.66794
+      ],
+      "name": {
+        "nb": "Storelgen",
+        "en": "The Big Elk"
+      },
+      "place": {
+        "nb": "Bjøråa rasteplass, Stor-Elvdal",
+        "en": "Bjøråa rest area, Stor-Elvdal"
+      },
+      "text": {
+        "nb": "Elgen i rustfritt stål er 10,3 meter høy og ble avduket i 2015. Den skal vekke sløve bilister på riksvei 3, og var verdens høyeste elg til 2019.",
+        "en": "The stainless steel elk is 10.3 metres tall and was unveiled in 2015. It is there to wake drowsy drivers on road 3, and was the tallest in the world until 2019."
+      },
+      "source": {
+        "name": "Wikipedia",
+        "url": "https://no.wikipedia.org/wiki/Storelgen"
+      },
+      "precision": "exact",
+      "note": "Punktet er statuen. Koordinater: Wikipedia, sjekket mot OpenStreetMap"
+    },
+    {
+      "code": "dovrefjell",
+      "theme": "vei",
+      "at": [
+        9.2801,
+        62.11426
+      ],
+      "name": {
+        "nb": "Dovrefjell",
+        "en": "Dovrefjell"
+      },
+      "place": {
+        "nb": "E6 ved Fokstugu, Dovre",
+        "en": "The E6 at Fokstugu, Dovre"
+      },
+      "text": {
+        "nb": "Fjellet skiller Sør-Norge fra Trøndelag. I 1814 lovte eidsvollsmennene å være «enige og tro inntil Dovre faller».",
+        "en": "The mountains divide southern Norway from Trøndelag. In 1814 the men at Eidsvoll swore to stand «united and loyal until Dovre falls»."
+      },
+      "source": {
+        "name": "Wikipedia",
+        "url": "https://no.wikipedia.org/wiki/Dovrefjell"
+      },
+      "precision": "rough",
+      "note": "Punktet er Fokstugu fjellstue, der E6 går over fjellet. Koordinater: Kartverkets stedsnavnregister, sjekket mot OpenStreetMap"
+    },
+    {
+      "code": "magalaupet",
+      "theme": "vei",
+      "at": [
+        9.58656,
+        62.50021
+      ],
+      "name": {
+        "nb": "Magalaupet",
+        "en": "Magalaupet"
+      },
+      "place": {
+        "nb": "Engan, Oppdal",
+        "en": "Engan, Oppdal"
+      },
+      "text": {
+        "nb": "Gjelet i elva Driva er rundt 100 meter langt og bare 2,25 meter bredt på det smaleste. Elva graver seg omtrent én millimeter dypere hvert år.",
+        "en": "The gorge in the river Driva is about 100 metres long and only 2.25 metres wide at its narrowest. The river cuts about a millimetre deeper each year."
+      },
+      "source": {
+        "name": "Wikipedia",
+        "url": "https://no.wikipedia.org/wiki/M%C3%A5g%C3%A5laupet"
+      },
+      "precision": "exact",
+      "note": "Punktet er gjelet. Koordinater: Kartverkets stedsnavnregister, sjekket mot OpenStreetMap"
+    },
+    {
+      "code": "grenlandsbrua",
+      "theme": "vei",
+      "at": [
+        9.67561,
+        59.05296
+      ],
+      "name": {
+        "nb": "Grenlandsbrua",
+        "en": "Grenland Bridge"
+      },
+      "place": {
+        "nb": "Frierfjorden, Porsgrunn og Bamble",
+        "en": "Frierfjorden, Porsgrunn and Bamble"
+      },
+      "text": {
+        "nb": "Kong Harald åpnet brua i 1996. Den er Norges høyeste skråstagbru, og skip som er 50 meter høye kan seile under.",
+        "en": "King Harald opened the bridge in 1996. It is the tallest cable-stayed bridge in Norway, and ships 50 metres high can sail under it."
+      },
+      "source": {
+        "name": "Wikipedia",
+        "url": "https://no.wikipedia.org/wiki/Grenlandsbrua"
+      },
+      "precision": "exact",
+      "note": "Punktet er brua. Koordinater: Wikipedia, sjekket mot Kartverkets stedsnavnregister og OpenStreetMap"
+    },
+    {
+      "code": "brokelandsheia",
+      "theme": "vei",
+      "at": [
+        9.07347,
+        58.82319
+      ],
+      "name": {
+        "nb": "Brokelandsheia",
+        "en": "Brokelandsheia"
+      },
+      "place": {
+        "nb": "Gjerstad",
+        "en": "Gjerstad"
+      },
+      "text": {
+        "nb": "Næringsområdet ligger ved E18 mellom Kragerø og Risør. Brokelandsheia-dagene i september ble holdt første gang i 2004 og vokste til Sørlandets største handelsmesse.",
+        "en": "The business park lies by the E18 between Kragerø and Risør. Its September fair was first held in 2004 and grew into the largest trade fair in southern Norway."
+      },
+      "source": {
+        "name": "Wikipedia",
+        "url": "https://no.wikipedia.org/wiki/Brokelandsheia"
+      },
+      "precision": "exact",
+      "note": "Punktet er næringsområdet. Koordinater: Wikipedia, sjekket mot Kartverkets stedsnavnregister og OpenStreetMap"
+    },
+    {
+      "code": "dyreparken",
+      "theme": "vei",
+      "at": [
+        8.14141,
+        58.18506
+      ],
+      "name": {
+        "nb": "Dyreparken",
+        "en": "Kristiansand Zoo"
+      },
+      "place": {
+        "nb": "Kristiansand",
+        "en": "Kristiansand"
+      },
+      "text": {
+        "nb": "Parken åpnet i 1966. Sjimpansen Julius, som ble født her i romjula 1979, er det mest kjente dyret den har hatt.",
+        "en": "The park opened in 1966. Julius the chimpanzee, born here on 26 December 1979, is the best-known animal it has had."
+      },
+      "source": {
+        "name": "Wikipedia",
+        "url": "https://no.wikipedia.org/wiki/Kristiansand_Dyrepark"
+      },
+      "precision": "exact",
+      "note": "Punktet er parken. Koordinater: Wikipedia, sjekket mot OpenStreetMap"
+    },
+    {
+      "code": "kongeparken",
+      "theme": "vei",
+      "at": [
+        5.84056,
+        58.77861
+      ],
+      "name": {
+        "nb": "Kongeparken",
+        "en": "Kongeparken"
+      },
+      "place": {
+        "nb": "Ålgård, Gjesdal",
+        "en": "Ålgård, Gjesdal"
+      },
+      "text": {
+        "nb": "Fornøyelsesparken åpnet i 1986. Landemerket var lenge en 80 meter lang Gulliver, som ble fjernet i 2012.",
+        "en": "The amusement park opened in 1986. For years its landmark was an 80-metre-long Gulliver, which was removed in 2012."
+      },
+      "source": {
+        "name": "Wikipedia",
+        "url": "https://no.wikipedia.org/wiki/Kongeparken"
+      },
+      "precision": "exact",
+      "note": "Punktet er parken. Koordinater: Wikipedia, sjekket mot Kartverkets stedsnavnregister og OpenStreetMap"
+    },
+    {
+      "code": "mortavika",
+      "theme": "vei",
+      "at": [
+        5.58889,
+        59.13667
+      ],
+      "name": {
+        "nb": "Mortavika",
+        "en": "Mortavika"
+      },
+      "place": {
+        "nb": "Rennesøy, Stavanger",
+        "en": "Rennesøy, Stavanger"
+      },
+      "text": {
+        "nb": "Ferja på E39 går herfra over Boknafjorden. Det er plass til 400 biler i køen.",
+        "en": "The E39 ferry leaves from here across the Boknafjord. There is room for 400 cars in the queue."
+      },
+      "source": {
+        "name": "Wikipedia",
+        "url": "https://no.wikipedia.org/wiki/Mortavika"
+      },
+      "precision": "exact",
+      "note": "Punktet er ferjekaia. Koordinater: Wikipedia, sjekket mot Kartverkets stedsnavnregister og OpenStreetMap"
+    },
+    {
+      "code": "arsvagen",
+      "theme": "vei",
+      "at": [
+        5.45361,
+        59.17056
+      ],
+      "name": {
+        "nb": "Arsvågen",
+        "en": "Arsvågen"
+      },
+      "place": {
+        "nb": "Vestre Bokn, Bokn",
+        "en": "Vestre Bokn, Bokn"
+      },
+      "text": {
+        "nb": "Ferjestedet på øya Vestre Bokn. Ferja på E39 går herfra over Boknafjorden.",
+        "en": "The ferry quay on the island of Vestre Bokn. The E39 ferry crosses the Boknafjord from here."
+      },
+      "source": {
+        "name": "Wikipedia",
+        "url": "https://no.wikipedia.org/wiki/Arsv%C3%A5gen"
+      },
+      "precision": "exact",
+      "note": "Punktet er ferjekaia. Koordinater: Wikipedia, sjekket mot Kartverkets stedsnavnregister og OpenStreetMap"
+    },
+    {
+      "code": "stordabrua",
+      "theme": "vei",
+      "at": [
+        5.40278,
+        59.7475
+      ],
+      "name": {
+        "nb": "Stordabrua",
+        "en": "Stord Bridge"
+      },
+      "place": {
+        "nb": "Digernessundet, Stord",
+        "en": "Digernessundet, Stord"
+      },
+      "text": {
+        "nb": "Hengebrua er 1076 meter lang og åpnet i 2001. Den er en del av Trekantsambandet på E39.",
+        "en": "The suspension bridge is 1,076 metres long and opened in 2001. It is part of the Triangle Link on the E39."
+      },
+      "source": {
+        "name": "Wikipedia",
+        "url": "https://no.wikipedia.org/wiki/Stordabrua"
+      },
+      "precision": "exact",
+      "note": "Punktet er brua. Koordinater: Wikipedia, sjekket mot OpenStreetMap"
+    },
+    {
+      "code": "sandvikvag",
+      "theme": "vei",
+      "at": [
+        5.33389,
+        59.96806
+      ],
+      "name": {
+        "nb": "Sandvikvåg",
+        "en": "Sandvikvåg"
+      },
+      "place": {
+        "nb": "Fitjar",
+        "en": "Fitjar"
+      },
+      "text": {
+        "nb": "Ferja herfra er et av de mest trafikkerte sambandene i landet. Kaia ble bygd i 1964 og har plass til 300 biler i køen.",
+        "en": "The ferry from here is one of the busiest in the country. The quay was built in 1964 and has room for 300 cars in the queue."
+      },
+      "source": {
+        "name": "Wikipedia",
+        "url": "https://no.wikipedia.org/wiki/Sandvikv%C3%A5g"
+      },
+      "precision": "exact",
+      "note": "Punktet er ferjekaia. Koordinater: Wikipedia, sjekket mot Kartverkets stedsnavnregister og OpenStreetMap"
+    },
+    {
+      "code": "halhjem",
+      "theme": "vei",
+      "at": [
+        5.43361,
+        60.14833
+      ],
+      "name": {
+        "nb": "Halhjem",
+        "en": "Halhjem"
+      },
+      "place": {
+        "nb": "Bjørnafjorden",
+        "en": "Bjørnafjorden"
+      },
+      "text": {
+        "nb": "Stedet er mest kjent for ferjene. Det ble tatt i bruk som ferjested i 1957.",
+        "en": "The place is best known for its ferries. It came into use as a ferry port in 1957."
+      },
+      "source": {
+        "name": "Wikipedia",
+        "url": "https://no.wikipedia.org/wiki/Halhjem"
+      },
+      "precision": "exact",
+      "note": "Punktet er ferjestedet. Koordinater: Wikipedia, sjekket mot Kartverkets stedsnavnregister og OpenStreetMap"
+    },
+    {
+      "code": "laerdalstunnelen",
+      "theme": "vei",
+      "at": [
+        7.36833,
+        60.97194
+      ],
+      "name": {
+        "nb": "Lærdalstunnelen",
+        "en": "Lærdal Tunnel"
+      },
+      "place": {
+        "nb": "Mellom Aurland og Lærdal",
+        "en": "Between Aurland and Lærdal"
+      },
+      "text": {
+        "nb": "Med 24,5 kilometer er dette verdens lengste veitunnel. Kong Harald åpnet den 27. november 2000.",
+        "en": "At 24.5 kilometres this is the longest road tunnel in the world. King Harald opened it on 27 November 2000."
+      },
+      "source": {
+        "name": "Wikipedia",
+        "url": "https://no.wikipedia.org/wiki/L%C3%A6rdalstunnelen"
+      },
+      "precision": "rough",
+      "note": "Punktet er et punkt midt i tunnelen. Koordinater: Wikipedia, sjekket mot OpenStreetMap"
+    },
+    {
+      "code": "filefjell",
+      "theme": "vei",
+      "at": [
+        8.07284,
+        61.14628
+      ],
+      "name": {
+        "nb": "Filefjell",
+        "en": "Filefjell"
+      },
+      "place": {
+        "nb": "Mellom Vang og Lærdal",
+        "en": "Between Vang and Lærdal"
+      },
+      "text": {
+        "nb": "Her har det gått vei mellom Østlandet og Vestlandet fra gammelt av. E16 når 1013 meter over havet, og Kongevegen fra 1790-årene er godt bevart.",
+        "en": "A road has linked eastern and western Norway here since old times. The E16 reaches 1,013 metres above sea level, and the King's Road from the 1790s is well preserved."
+      },
+      "source": {
+        "name": "Wikipedia",
+        "url": "https://no.wikipedia.org/wiki/Filefjell"
+      },
+      "precision": "rough",
+      "note": "Punktet er fjellområdet ved E16. Koordinater: Kartverkets stedsnavnregister"
+    },
+    {
+      "code": "valdresflye",
+      "theme": "vei",
+      "at": [
+        8.81062,
+        61.38866
+      ],
+      "name": {
+        "nb": "Valdresflye",
+        "en": "Valdresflye"
+      },
+      "place": {
+        "nb": "Øystre Slidre",
+        "en": "Øystre Slidre"
+      },
+      "text": {
+        "nb": "Fylkesvei 51 går 1389 meter over havet her. Bare veien over Sognefjellet er høyere, av fjellovergangene i Norge. Den er stengt om vinteren.",
+        "en": "Road 51 climbs to 1,389 metres above sea level here. Of the mountain passes in Norway, only the Sognefjell road is higher. It is closed in winter."
+      },
+      "source": {
+        "name": "Wikipedia",
+        "url": "https://no.wikipedia.org/wiki/Valdresflye"
+      },
+      "precision": "near",
+      "note": "Punktet er vidda der fylkesvei 51 går over. Koordinater: OpenStreetMap, sjekket mot Kartverkets stedsnavnregister"
+    },
+    {
+      "code": "gjendesheim",
+      "theme": "vei",
+      "at": [
+        8.81292,
+        61.49383
+      ],
+      "name": {
+        "nb": "Gjendesheim",
+        "en": "Gjendesheim"
+      },
+      "place": {
+        "nb": "Jotunheimen, Vågå",
+        "en": "Jotunheimen, Vågå"
+      },
+      "text": {
+        "nb": "Hytta ved østenden av Gjende har tilhørt Turistforeningen siden 1878. Mange begynner turen over Besseggen her.",
+        "en": "The lodge at the eastern end of lake Gjende has belonged to the Trekking Association since 1878. Many start the hike across Besseggen here."
+      },
+      "source": {
+        "name": "Wikipedia",
+        "url": "https://no.wikipedia.org/wiki/Gjendesheim"
+      },
+      "precision": "exact",
+      "note": "Punktet er turisthytta. Koordinater: Wikipedia, sjekket mot Kartverkets stedsnavnregister og OpenStreetMap"
+    },
+    {
+      "code": "sognefjellet",
+      "theme": "vei",
+      "at": [
+        7.99795,
+        61.56474
+      ],
+      "name": {
+        "nb": "Sognefjellet",
+        "en": "Sognefjellet"
+      },
+      "place": {
+        "nb": "Fylkesvei 55, Lom",
+        "en": "Road 55, Lom"
+      },
+      "text": {
+        "nb": "Veien over fjellet ble påbegynt i 1936 for å gi arbeidsløs ungdom arbeid. Da den åpnet i 1938, var den landets høyeste bilvei.",
+        "en": "Work on the road began in 1936 to give jobs to unemployed young people. When it opened in 1938 it was the highest motor road in the country."
+      },
+      "source": {
+        "name": "Wikipedia",
+        "url": "https://no.wikipedia.org/wiki/Fylkesvei_55"
+      },
+      "precision": "near",
+      "note": "Punktet er Sognefjellshytta ved veien. Koordinater: Kartverkets stedsnavnregister, sjekket mot OpenStreetMap"
+    },
+    {
+      "code": "grotli",
+      "theme": "vei",
+      "at": [
+        7.63037,
+        62.01355
+      ],
+      "name": {
+        "nb": "Grotli",
+        "en": "Grotli"
+      },
+      "place": {
+        "nb": "Skjåk",
+        "en": "Skjåk"
+      },
+      "text": {
+        "nb": "Her tar Gamle Strynefjellsveien av fra riksvei 15, rundt 925 meter over havet. Staten satte opp en fjellstue her i 1869.",
+        "en": "The old Strynefjell road leaves road 15 here, about 925 metres above sea level. The state built a mountain lodge here in 1869."
+      },
+      "source": {
+        "name": "Wikipedia",
+        "url": "https://no.wikipedia.org/wiki/Grotli"
+      },
+      "precision": "exact",
+      "note": "Punktet er veikrysset og hotellet. Koordinater: Wikipedia, sjekket mot Kartverkets stedsnavnregister og OpenStreetMap"
+    },
+    {
+      "code": "haukeliseter",
+      "theme": "vei",
+      "at": [
+        7.1957,
+        59.82355
+      ],
+      "name": {
+        "nb": "Haukeliseter",
+        "en": "Haukeliseter"
+      },
+      "place": {
+        "nb": "Haukelifjell, Vinje",
+        "en": "Haukelifjell, Vinje"
+      },
+      "text": {
+        "nb": "Stoppestedet ved E134 ligger 986 meter over havet. Det var en seter før trafikken over fjellet tok over, og staten bygde fjellstua.",
+        "en": "The rest stop on the E134 lies 986 metres above sea level. It was a summer farm before the mountain traffic took over, and the state built the lodge."
+      },
+      "source": {
+        "name": "Wikipedia",
+        "url": "https://no.wikipedia.org/wiki/Haukeliseter"
+      },
+      "precision": "exact",
+      "note": "Punktet er fjellstua. Koordinater: Wikipedia, sjekket mot Kartverkets stedsnavnregister og OpenStreetMap"
+    },
+    {
+      "code": "hadeland-glassverk",
+      "theme": "vei",
+      "at": [
+        10.39819,
+        60.23836
+      ],
+      "name": {
+        "nb": "Hadeland Glassverk",
+        "en": "Hadeland Glassverk"
+      },
+      "place": {
+        "nb": "Jevnaker",
+        "en": "Jevnaker"
+      },
+      "text": {
+        "nb": "Glassverket ble etablert i 1762 og begynte å lage glass i 1765. De fleste av de første glassarbeiderne kom fra Tyskland.",
+        "en": "The glassworks was established in 1762 and began making glass in 1765. Most of the first foreign glassworkers came from Germany."
+      },
+      "source": {
+        "name": "Wikipedia",
+        "url": "https://no.wikipedia.org/wiki/Hadeland_Glassverk"
+      },
+      "precision": "exact",
+      "note": "Punktet er glassverket. Koordinater: Wikipedia, sjekket mot Kartverkets stedsnavnregister og OpenStreetMap"
+    },
+    {
+      "code": "gokstadhaugen",
+      "theme": "vei",
+      "at": [
+        10.25313,
+        59.14076
+      ],
+      "name": {
+        "nb": "Gokstadhaugen",
+        "en": "Gokstad Mound"
+      },
+      "place": {
+        "nb": "Sandefjord",
+        "en": "Sandefjord"
+      },
+      "text": {
+        "nb": "I 1879 ble det oppdaget at det lå et vikingskip i gravhaugen, og sommeren etter ble Gokstadskipet gravd ut. Haugen var 50 meter bred.",
+        "en": "In 1879 a Viking ship was discovered in the burial mound, and the Gokstad ship was dug out the following summer. The mound was 50 metres wide."
+      },
+      "source": {
+        "name": "Wikipedia",
+        "url": "https://no.wikipedia.org/wiki/Gokstadhaugen"
+      },
+      "precision": "exact",
+      "note": "Punktet er gravhaugen. Koordinater: Wikipedia, sjekket mot Kartverkets stedsnavnregister og OpenStreetMap"
+    },
+    {
+      "code": "tusenfryd",
+      "theme": "vei",
+      "at": [
+        10.7787,
+        59.74745
+      ],
+      "name": {
+        "nb": "Tusenfryd",
+        "en": "Tusenfryd"
+      },
+      "place": {
+        "nb": "Vinterbro, Ås",
+        "en": "Vinterbro, Ås"
+      },
+      "text": {
+        "nb": "Fornøyelsesparken åpnet 11. juni 1988 ved E6 og E18, omtrent 20 kilometer sør for Oslo sentrum. Den er en av landets største.",
+        "en": "The amusement park opened on 11 June 1988 by the E6 and E18, about 20 kilometres south of central Oslo. It is one of the largest in the country."
+      },
+      "source": {
+        "name": "Wikipedia",
+        "url": "https://no.wikipedia.org/wiki/Tusenfryd_(forn%C3%B8yelsespark)"
+      },
+      "precision": "exact",
+      "note": "Punktet er parken. Koordinater: Wikipedia, sjekket mot Kartverkets stedsnavnregister og OpenStreetMap"
+    },
+    {
+      "code": "svinesundsbrua",
+      "theme": "vei",
+      "at": [
+        11.2518,
+        59.0943
+      ],
+      "name": {
+        "nb": "Svinesundsbrua",
+        "en": "Svinesund Bridge"
+      },
+      "place": {
+        "nb": "Riksgrensen, Halden",
+        "en": "The Swedish border, Halden"
+      },
+      "text": {
+        "nb": "E6 krysser grensen til Sverige på brua fra 2005. Den eldre brua fra 1946 står fortsatt ved siden av.",
+        "en": "The E6 crosses the border to Sweden on this bridge from 2005. The older one from 1946 still stands beside it."
+      },
+      "source": {
+        "name": "Wikipedia",
+        "url": "https://no.wikipedia.org/wiki/Svinesundsbrua"
+      },
+      "precision": "exact",
+      "note": "Punktet er brua. Koordinater: Wikipedia, sjekket mot Kartverkets stedsnavnregister og OpenStreetMap"
+    },
+    {
+      "code": "hell",
+      "theme": "vei",
+      "at": [
+        10.89895,
+        63.44593
+      ],
+      "name": {
+        "nb": "Hell",
+        "en": "Hell"
+      },
+      "place": {
+        "nb": "Stjørdal",
+        "en": "Stjørdal"
+      },
+      "text": {
+        "nb": "Turister stiller seg opp ved stasjonen for å ta bilde av skiltet. Navnet betyr ikke helvete, men kommer av det gammelnorske ordet for heller.",
+        "en": "Tourists line up at the station for a photo of the sign. The name has nothing to do with the underworld: it comes from the Old Norse word for a rock shelter."
+      },
+      "source": {
+        "name": "Wikipedia",
+        "url": "https://no.wikipedia.org/wiki/Hell"
+      },
+      "precision": "exact",
+      "note": "Punktet er Hell stasjon. Koordinater: Kartverkets stedsnavnregister, sjekket mot OpenStreetMap"
+    },
+    {
+      "code": "stiklestad",
+      "theme": "vei",
+      "at": [
+        11.55861,
+        63.79611
+      ],
+      "name": {
+        "nb": "Stiklestad",
+        "en": "Stiklestad"
+      },
+      "place": {
+        "nb": "Verdal",
+        "en": "Verdal"
+      },
+      "text": {
+        "nb": "Slaget på Stiklestad sto 29. juli 1030. Det regnes ofte som et vendepunkt for kristendommen i Norge, og minnes med et spel hver sommer.",
+        "en": "The Battle of Stiklestad was fought on 29 July 1030. It is often seen as a turning point for Christianity in Norway, and a play marks it every summer."
+      },
+      "source": {
+        "name": "Wikipedia",
+        "url": "https://no.wikipedia.org/wiki/Stiklestad"
+      },
+      "precision": "exact",
+      "note": "Punktet er Stiklestad ved kirken. Koordinater: Wikipedia, sjekket mot Kartverkets stedsnavnregister og OpenStreetMap"
+    },
+    {
+      "code": "laksforsen",
+      "theme": "vei",
+      "at": [
+        13.2919,
+        65.6239
+      ],
+      "name": {
+        "nb": "Laksforsen",
+        "en": "Laksforsen"
+      },
+      "place": {
+        "nb": "Vefsna, Grane",
+        "en": "Vefsna, Grane"
+      },
+      "text": {
+        "nb": "Fossen i Vefsna er 17 meter høy og ligger like ved E6. I 2004 var 80 000 innom for å se den.",
+        "en": "The waterfall in the river Vefsna is 17 metres high, right by the E6. In 2004, 80,000 people stopped to see it."
+      },
+      "source": {
+        "name": "Wikipedia",
+        "url": "https://no.wikipedia.org/wiki/Laksforsen"
+      },
+      "precision": "exact",
+      "note": "Punktet er fossen. Koordinater: Wikipedia, sjekket mot Kartverkets stedsnavnregister og OpenStreetMap"
+    },
+    {
+      "code": "bognes",
+      "theme": "vei",
+      "at": [
+        16.07386,
+        68.22396
+      ],
+      "name": {
+        "nb": "Bognes",
+        "en": "Bognes"
+      },
+      "place": {
+        "nb": "Hamarøy",
+        "en": "Hamarøy"
+      },
+      "text": {
+        "nb": "Herfra går ferja på E6 over Tysfjorden, og ferja som er hovedveien sørfra til Harstad og Vesterålen.",
+        "en": "The E6 ferry leaves from here across the Tysfjord, as does the ferry that is the main link from the south to Harstad and Vesterålen."
+      },
+      "source": {
+        "name": "Wikipedia",
+        "url": "https://no.wikipedia.org/wiki/Bognes"
+      },
+      "precision": "exact",
+      "note": "Punktet er ferjekaia. Koordinater: Wikipedia, sjekket mot Kartverkets stedsnavnregister og OpenStreetMap"
+    },
+    {
+      "code": "tjeldsundbrua",
+      "theme": "vei",
+      "at": [
+        16.57871,
+        68.62824
+      ],
+      "name": {
+        "nb": "Tjeldsundbrua",
+        "en": "Tjeldsund Bridge"
+      },
+      "place": {
+        "nb": "Mellom Hinnøya og fastlandet",
+        "en": "Between Hinnøya and the mainland"
+      },
+      "text": {
+        "nb": "Kong Olav åpnet hengebrua i 1967. Den er 1007 meter lang og knytter Hinnøya til fastlandet.",
+        "en": "King Olav opened the suspension bridge in 1967. It is 1,007 metres long and links the island of Hinnøya to the mainland."
+      },
+      "source": {
+        "name": "Wikipedia",
+        "url": "https://no.wikipedia.org/wiki/Tjeldsundbrua"
+      },
+      "precision": "exact",
+      "note": "Punktet er brua. Koordinater: Wikipedia, sjekket mot OpenStreetMap"
+    },
+    {
+      "code": "polar-park",
+      "theme": "vei",
+      "at": [
+        18.11,
+        68.692
+      ],
+      "name": {
+        "nb": "Polar Park",
+        "en": "Polar Park"
+      },
+      "place": {
+        "nb": "Bardu",
+        "en": "Bardu"
+      },
+      "text": {
+        "nb": "Verdens nordligste dyrepark åpnet i 1994. Dyrene har mye plass, og blant dem er ulv, gaupe, jerv, bjørn og moskus.",
+        "en": "The northernmost animal park in the world opened in 1994. The animals have plenty of space, among them wolf, lynx, wolverine, bear and musk ox."
+      },
+      "source": {
+        "name": "Wikipedia",
+        "url": "https://no.wikipedia.org/wiki/Polar_Park"
+      },
+      "precision": "exact",
+      "note": "Punktet er parken. Koordinater: Wikipedia, sjekket mot OpenStreetMap"
+    },
+    {
+      "code": "kvaenangsfjellet",
+      "theme": "vei",
+      "at": [
+        21.60529,
+        69.89809
+      ],
+      "name": {
+        "nb": "Kvænangsfjellet",
+        "en": "Kvænangsfjellet"
+      },
+      "place": {
+        "nb": "E6 ved Gildetun, Kvænangen",
+        "en": "The E6 at Gildetun, Kvænangen"
+      },
+      "text": {
+        "nb": "Fjellovergangen på E6 når 402 meter over havet og har ofte vært stengt av snø. Under krigen bygde tyskerne et tak av tre over det verste stykket.",
+        "en": "The E6 pass reaches 402 metres above sea level and has often been closed by snow. During the war the Germans built a wooden roof over the worst stretch."
+      },
+      "source": {
+        "name": "Wikipedia",
+        "url": "https://no.wikipedia.org/wiki/Kv%C3%A6nangsfjellet"
+      },
+      "precision": "near",
+      "note": "Punktet er gjestehuset Gildetun ved E6. Koordinater: Kartverkets stedsnavnregister, sjekket mot OpenStreetMap"
+    },
+    {
+      "code": "alta-museum",
+      "theme": "vei",
+      "at": [
+        23.18656,
+        69.94747
+      ],
+      "name": {
+        "nb": "Alta Museum",
+        "en": "Alta Museum"
+      },
+      "place": {
+        "nb": "Hjemmeluft, Alta",
+        "en": "Hjemmeluft, Alta"
+      },
+      "text": {
+        "nb": "I Hjemmeluft er det registrert rundt 3000 helleristninger. De første ble kjent i 1973, og bergkunsten i Alta kom på verdensarvlisten i 1985.",
+        "en": "Around 3,000 rock carvings are recorded at Hjemmeluft. The first became known in 1973, and the rock art of Alta joined the World Heritage List in 1985."
+      },
+      "source": {
+        "name": "Wikipedia",
+        "url": "https://no.wikipedia.org/wiki/Verdensarvsenter_for_bergkunst_-_Alta_Museum"
+      },
+      "precision": "exact",
+      "note": "Punktet er museet. Koordinater: Wikipedia, sjekket mot OpenStreetMap"
+    },
+    {
+      "code": "skoltefossen",
+      "theme": "vei",
+      "at": [
+        29.37061,
+        69.69283
+      ],
+      "name": {
+        "nb": "Skoltefossen",
+        "en": "Skoltefossen"
+      },
+      "place": {
+        "nb": "Neiden, Sør-Varanger",
+        "en": "Neiden, Sør-Varanger"
+      },
+      "text": {
+        "nb": "Fossen er kjent for käpälä-fisket, der laksen tas med kastenot i en kulp. E6 går over fossen på Neiden bru.",
+        "en": "The waterfall is known for käpälä fishing, where salmon are caught with a cast net in a pool. The E6 crosses the falls on the Neiden bridge."
+      },
+      "source": {
+        "name": "Wikipedia",
+        "url": "https://no.wikipedia.org/wiki/Skoltefossen"
+      },
+      "precision": "exact",
+      "note": "Punktet er fossen. Koordinater: Wikipedia, sjekket mot Kartverkets stedsnavnregister og OpenStreetMap"
+    }
+  ]
+}

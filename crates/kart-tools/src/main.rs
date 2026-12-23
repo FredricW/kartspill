@@ -4,6 +4,7 @@ mod emblems;
 mod mesh;
 mod offscreen;
 mod pack;
+mod route;
 mod screen;
 mod terrain;
 
@@ -29,6 +30,10 @@ fn main() -> Result<()> {
             let definition = args.get(2).context("mangler sti til emblemdefinisjon")?;
             let output = args.get(3).context("mangler sti til emblemfil")?;
             emblems::build(definition, output, args.get(4).map(String::as_str))
+        }
+        Some("route") => {
+            let pack = args.get(2).context("mangler sti til kartpakke")?;
+            route::list(pack, &args[3..])
         }
         Some("icons") => screen::icons(args.get(2).context("mangler mappen ikonene skal til")?),
         Some("preview") => {

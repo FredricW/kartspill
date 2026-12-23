@@ -422,12 +422,14 @@ bydeler() {
 
 # Veinettet i N1000: europa-, riks- og fylkesveier med bilferjer. Sammen
 # henger de i ett nett, så appen kan regne ut ruter selv. Stedene er byene og
-# tettstedene i N1000, som rutene går mellom og forbi.
+# tettstedene i N1000, som rutene går mellom og forbi, og mindre steder fra
+# stedsnavnregisteret, som fyller lange strekninger uten tettsteder.
 veier() {
   local gdb ssr kind
   gdb="$(ls -d "$src"/*N1000Kartdata*.gdb)"
   ssr="$(ls -d "$src"/stedsnavn/*.gdb)"
-  rm -f "$work/n1000-veg.geojson" "$work/n1000-steder.csv" "$work"/ssr-steder-*.geojson
+  rm -f "$work/n1000-veg.geojson" "$work"/n1000-steder.csv "$work"/ssr-steder-*.geojson \
+    "$work"/n1000-navn.csv "$work"/ssr-stedsnavn.csv "$work"/ssr-skrivemate.csv
   ogr2ogr -f GeoJSON "$work/n1000-veg.geojson" "$gdb" N1000_Samferdsel_senterlinje \
     -select typeveg,vegkategori,vegnummer,motorvegtype \
     -where "objtype='Veglenke' AND vegkategori IN ('E','R','F')" 2>/dev/null
@@ -441,8 +443,16 @@ veier() {
     -sql "SELECT fulltekst, sprak, FontSize, stedsnummer, navneobjekttype FROM N1000_Stedsnavn_tekstplassering WHERE navneobjekttype IN ('by','tettsted')"
   for kind in posisjon multipunkt; do
     ogr2ogr -f GeoJSON "$work/ssr-steder-$kind.geojson" "$ssr" "sted_$kind" \
-      -select stedsnummer -where "navneobjekttype IN ('by','tettsted')"
+      -select stedsnummer,navneobjekttype \
+      -where "navneobjekttype IN ('by','tettsted','tettbebyggelse','bygdelagBygd','grend')"
   done
+  # Navnene i registeret, og hvilke steder N1000 setter navnet på.
+  ogr2ogr -f CSV "$work/ssr-stedsnavn.csv" "$ssr" \
+    -sql "SELECT objid, sted_fk, sprak, navnestatus FROM stedsnavn"
+  ogr2ogr -f CSV "$work/ssr-skrivemate.csv" "$ssr" \
+    -sql "SELECT komplettskrivemate, skrivematestatus, stedsnavn_fk FROM skrivemate"
+  ogr2ogr -f CSV "$work/n1000-navn.csv" "$gdb" \
+    -sql "SELECT stedsnummer FROM N1000_Stedsnavn_tekstplassering WHERE stedsnummer IS NOT NULL"
   (cd "$root" && tools/pipeline/punkter.py steder)
 }
 

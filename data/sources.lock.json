@@ -166,5 +166,11 @@
     "license": "NLOD, © Entur",
     "sha256": "458dc2796b71503da9d643a12de6febefddb69e0efb8cf3ddea6b8d63bdaac55",
     "retrieved": "2026-12-13"
+  },
+  "wikidata_steder.json": {
+    "url": "https://query.wikidata.org/sparql (antall Wikimedia-sider om steder med stedsnummer og artikkel på norsk Wikipedia, hentet av tools/pipeline/punkter.py)",
+    "license": "CC0",
+    "sha256": "eff92be12265c881f25e1bb7285ad247ec285fed13f67416ac48ef30ab38fb65",
+    "retrieved": "2026-12-23"
   }
 }

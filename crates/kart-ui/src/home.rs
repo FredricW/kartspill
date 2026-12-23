@@ -757,7 +757,7 @@ fn surface(
 }
 
 /// En knapp med bare et ikon. Skjermlesere får `label`.
-fn icon_button(ui: &mut egui::Ui, palette: &Palette, icon: &Icon, label: &str) -> bool {
+pub(crate) fn icon_button(ui: &mut egui::Ui, palette: &Palette, icon: &Icon, label: &str) -> bool {
     let size = vec2(theme::TOUCH, theme::TOUCH);
     let (rect, response) = ui.allocate_exact_size(size, Sense::click());
     response.widget_info(|| WidgetInfo::labeled(Role::Button, true, label));

@@ -333,6 +333,8 @@ pub fn build(definition_path: &str, out_path: &str) -> Result<()> {
         // Per kart: kode til sted. Forekomstene er alle koder, sortert.
         let mut per_map: Vec<BTreeMap<String, [f32; 2]>> = vec![BTreeMap::new(); maps.len()];
         let mut features: BTreeMap<String, Names> = BTreeMap::new();
+        // Hvor kjent et mindre sted er. De andre stedene har ikke tallet.
+        let mut known: BTreeMap<String, u8> = BTreeMap::new();
         for (map_id, path) in point_level["points"].as_object().into_iter().flatten() {
             let map = maps
                 .iter()
@@ -362,6 +364,11 @@ pub fn build(definition_path: &str, out_path: &str) -> Result<()> {
                 if let Some(rank) = properties["rank"].as_f64() {
                     ranks.insert((levels.len(), code.to_string()), rank);
                 }
+                if let Some(score) = properties["known"].as_u64() {
+                    let score = u8::try_from(score)
+                        .with_context(|| format!("known for {code} er over 255"))?;
+                    known.insert(code.to_string(), score);
+                }
                 // Et punkt kan ha et `theme`, som hendelsene.
                 if let Some(theme) = properties["theme"].as_str() {
                     themes.insert((levels.len(), code.to_string()), theme.to_string());
@@ -380,6 +387,12 @@ pub fn build(definition_path: &str, out_path: &str) -> Result<()> {
                 .as_object()
                 .into_iter()
                 .flatten()
+                // Et kart har én fil eller en liste med filer.
+                .flat_map(|(map_id, paths)| {
+                    let many = paths.as_array().map(Vec::as_slice);
+                    let paths = many.unwrap_or(std::slice::from_ref(paths));
+                    paths.iter().map(move |path| (map_id, path))
+                })
                 .map(move |entry| (kind, entry))
         });
         for (kind, (map_id, path)) in files {
@@ -413,6 +426,28 @@ pub fn build(definition_path: &str, out_path: &str) -> Result<()> {
                 stories.insert(code, event.story);
             }
         }
+        // En severdighet kan også stå i stedsnavnregisteret, som Grotli. Da
+        // er det mindre stedet det samme, og bare severdigheten er med.
+        let twins: Vec<String> = known
+            .keys()
+            .filter(|code| {
+                stories.keys().any(|story| {
+                    features[story].nb == features[*code].nb
+                        && per_map.iter().any(|places| {
+                            let at = places.get(story).zip(places.get(*code));
+                            at.is_some_and(|(a, b)| (a[0] - b[0]).hypot(a[1] - b[1]) < SAME_PLACE)
+                        })
+                })
+            })
+            .cloned()
+            .collect();
+        for code in twins {
+            known.remove(&code);
+            features.remove(&code);
+            for places in &mut per_map {
+                places.remove(&code);
+            }
+        }
         ensure!(!features.is_empty(), "punktnivået {id} er tomt");
         let level = levels.len();
         for (map, positions) in per_map.iter().enumerate() {
@@ -437,10 +472,15 @@ pub fn build(definition_path: &str, out_path: &str) -> Result<()> {
             features: features
                 .into_iter()
                 .map(|(code, names)| {
+                    let story = stories.remove(&code);
+                    // En severdighet kan stå på flere nivåer, og er den samme
+                    // på alle.
+                    let landmark = story.as_ref().is_some_and(|story| !story.asks());
                     Ok(Feature {
-                        entity: registry.id(id, &code),
+                        entity: registry.id(if landmark { LANDMARK_LEVEL } else { id }, &code),
                         facts: Facts {
-                            story: stories.remove(&code),
+                            story,
+                            known: known.remove(&code),
                             ..facts_of(&facts, id, &code)?
                         },
                         code,
@@ -1081,8 +1121,16 @@ fn facts_of(facts: &Value, level: &str, code: &str) -> Result<Facts> {
             .filter_map(|value| value.as_str().map(String::from))
             .collect(),
         story: None,
+        known: None,
     })
 }
+
+/// Nivået severdighetene får id-ene sine fra i registeret.
+const LANDMARK_LEVEL: &str = "landemerke";
+
+/// Et mindre sted og en severdighet med samme navn er det samme når de ligger
+/// nærmere hverandre enn dette, i meter.
+const SAME_PLACE: f32 = 5000.0;
 
 /// Om en fil har hendelser eller severdigheter.
 #[derive(Clone, Copy, PartialEq)]
