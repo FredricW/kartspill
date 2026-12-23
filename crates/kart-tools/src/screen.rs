@@ -39,7 +39,26 @@ pub enum Step {
     Wait(f32),
     /// Setter hvor lenge skjermen får falle til ro etter trinnene som følger.
     Settle(f32),
+    /// Enheten er her, som lengde- og breddegrad. Appen får vite at den kan
+    /// få posisjonen.
+    Position([f64; 2]),
+    /// Enheten flytter seg i rett linje hit på så mange sekunder, med en ny
+    /// posisjon hvert sekund, mens tiden går.
+    Travel([f64; 2], f32),
 }
+
+/// Der enheten er på vei, mens tiden går.
+struct Gps {
+    from: [f64; 2],
+    to: [f64; 2],
+    start: f64,
+    seconds: f64,
+    /// Tiden den siste posisjonen ble gitt.
+    fixed: f64,
+}
+
+/// Sekundene mellom posisjonene, som fra en mobil.
+const FIX_EVERY: f64 = 1.0;
 
 /// Sekundene skjermen får falle til ro om ikke annet er valgt. Åpningen og
 /// begynnelsen av en runde rekker å bli ferdige.
@@ -95,6 +114,14 @@ pub fn screen(out_path: &str, options: &Options) -> Result<()> {
         if options.dark { "Dark" } else { "Light" },
     );
     let mut app = kart_ui::App::new(packs, terrain, emblems, Some(&saved));
+    let located = options
+        .steps
+        .iter()
+        .any(|step| matches!(step, Step::Position(_) | Step::Travel(..)));
+    if located {
+        app.offer_position();
+    }
+    let gps: std::cell::RefCell<Option<Gps>> = std::cell::RefCell::new(None);
     let app_clear = app.clear_color(options.dark).map(f64::from);
 
     let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
@@ -116,11 +143,20 @@ pub fn screen(out_path: &str, options: &Options) -> Result<()> {
         (size.y * options.scale).round() as u32,
     ];
     let ctx = egui::Context::default();
-    let mut time = 0.0;
+    let clock = std::cell::Cell::new(0.0f64);
     // Hvert bilde flytter tiden, så bevegelser og dobbelttrykk oppfører seg
     // som i appen.
     let mut frame = |seconds: f32, events: Vec<Event>, renderer: &mut egui_wgpu::Renderer| {
-        time += f64::from(seconds);
+        clock.set(clock.get() + f64::from(seconds));
+        let time = clock.get();
+        if let Some(gps) = gps.borrow_mut().as_mut()
+            && time - gps.fixed >= FIX_EVERY
+        {
+            gps.fixed = time;
+            let t = ((time - gps.start) / gps.seconds.max(1e-6)).clamp(0.0, 1.0);
+            let at = [0, 1].map(|axis| gps.from[axis] + (gps.to[axis] - gps.from[axis]) * t);
+            app.set_position(at[0], at[1], 10.0);
+        }
         let mut input = egui::RawInput {
             screen_rect: Some(Rect::from_min_size(Pos2::ZERO, size)),
             time: Some(time),
@@ -219,6 +255,30 @@ pub fn screen(out_path: &str, options: &Options) -> Result<()> {
             }
             Step::Wait(seconds) => last = pass(&mut frame, *seconds, &mut renderer).unwrap_or(last),
             Step::Settle(seconds) => settle = *seconds,
+            Step::Position(at) => {
+                *gps.borrow_mut() = Some(Gps {
+                    from: *at,
+                    to: *at,
+                    start: 0.0,
+                    seconds: 0.0,
+                    fixed: f64::MIN,
+                });
+                last = frame(TICK, Vec::new(), &mut renderer);
+            }
+            Step::Travel(to, seconds) => {
+                let now = clock.get();
+                if let Some(gps) = gps.borrow_mut().as_mut() {
+                    let from = gps.to;
+                    *gps = Gps {
+                        from,
+                        to: *to,
+                        start: now,
+                        seconds: f64::from(*seconds),
+                        fixed: f64::MIN,
+                    };
+                }
+                last = pass(&mut frame, *seconds, &mut renderer).unwrap_or(last);
+            }
         }
     }
     // Pekeren tas bort, så bildet ikke viser noe som om den holdes over.

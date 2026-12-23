@@ -154,5 +154,17 @@
     "license": "Fritt, U.S. Census Bureau, Population Division",
     "sha256": "92188e29cb0a67dcf95afa7d6c47359409782f086478b70ea4128eb70e223ca9",
     "retrieved": "2026-12-13"
+  },
+  "banenettverk.zip": {
+    "url": "https://nedlasting.geonorge.no/geonorge/Samferdsel/Banenettverk/FGDB/Samferdsel_0000_Norge_25833_Banenettverk_FGDB.zip (utgaven fra 6. mars 2025)",
+    "license": "NLOD 1.0, © Bane NOR",
+    "sha256": "ebf47400055edc6e214c5f2a640cf7ee6433cdd691b87d5597c23ddf5bf187d7",
+    "retrieved": "2026-12-13"
+  },
+  "entur_gtfs.zip": {
+    "url": "https://storage.googleapis.com/marduk-production/outbound/gtfs/rb_norway-aggregated-gtfs-basic.zip (rutedata for hele landet, lages på nytt hver dag)",
+    "license": "NLOD, © Entur",
+    "sha256": "458dc2796b71503da9d643a12de6febefddb69e0efb8cf3ddea6b8d63bdaac55",
+    "retrieved": "2026-12-13"
   }
 }

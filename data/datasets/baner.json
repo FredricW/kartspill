@@ -1,0 +1,56 @@
+{
+  "include": ["Narvik", "Rombak", "Katterat", "Søsterbekk", "Bjørnfjell"],
+  "new": ["Horten"],
+  "same": {
+    "Oslo lufthavn": ["Gardermoen"],
+    "Trondheim lufthavn": ["Værnes"],
+    "Trondheim S": ["Trondheim"],
+    "Sandnes sentrum": ["Sandnes"],
+    "Bondivann": ["Bondivatn"],
+    "Notodden": ["Notodden kollektivterminal"]
+  },
+  "alt": {
+    "Flåmsbana": ["Flåmsbanen"],
+    "Østfoldbanen vestre linje": ["Vestre linje", "Østfoldbanen vestre"],
+    "Østfoldbanen østre linje": ["Østre linje", "Østfoldbanen østre"]
+  },
+  "parallel": [
+    "Askerbanen",
+    "Follobanen",
+    "Gardermobanen",
+    "Stavne-Leangenbanen",
+    "Godssporet Alnabru-Loenga",
+    "Alnabanen",
+    "Filipstadbanen",
+    "Hardangerbana"
+  ],
+  "also": {
+    "Oslo S": ["Drammenbanen", "Gjøvikbanen", "Østfoldbanen vestre linje", "Gardermobanen", "Follobanen"],
+    "Drammen": ["Sørlandsbanen", "Vestfoldbanen"],
+    "Hokksund": ["Randsfjordbanen"],
+    "Hønefoss": ["Bergensbanen"],
+    "Eidsvoll": ["Dovrebanen", "Gardermobanen"],
+    "Hamar": ["Rørosbanen"],
+    "Dombås": ["Raumabanen"],
+    "Trondheim S": ["Nordlandsbanen"],
+    "Kongsvinger": ["Solørbanen"],
+    "Asker": ["Spikkestadbanen"],
+    "Lillestrøm": ["Kongsvingerbanen"],
+    "Ski": ["Østfoldbanen østre linje", "Follobanen"],
+    "Sarpsborg": ["Østfoldbanen østre linje"],
+    "Porsgrunn": ["Vestfoldbanen"],
+    "Nordagutu": ["Bratsbergbanen"],
+    "Notodden": ["Tinnosbanen"],
+    "Nelaug": ["Arendalsbanen"],
+    "Horten": ["Vestfoldbanen"]
+  },
+  "only": {
+    "Nationaltheatret": ["Drammenbanen"],
+    "Gulskogen": ["Sørlandsbanen"]
+  },
+  "hubs": ["Flåm", "Spikkestad"],
+  "part_of": {
+    "VESB_NYK": "Vestfoldbanen"
+  },
+  "unasked": ["Askerbanen"]
+}

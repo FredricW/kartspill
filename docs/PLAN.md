@@ -230,6 +230,7 @@ Oppskrifter finnes bare i pipelinen. Appen leser alltid komplette kartpakker.
 | Kommune- og fylkesgrenser | Kartverket, «Administrative enheter kommuner» og «fylker» | CC BY 4.0 | Oppdateres årlig. Referansedato 2026-01-01. Fast nedlastingsadresse for GeoJSON i EPSG:25833. |
 | Eldre inndelinger | Kartverket, «Administrative enheter – historiske versjoner» | CC BY 4.0 | 37 datasett. Samlet per år for 1997–2018, og egne for kommuner og fylker for 2019–2026. |
 | Bydeler | Kartverket, «Statistiske enheter grunnkretser», og SSB Klass, klassifikasjon 103 | CC BY 4.0 og NLOD 2.0 | Lagt til 2026-12-13. 34 enheter i Oslo, Bergen og Stavanger, og brettene spør om 30 av dem. SSB har en tabell over hvilken bydel hver grunnkrets hører til. Kystlinjen er N250. De åtte bydelene Oslo får i 2028, er åtte enheter til, etter koblingstabellen fra Oslo kommune, som ikke oppgir lisens. |
+| Jernbane og stasjoner | Bane NOR, «Jernbane – Banenettverk», og rutedataene til Entur | NLOD | Lagt til 2026-12-13. Banenettverket er utgaven fra 6. mars 2025, med navn på banene og om de er i drift. Rutedataene sier hvilke stasjoner togene stopper på: 336. Togene på Ofotbanen står ikke i dem. Valgene står i `data/datasets/POLICY-baner.md`. |
 | Kystlinje og hav | Kartverket, N250 og N1000 Kartdata | Åpne data | N1000 har lagene `N1000_Arealdekke_omrade`, `N1000_Arealdekke_grense` og `N1000_AdministrativeOmråder_omrade`. Bare FGDB, GML, PostGIS og SOSI. |
 | Numre, navn og endringer over tid | SSB Klass, klassifikasjon 131 og 104 | SSBs vilkår, bekreftes i Fase 1 | API-et gir alle utgaver med gyldighetsdato og en endringstabell mellom to datoer. |
 | Landegrenser | Natural Earth 5.1.2, 1:10 mill. | Fritt, ingen vilkår | Siste utgivelse er fra mai 2022. |
@@ -365,6 +366,8 @@ pub struct Lod {
 
 **Steder ligger som egne nivåer.** Formatet som er bygd, har ikke feltet `points`. Et punktnivå er et vanlig nivå med `backdrop` satt til flatenivået som tegnes bak, og stedet til hvert punkt ligger i `anchors`. Da virker brett, spørsmål og svaralternativer likt for flater og steder.
 
+**Streker ligger også som egne nivåer.** Et linjenivå, som jernbanelinjene, har `backdrop` som et punktnivå og `lines` satt. Strekene til hver forekomst ligger i `MapGeometry::lines`, og etikettpunktet i `anchors` står midt på den lengste. En strek svares på med et trykk nær den eller ved å velge navnet. «Plasser» faller bort, for en strek har ikke ett sted å måle avstanden til. Spillskjermen tegner strekene selv, oppå kartet, i fargen til svaret.
+
 Valgene bak formatet:
 
 - **Koordinatene er heltall i et rutenett per kart**, lagret som forskjeller fra forrige punkt. postcard lagrer små tall i én byte, så filene blir små uten egen komprimering.
@@ -378,7 +381,7 @@ Mål for størrelse: høyst 8 MB per kartpakke. Trekantene er den største delen
 
 ### Terrenglag
 
-Høyde, skog og tettbebyggelse tegnes oppå flatene som hjelp til å kjenne seg igjen, og veiene som streker oppå dem igjen. De ligger i egne filer i `assets/terrain`, med samme oppbygning som en kartpakke: et hode, og innholdet serialisert med postcard.
+Høyde, skog og tettbebyggelse tegnes oppå flatene som hjelp til å kjenne seg igjen, og veiene og jernbanen som streker oppå dem igjen. De ligger i egne filer i `assets/terrain`, med samme oppbygning som en kartpakke: et hode, og innholdet serialisert med postcard.
 
 ```rust
 pub struct Terrain {
@@ -391,7 +394,7 @@ pub struct Region {
     pub maps: Vec<String>,       // kartene lagene passer til, som `datasett/kart`
     pub unit: f32,
     pub layers: Vec<Layer>,      // i den rekkefølgen de tegnes
-    pub roads: Vec<RoadLayer>,   // de minste veiene først
+    pub roads: Vec<RoadLayer>,   // de minste veiene først, jernbanen sist
 }
 
 pub struct Layer {
@@ -401,7 +404,7 @@ pub struct Layer {
 }
 
 pub struct RoadLayer {
-    pub class: RoadClass,        // Main eller Minor
+    pub class: RoadClass,        // Main, Minor eller Rail
     pub vertices: Vec<i32>,      // x og y, delta-kodet
     pub lines: Vec<u32>,         // antall punkter i hver vei
 }
@@ -412,6 +415,7 @@ pub struct RoadLayer {
 - **Høydelagene ligger oppå hverandre.** Et lag er alt land fra en høyde og oppover. Da møtes aldri to lag kant i kant, og det blir ingen sprekker mellom dem.
 - **Lagene er klippet mot landet når de bygges.** Rendereren trenger ingen maske.
 - **Veiene har to klasser.** Spilleren velger mellom ingen veier, hovedveiene og alle. Hovedveiene er forvalgt, for de er nok til å kjenne seg igjen og lar kartet være enkelt. Veinettet til veimodusen ligger for seg i kartpakken, for det må henge sammen og ha ferjene med. Veiene her er bare til å se på, og er forenklet mer.
+- **Jernbanen er en tredje klasse streker.** Den tegnes med sviller på tvers, så den skiller seg fra veiene på formen og ikke bare på fargen. Svillene ligger fast på kartet, og avstanden mellom dem dobles og halveres med målestokken (`kart_render::Ties`). Den har sin egen bryter og er slått av til vanlig. Brett som spør om stasjoner viser den uansett, for stasjonene ligger langs den. Stasjonene selv er steder i kartpakken.
 
 Valgene i dataene står i `data/terrain/POLICY-terreng.md`.
 
@@ -457,6 +461,7 @@ Valgene i dataene står i `data/emblems/POLICY-emblemer.md`.
 | Finn på kartet | Et navn | Trykker på området eller stedet | Trykk |
 | Hva heter dette? | Et uthevet område | Velger eller skriver navnet | Fire valg, eller fritekst |
 | Plasser | Et navn | Setter en nål så nær stedet du kan | Nål, og poeng etter avstand |
+| Reise | Stoppet du står på langs en bane eller vei | Sier hvilket stopp som kommer etter, før toget er der | Fire valg, eller fritekst |
 | Øving | En blanding styrt av hva du kan | Som over | Som over |
 
 Temaene Flagg, Fylkesvåpen og Kommunevåpen bruker de samme brettene og modusene som Land, Fylker og Kommuner, men spør med et bilde (`Clue::Emblem`). I «Finn på kartet» får du flagget eller våpenet i stedet for navnet. I «Hva heter dette?» får du bildet i stedet for det uthevede området, og kartet viser først hvor det hører hjemme når svaret er gitt. Beste resultat lagres for seg.
@@ -470,6 +475,7 @@ Fire valg er standard på berøringsskjerm. Fritekst er standard med tastatur.
 - **Finn på kartet.** Riktig på første forsøk gir full uttelling. Ved feil trykk vises navnet på området du traff, så du lærer noe av bommen. Etter tre feil vises riktig svar, og spørsmålet teller som feil.
 - **Hva heter dette?** Kameraet flytter seg til området. De gale alternativene velges blant naboer og enheter i samme gruppe, så de er troverdige.
 - **Plasser.** Modusen finnes på brett som spør om steder, som byer, fjell og hovedsteder. Stedene vises ikke på kartet før de er besvart, så det er ingen prikker å velge mellom. Et trykk setter nålen, et nytt trykk flytter den, og «Sett nålen» gir svaret. Avstanden måles langs storsirkelen på kloden. Poengene går fra 100 til 0 og faller med avstanden målt mot utstrekningen til brettet: under en halv prosent av den gir full uttelling, og derfra går poengene ned til en e-del for hver åttende prosent. Minst 50 poeng teller som riktig. Beste resultat er poengsummen. Et brett med flater har ikke modusen, for en flate har ikke ett sted å måle avstanden til, og velges den likevel, spilles brettet som «Finn på kartet».
+- **Reise.** Modusen finnes på brettene med stasjonene på én bane, og på kommunene og stedene langs en rute. Stoppene spørres i den rekkefølgen de kommer (`kart-core::journey`). Langs en bane finnes rekkefølgen etter sporet: stasjonene bindes sammen der sporet mellom dem er kortest, og reisen er den lengste veien gjennom det, så stasjoner på en sidelinje er ikke med. Langs en vei er et stopp en kommune der veien går inn i den for første gang, eller et sted ved veien. Antallet spørsmål gir en sammenhengende del av reisen: på en bane et tilfeldig sted og i tilfeldig retning, og på en rute fra der den er planlagt fra. Stoppene foran toget vises ikke. Toget bruker 8 til 14 sekunder på en strekning, og kommer det fram før svaret, vises svaret. De gale alternativene er stopp i nærheten som ikke er passert. Med «Bruk posisjonen min» følger reisen posisjonen til enheten i stedet for en klokke, på web og iOS. Runden begynner når spilleren er under 1,5 km fra banen eller ruten og har flyttet seg 150 meter langs den, så retningen er kjent. Den begynner ved stoppet bak spilleren og går til enden. Spilleren er framme 150 meter før et stopp. Posisjoner som er mindre nøyaktige enn 300 meter, brukes ikke (`kart-core::journey::Locator`, `kart-ui::live`). Så lenge appen følger posisjonen, låses ikke skjermen (`App::wants_awake`): på web med Screen Wake Lock, som bes om på nytt når siden synes igjen, og på iOS ved å slå av tidtakeren som låser den.
 - **Fritekst.** Alle offisielle navn godtas, også samiske og kvenske. Store og små bokstaver, bindestrek og mellomrom spiller ingen rolle. Æ, ø og å må skrives riktig, mens andre aksenter er valgfrie. Én skrivefeil i lange navn godtas og vises som «nesten», hvis ikke streng staving er slått på.
 - **Små områder.** Enheter som er for små til å treffe, får en ring rundt seg med et trykkfelt på minst 44 punkter. Det gjelder blant annet Vatikanstaten, Monaco og små øykommuner.
 - **Treffsjekk.** Et trykk treffer først en ring, så flaten det ligger i, så nærmeste flate innenfor en liten avstand.
@@ -921,3 +927,5 @@ Disse står åpne. Planen har et forslag til hver, så arbeidet kan starte uten 
 **Fakta når svaret er gitt.** Hver forekomst kan ha `Facts` i pakken: folketall, areal, høyde, hovedstad og hvilke fylker den ligger i. `tools/pipeline/fakta.py` skriver dem til en faktafil per datasett, og `kart-tools pack` leser den. Kommunene har folketall og areal fra SSB, landene folketall fra Natural Earth og areal regnet fra kartet, naturflatene areal fra kartet og fylke fra kommuneflatene, og fjellene høyden fra N1000. Fylkene får summen av kommunene. `kart_ui::trivia` setter linjen sammen og legger til det appen kan regne ut selv: plassen på brettet etter høyde eller areal, kommunen og fylket et sted ligger i, og antall kommuner i et fylke. Linjen vises med svaret og blir stående som «Forrige» mens neste spørsmål stilles, så runden ikke stopper opp. Fjordene har ikke areal, fordi flatene er satt sammen av fjordkatalogens deler, og 339 av 565 fjell har ingen høyde i N1000.
 
 **Hendelser er steder med en fortelling.** Brettene under «Hendelser» spør hvor noe skjedde: sport og popkultur, film og TV spilt inn i Norge, og norsk historie. En hendelse er et punkt på nivået `hendelse` i Norge-pakken, med `Facts::story`: spørsmålet, stedet, året, en setning eller to og kilden teksten bygger på. Navnet til forekomsten er en kort tittel som ikke røper stedet. I «Finn» får spilleren spørsmålet og trykker på en av prikkene. I «Navngi» får spilleren en prikk og velger hva som skjedde der. Etter svaret står fortellingen med lenke til kilden, og runden venter på «Neste» i stedet for å gå videre selv. Hendelsene står i `data/events/norge.json` med lengde- og breddegrad, så de kan endres uten GDAL, og `Precision` sier hvor godt punktet treffer. Valgene står i `data/events/POLICY-hendelser.md`.
+
+**Severdigheter er steder med navn og en fortelling.** Temaet «Severdigheter» spør om kjente bygg og naturperler, som Nidarosdomen og Preikestolen: alle sammen, de folk har bygd, og naturen. En severdighet er et punkt på nivået `landemerke` i Norge-pakken, med `Facts::story` som en hendelse, men uten spørsmål (`Story::asks`). Den spørres etter med navnet, og etter svaret står stedet, en setning eller to og kilden. Når en kommune eller by er besvart, nevner faktalinjen severdighetene som ligger der. Severdighetene står i `data/landmarks/norge.json`, og valgene i `data/landmarks/POLICY-severdigheter.md`.

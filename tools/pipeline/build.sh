@@ -446,8 +446,37 @@ veier() {
   (cd "$root" && tools/pipeline/punkter.py steder)
 }
 
-# Terrenglag: høyde, skog, tettbebyggelse og veier som tegnes oppå kartene.
-# De kjøres etter kartene, fordi lagene klippes mot landet i dem.
+# Jernbanen: sporene i drift fra Bane NORs banenettverk, og stasjonene tog
+# stopper på etter rutedataene til Entur. Sporene tegnes som et terrenglag
+# (se `terreng_norge`), og stasjonene er steder i Norge-pakken. Kjøres etter
+# `byer`, fordi knutepunktene blant annet er stasjonen i hver by.
+baner() {
+  local gdb
+  gdb="$(ls -d "$src"/banenettverk/*.gdb)"
+  rm -f "$work/bane-lenker.geojson" "$work/bane-stasjoner.geojson"
+  # Hver lenke står to ganger i kilden, så like streker slås sammen. Sporene
+  # i drift har status I. Nykirke-Barkåker (VESB_NYK) åpnet etter at filen
+  # ble laget og står som planlagt i den.
+  ogr2ogr -f GeoJSON "$work/bane-lenker.geojson" "$gdb" -dialect sqlite \
+    -sql "SELECT banekortnavn, banenavn, SHAPE FROM banelenke
+          WHERE banestatus = 'I' OR banekortnavn IN ('VESB_NYK')
+          GROUP BY ST_AsBinary(SHAPE)"
+  # Stedet står både i kartets koordinater og som lengde- og breddegrad.
+  ogr2ogr -f GeoJSON "$work/bane-stasjoner.geojson" "$gdb" -dialect sqlite \
+    -sql "SELECT stasjonsnavn, banekortnavn, baneformal, gyldigtil,
+                 ST_X(ST_Transform(SHAPE, 4326)) lon, ST_Y(ST_Transform(SHAPE, 4326)) lat, SHAPE
+          FROM stasjonsnode"
+  (cd "$root" && tools/pipeline/baner.py)
+  # Banene det spørres om: sporene til hver bane skjøtes til sammenhengende
+  # streker og forenkles like mye som jernbanen i terrenglaget.
+  "$ms" "$work/bane-linjer.geojson" \
+    -dissolve code copy-fields=name_nb,name_en,alt,length \
+    -simplify interval=100 \
+    -o force precision=20 "$work/norge-baner.geojson"
+}
+
+# Terrenglag: høyde, skog, tettbebyggelse, veier og jernbane som tegnes oppå
+# kartene. De kjøres etter kartene, fordi lagene klippes mot landet i dem.
 
 # Høydebånd fra en høydemodell, som flater med feltene `lo` og `hi`.
 #   $1 utsnitt, $2 høydemodell, $3 projeksjon, $4 utsnittet som
@@ -537,7 +566,19 @@ veilag() {
     -o force precision="$4" "$work/terreng-$1-veier.geojson"
 }
 
-# Norge: høyde fra ETOPO 2022, skog, tettbebyggelse og veier fra N1000.
+# Gjør jernbanen i et utsnitt om til filen `kart-tools terrain` leser, på
+# samme måte som `veilag` gjør med veiene. Jernbanen ligger i en egen fil.
+#   $1 utsnitt, $2 kilde, $3 forenkling i meter, $4 rutenett i meter
+banelag() {
+  "$ms" "$2" \
+    -each 'road = "rail"' \
+    -dissolve road \
+    -simplify interval="$3" \
+    -o force precision="$4" "$work/terreng-$1-bane.geojson"
+}
+
+# Norge: høyde fra ETOPO 2022, skog, tettbebyggelse og veier fra N1000, og
+# jernbane fra Bane NOR. Kjøres etter `baner`.
 terreng_norge() {
   local gdb level
   gdb="$(ls -d "$src"/*N1000Kartdata*.gdb)"
@@ -583,6 +624,9 @@ terreng_norge() {
     -each 'road = vegkategori=="F" ? "minor" : "main"' \
     -o force "$work/terreng-norge-veier-full.geojson"
   veilag norge "$work/terreng-norge-veier-full.geojson" 200 20
+  # Jernbanen er sporene i drift, med broer og tunneler som veiene. Den er
+  # det stasjonsbrettene handler om, og forenkles halvparten så mye.
+  banelag norge "$work/bane-lenker.geojson" 100 20
 }
 
 # Ett bykart: skog, tettbebyggelse og veier fra N250, og høyde fra ETOPO
@@ -720,13 +764,13 @@ fakta() {
 
 case "${1:-alle}" in
   norge) norge ;;
-  europa | afrika | asia | oseania | verden | hovedsteder | byer | bydeler | natur | veier | usa | fakta | terreng) "$1" ;;
+  europa | afrika | asia | oseania | verden | hovedsteder | byer | bydeler | natur | veier | baner | usa | fakta | terreng) "$1" ;;
   nord-amerika) nord_amerika ;;
   sor-amerika) sor_amerika ;;
   terreng-norge) terreng_norge ;;
   terreng-bydeler) terreng_bydeler ;;
   terreng-verden) terreng_verden ;;
   terreng-usa) terreng_usa ;;
-  alle) norge; byer; bydeler; veier; natur; verden; usa; fakta; terreng ;;
-  *) echo "bruk: build.sh [norge|bydeler|natur|verden|<verdensdel>|usa|fakta|terreng|alle]" >&2; exit 1 ;;
+  alle) norge; byer; bydeler; veier; baner; natur; verden; usa; fakta; terreng ;;
+  *) echo "bruk: build.sh [norge|bydeler|baner|natur|verden|<verdensdel>|usa|fakta|terreng|alle]" >&2; exit 1 ;;
 esac

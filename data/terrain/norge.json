@@ -15,6 +15,12 @@
       "license": "CC BY 4.0",
       "attribution": "© Kartverket",
       "url": "https://kartkatalog.geonorge.no/metadata/n1000-kartdata/aee42bb6-d0e9-4d70-86fe-6ea76c381055"
+    },
+    {
+      "name": "Jernbane – Banenettverk (jernbane)",
+      "license": "NLOD 1.0",
+      "attribution": "© Bane NOR",
+      "url": "https://kartkatalog.geonorge.no/metadata/jernbane-banenettverk/c3da3591-cded-4584-a4b1-bc61b7d1f4f2"
     }
   ],
   "regions": [
@@ -22,7 +28,8 @@
       "maps": ["norge/norge", "norge-natur/land", "norge-natur/fjord"],
       "unit": 20.0,
       "layers": ".cache/work/terreng-norge.geojson",
-      "roads": ".cache/work/terreng-norge-veier.geojson"
+      "roads": ".cache/work/terreng-norge-veier.geojson",
+      "rails": ".cache/work/terreng-norge-bane.geojson"
     }
   ]
 }
