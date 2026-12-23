@@ -21,7 +21,8 @@ sier hvilke kart hvert sett passer til.
   oppover, og hvert lag legger samme slør over kartet. Høyere land dekkes av
   flere lag og blir mørkere i lyst utseende og lysere i mørkt.
 - **Hvor grovt.** Høydemodellen jevnes ut før kurvene trekkes: 400 meter i
-  Norge, 3 km i Europa, 6 km i Asia og 5 km i de andre verdensdelene. Flekker
+  Norge, 3 km i Europa, 6 km i Asia, 5 km i de andre verdensdelene og 12 km
+  på kartet over hele verden. Flekker
   og hull som er mindre enn noen få slike ruter, er tatt bort.
 - **Is regnes som land.** Grønland har høyden til isen.
 
@@ -52,6 +53,10 @@ nok til å kjenne seg igjen og lar kartet være enkelt.
   verdensdeler, så rangen bestemmer: den øverste rangen (3) er hovedveier,
   og resten går til og med rang 6. Enda mindre veier blir et tett nett i den
   målestokken. Veiene er forenklet like grovt som høydelagene.
+- **Hele verden.** Kartet med havene har bare veiene med den øverste
+  rangen, og ingen av dem er hovedveier. I den målestokken dekker de
+  landet og tar blikket fra havene, så de vises bare når spilleren velger
+  alle veiene.
 - **Ferjer er ikke med.** En vei slutter ved kaia og fortsetter på den andre
   siden.
 - **Broer og tunneler er veier.** Derfor klippes ikke veiene i Norge mot

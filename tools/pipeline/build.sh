@@ -68,6 +68,9 @@ projeksjon() {
     # USA har projeksjonen til «US National Atlas», som viser alle de 50
     # delstatene der de ligger.
     usa) laea 45 -100 ;;
+    # Hele verden i Equal Earth. Med 11 grader øst midt på ligger klippet i
+    # Beringstredet, og verken Russland eller Alaska deles.
+    verden) echo "+proj=eqearth +lon_0=11 +ellps=WGS84 +units=m +no_defs" ;;
     # Bykartene har sentrum i byen, så nord er opp.
     oslo | oslo-2028) laea 59.9 10.8 ;;
     bergen) laea 60.35 5.4 ;;
@@ -85,6 +88,7 @@ utsnitt() {
     sor-amerika) echo -3600000,-4000000,3000000,3950000 ;;
     oseania) echo -4300000,-3700000,4400000,3700000 ;;
     usa) echo -6050000,-3000000,3350000,4650000 ;;
+    verden) echo -17300000,-8450000,17300000,8450000 ;;
   esac
 }
 
@@ -345,6 +349,53 @@ natur() {
     -clean \
     -each 'rank=this.area/1e6' \
     -o "$work/natur-fjord.topojson" format=topojson no-quantization
+}
+
+# Havene i verden på ett kart: verdenshavene, randhavene og de største
+# buktene. Flatene er Natural Earths, slått sammen til enhetene i
+# data/datasets/hav.json av hav.py. Landene er bakgrunn.
+hav() {
+  local marine="$src/ne_marine/ne_10m_geography_marine_polys.shp" proj
+  proj="$(projeksjon verden)"
+  # Arealet regnes på kula, før projeksjon. hav.py leser naboskapet mellom
+  # flatene av buene de deler.
+  "$ms" "$marine" \
+    -each 'km2 = this.area / 1e6' \
+    -filter-fields ne_id,name,featurecla,wikidataid,km2 \
+    -o "$work/hav-kilde.topojson" format=topojson no-quantization
+  (cd "$root" && tools/pipeline/hav.py)
+
+  # Kilden er klippet ved datolinjen, og den ligger inne på dette kartet.
+  # Flatene slås derfor sammen etter projeksjonen, så Russland, Fiji og
+  # Stillehavet blir hele. Øyer under 300 km² blir borte.
+  "$ms" "$ne" \
+    -each 'code = ISO_A2_EH == "AX" ? "FI" : (ADM0_A3 == "USG" ? "CU" : (ISO_A2_EH == "-99" ? ADM0_A3 : ISO_A2_EH)), name = NAME' \
+    -proj "$proj" \
+    -dissolve code copy-fields=name \
+    -filter-islands min-area=300000000 \
+    -each 'kind="context", parent="", parent_name=""' \
+    -filter-fields kind,code,name,parent,parent_name \
+    -o "$work/hav-land.geojson"
+  "$ms" "$marine" \
+    -filter-fields ne_id \
+    -join "$work/hav-tabell.csv" keys=ne_id,ne_id string-fields=code,name,name_en,alt,parent,parent_name,parent_name_en \
+    -filter '!!code' \
+    -proj "$proj" \
+    -dissolve code copy-fields=name,name_en,alt,parent,parent_name,parent_name_en \
+    -each 'kind="unit", water=true' \
+    -o "$work/hav-flater.geojson"
+
+  # Hav og land forenkles sammen, så kysten blir lik på begge sider. Landet
+  # går foran der de to kildene ikke er enige om kysten. Hullene etter
+  # øyene som er tatt bort, fylles med havet rundt.
+  "$ms" -i "$work/hav-land.geojson" "$work/hav-flater.geojson" combine-files \
+    -merge-layers force name=map \
+    -clean overlap-rule=min-id gap-fill-area=300000000 \
+    -simplify interval=3000 keep-shapes \
+    -clean overlap-rule=min-id gap-fill-area=300000000 \
+    -filter-slivers min-area=50000000 remove-empty \
+    -each 'rank=this.area/1e6' \
+    -o "$work/hav-verden.topojson" format=topojson no-quantization
 }
 
 # Bydelene i de største byene, med ett kart per by. Flatene er Kartverkets
@@ -688,14 +739,16 @@ terreng_bydeler() {
   terreng_by stavanger
 }
 
-# Ett kart i verdensmålestokk: høyde fra ETOPO 2022, tettbebyggelse og veier
-# fra Natural Earth. Lagene dekker enhetene på kartet og ikke landene rundt.
-#   $1 kart, $2 rutestørrelse i høydemodellen i meter, som styrer hvor grovt
-#   lagene tegnes, $3 rutenett i meter, deretter nivåene i høydelagene
-terreng_ne() {
-  local name="$1" cell="$2" grid="$3" level
-  shift 3
-  "$ms" "$work/$name.topojson" -filter 'kind=="unit"' -dissolve \
+# Ett utsnitt av verden: høyde fra ETOPO 2022, tettbebyggelse og veier fra
+# Natural Earth.
+#   $1 utsnitt, $2 kartet lagene klippes mot, $3 uttrykket som velger
+#   landet på det, $4 rangen hovedveiene har, $5 laveste rang en vei kan ha,
+#   $6 rutestørrelse i høydemodellen i meter, som styrer hvor grovt lagene
+#   tegnes, $7 rutenett i meter, deretter nivåene i høydelagene
+terreng_utsnitt() {
+  local name="$1" map="$2" land="$3" main="$4" rank="$5" cell="$6" grid="$7" level
+  shift 7
+  "$ms" "$map" -filter "$land" -dissolve \
     -o force "$work/terreng-$name-land.geojson"
   hoydeband "$name" "$src/etopo/ETOPO_2022_v1_60s_N90W180_surface.tif" \
     "$(projeksjon "$name")" "$(utsnitt "$name")" "$cell" "$@"
@@ -716,19 +769,30 @@ terreng_ne() {
   terrenglag "$name" tettsted "$((cell / 3))" "$((cell * cell))" "$grid" 'layer="urban"'
   terrengfil "$name" "$@" tettsted
   # Natural Earth gir hver vei en rang, der 3 er de viktigste. Slaget står
-  # bare for noen verdensdeler, så rangen bestemmer: rang 3 er hovedveier,
-  # og resten går til og med rang 6. Enda mindre veier blir et tett nett i
-  # denne målestokken. Ferjer er ikke med, og veiene klippes mot landet, så
-  # ingen vei ligger igjen på en øy kartet har tatt bort.
+  # bare for noen verdensdeler, så rangen bestemmer: veiene med rangen
+  # `main` er hovedveier, og resten går til og med `rank`. Enda mindre veier
+  # blir et tett nett i denne målestokken. Ferjer er ikke med, og veiene
+  # klippes mot landet, så ingen vei ligger igjen på en øy kartet har tatt
+  # bort.
   "$ms" "$src/ne_roads/ne_10m_roads.shp" \
-    -filter 'type.indexOf("Ferry") != 0 && scalerank <= 6' \
-    -each 'road = scalerank == 3 ? "main" : "minor"' \
+    -filter "type.indexOf(\"Ferry\") != 0 && scalerank <= $rank" \
+    -each "road = scalerank == $main ? \"main\" : \"minor\"" \
     -filter-fields road \
     -proj "$(projeksjon "$name")" \
     -clip bbox="$(utsnitt "$name")" \
     -clip "$work/terreng-$name-land.geojson" \
     -o force "$work/terreng-$name-veier-full.geojson"
   veilag "$name" "$work/terreng-$name-veier-full.geojson" "$cell" "$grid"
+}
+
+# Ett kart i verdensmålestokk med enheter på land. Lagene dekker enhetene
+# på kartet og ikke landene rundt. Rang 3 er hovedveier, og resten går til
+# og med rang 6.
+#   $1 kart, $2 rutestørrelse, $3 rutenett, deretter nivåene i høydelagene
+terreng_ne() {
+  local name="$1"
+  shift
+  terreng_utsnitt "$name" "$work/$name.topojson" 'kind=="unit"' 3 6 "$@"
 }
 
 # Verdensdelene. Europakartet viser minst og er finest, Asiakartet viser
@@ -748,7 +812,16 @@ terreng_usa() {
   terreng_ne usa 3000 200 500 1000 2000 3000
 }
 
-terreng() { terreng_norge; terreng_bydeler; terreng_verden; terreng_usa; }
+# Verdenskartet med havene. Det viser tre ganger så mye som Asiakartet, så
+# lagene er grovere. Bare de viktigste veiene er med, og ingen av dem er
+# hovedveier: i denne målestokken dekker de landet og tar blikket fra havene,
+# så de vises bare når spilleren ber om alle veiene.
+terreng_hav() {
+  terreng_utsnitt verden "$work/hav-verden.topojson" 'kind=="context"' 0 3 \
+    12000 500 500 1000 2000 4000
+}
+
+terreng() { terreng_norge; terreng_bydeler; terreng_verden; terreng_usa; terreng_hav; }
 
 # Tallene spillet viser om en forekomst når svaret er gitt. Kjøres etter
 # kartene, fordi den leser filene de skriver.
@@ -774,13 +847,14 @@ fakta() {
 
 case "${1:-alle}" in
   norge) norge ;;
-  europa | afrika | asia | oseania | verden | hovedsteder | byer | bydeler | natur | veier | baner | usa | fakta | terreng) "$1" ;;
+  europa | afrika | asia | oseania | verden | hovedsteder | byer | bydeler | natur | hav | veier | baner | usa | fakta | terreng) "$1" ;;
   nord-amerika) nord_amerika ;;
   sor-amerika) sor_amerika ;;
   terreng-norge) terreng_norge ;;
   terreng-bydeler) terreng_bydeler ;;
   terreng-verden) terreng_verden ;;
   terreng-usa) terreng_usa ;;
-  alle) norge; byer; bydeler; veier; baner; natur; verden; usa; fakta; terreng ;;
-  *) echo "bruk: build.sh [norge|bydeler|baner|natur|verden|<verdensdel>|usa|fakta|terreng|alle]" >&2; exit 1 ;;
+  terreng-hav) terreng_hav ;;
+  alle) norge; byer; bydeler; veier; baner; natur; verden; usa; hav; fakta; terreng ;;
+  *) echo "bruk: build.sh [norge|bydeler|baner|natur|verden|<verdensdel>|usa|hav|fakta|terreng|alle]" >&2; exit 1 ;;
 esac

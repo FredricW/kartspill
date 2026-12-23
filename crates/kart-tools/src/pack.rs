@@ -104,19 +104,17 @@ pub fn build(definition_path: &str, out_path: &str) -> Result<()> {
 
     // Nivå 1: grupper fra feltet `parent`.
     let parent_level = definition["parent_level"].as_object();
-    let mut parents: BTreeMap<String, String> = BTreeMap::new();
+    // Navnet på bokmål og engelsk. Uten `parent_name_en` er de like.
+    let mut parents: BTreeMap<String, [String; 2]> = BTreeMap::new();
     if parent_level.is_some() {
         for properties in units.values() {
-            parents.insert(
-                properties["parent"]
-                    .as_str()
-                    .unwrap_or_default()
-                    .to_string(),
-                properties["parent_name"]
-                    .as_str()
-                    .unwrap_or_default()
-                    .to_string(),
-            );
+            let name = |key: &str| properties[key].as_str().unwrap_or_default().to_string();
+            let nb = name("parent_name");
+            let en = match name("parent_name_en") {
+                en if en.is_empty() => nb.clone(),
+                en => en,
+            };
+            parents.insert(name("parent"), [nb, en]);
         }
         if let Some(expected) = definition["expect_parents"].as_u64() {
             ensure!(
@@ -160,7 +158,15 @@ pub fn build(definition_path: &str, out_path: &str) -> Result<()> {
                     .cloned()
                     .unwrap_or_else(|| source_name.to_string()),
             ),
-            None => (source_name.to_string(), source_name.to_string()),
+            // Kilden har ett navn, eller et eget på engelsk i `name_en`.
+            None => (
+                source_name.to_string(),
+                properties["name_en"]
+                    .as_str()
+                    .filter(|name| !name.is_empty())
+                    .unwrap_or(source_name)
+                    .to_string(),
+            ),
         };
         // `rename` i datasettet går foran kilden.
         let renamed = |language: &str, name: String| {
@@ -206,12 +212,12 @@ pub fn build(definition_path: &str, out_path: &str) -> Result<()> {
         let id = level_id("parent_level");
         let features = parents
             .iter()
-            .map(|(code, name)| Feature {
+            .map(|(code, [nb, en])| Feature {
                 entity: registry.id(&id, code),
                 code: code.clone(),
                 names: Names {
-                    nb: name.clone(),
-                    en: name.clone(),
+                    nb: nb.clone(),
+                    en: en.clone(),
                     alt: alt(code),
                 },
                 parent: None,
@@ -854,10 +860,15 @@ pub fn build(definition_path: &str, out_path: &str) -> Result<()> {
     Ok(())
 }
 
-/// Projeksjonen i en datasettdefinisjon: `{"utm": 33}` eller
-/// `{"laea": [breddegrad, lengdegrad]}`. Den må være den
-/// `tools/pipeline/build.sh` projiserer kartet med.
+/// Projeksjonen i en datasettdefinisjon: `{"utm": 33}`,
+/// `{"laea": [breddegrad, lengdegrad]}` eller `{"equal_earth": lengdegrad}`.
+/// Den må være den `tools/pipeline/build.sh` projiserer kartet med.
 fn projection(value: &Value) -> Option<Projection> {
+    if let Some(lon) = value["equal_earth"].as_f64() {
+        return (-180.0..=180.0)
+            .contains(&lon)
+            .then_some(Projection::EqualEarth { lon });
+    }
     if let Some(zone) = value["utm"].as_u64() {
         return (1..=60)
             .contains(&zone)
@@ -1537,6 +1548,27 @@ mod tests {
         assert_eq!(event.story.year, Some(1982));
         assert_eq!(event.story.precision, Precision::Near);
         assert_eq!(event.story.source.name, "Store norske leksikon");
+    }
+
+    #[test]
+    fn a_definition_names_its_projection() {
+        assert_eq!(
+            projection(&json!({"utm": 33})),
+            Some(Projection::Utm { zone: 33 })
+        );
+        assert_eq!(
+            projection(&json!({"laea": [53, 14]})),
+            Some(Projection::Laea {
+                lat: 53.0,
+                lon: 14.0
+            })
+        );
+        assert_eq!(
+            projection(&json!({"equal_earth": 11})),
+            Some(Projection::EqualEarth { lon: 11.0 })
+        );
+        assert_eq!(projection(&json!({"equal_earth": 190})), None);
+        assert_eq!(projection(&json!({"mercator": 0})), None);
     }
 
     #[test]

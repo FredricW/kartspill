@@ -2,6 +2,8 @@
 //! kartet og lengde- og breddegraden. Kartenheter er meter i projeksjonen,
 //! med y nedover, altså motsatt av nord.
 
+use std::f64::consts::PI;
+
 use serde::{Deserialize, Serialize};
 
 /// Store halvakse i meter. GRS80 og WGS84 har den samme.
@@ -18,6 +20,10 @@ pub enum Projection {
     /// Lamberts flatetro asimutalprojeksjon på WGS84, med sentrum i
     /// `lat` og `lon` i grader.
     Laea { lat: f64, lon: f64 },
+    /// Equal Earth på WGS84: hele verden på ett flatetro kart, med
+    /// lengdegraden `lon` i grader midt på. Kartet er klippet 180 grader
+    /// fra den.
+    EqualEarth { lon: f64 },
 }
 
 impl Projection {
@@ -25,7 +31,7 @@ impl Projection {
     pub fn central_meridian(&self) -> f64 {
         match *self {
             Self::Utm { zone } => zone as f64 * 6.0 - 183.0,
-            Self::Laea { lon, .. } => lon,
+            Self::Laea { lon, .. } | Self::EqualEarth { lon } => lon,
         }
     }
 
@@ -35,6 +41,7 @@ impl Projection {
         let [x, y] = match *self {
             Self::Utm { .. } => Mercator::new().forward(east, lat.to_radians()),
             Self::Laea { lat: center, .. } => Laea::new(center).forward(east, lat.to_radians()),
+            Self::EqualEarth { .. } => EqualEarth::new().forward(east, lat.to_radians()),
         };
         [x as f32, -y as f32]
     }
@@ -45,6 +52,7 @@ impl Projection {
         let [east, lat] = match *self {
             Self::Utm { .. } => Mercator::new().inverse(x, y),
             Self::Laea { lat: center, .. } => Laea::new(center).inverse(x, y),
+            Self::EqualEarth { .. } => EqualEarth::new().inverse(x, y),
         };
         [
             self.central_meridian() + east.to_degrees(),
@@ -184,23 +192,101 @@ impl Laea {
         let (x, y) = (x / self.d, y * self.d);
         let rho = x.hypot(y);
         if rho < 1e-9 {
-            return [0.0, self.geodetic(sin_center.asin())];
+            return [0.0, geodetic(self.e, sin_center.asin())];
         }
         let c = 2.0 * (rho / (2.0 * self.radius)).min(1.0).asin();
         let authalic = (c.cos() * sin_center + y * c.sin() * cos_center / rho).asin();
         let east = (x * c.sin()).atan2(rho * cos_center * c.cos() - y * sin_center * c.sin());
-        [east, self.geodetic(authalic)]
+        [east, geodetic(self.e, authalic)]
+    }
+}
+
+/// Equal Earth på ellipsoiden, etter Šavrič, Patterson og Jenny (2018).
+/// Kartet er en bue med flate poler, og polene er streker og ikke punkter.
+struct EqualEarth {
+    e: f64,
+    /// q ved polen.
+    q_pole: f64,
+    /// Radien til kula med samme areal som ellipsoiden.
+    radius: f64,
+}
+
+/// Koeffisientene i polynomet som gir avstanden fra ekvator.
+const EQUAL_EARTH: [f64; 4] = [1.340_264, -0.081_106, 0.000_893, 0.003_796];
+/// Den største verdien hjelpevinkelen kan ha. Den når den ved polene.
+const EQUAL_EARTH_POLE: f64 = std::f64::consts::FRAC_PI_3;
+
+impl EqualEarth {
+    fn new() -> Self {
+        let e = (WGS84_FLATTENING * (2.0 - WGS84_FLATTENING)).sqrt();
+        let q_pole = q(e, 1.0);
+        Self {
+            e,
+            q_pole,
+            radius: A * (q_pole / 2.0).sqrt(),
+        }
     }
 
-    /// Breddegraden for en flatetro breddegrad.
-    fn geodetic(&self, authalic: f64) -> f64 {
-        let e2 = self.e * self.e;
-        let (e4, e6) = (e2 * e2, e2 * e2 * e2);
-        authalic
-            + (e2 / 3.0 + 31.0 * e4 / 180.0 + 517.0 * e6 / 5040.0) * (2.0 * authalic).sin()
-            + (23.0 * e4 / 360.0 + 251.0 * e6 / 3780.0) * (4.0 * authalic).sin()
-            + (761.0 * e6 / 45360.0) * (6.0 * authalic).sin()
+    /// Avstanden fra ekvator for hjelpevinkelen, og hvor fort den vokser.
+    fn north(angle: f64) -> (f64, f64) {
+        let [a1, a2, a3, a4] = EQUAL_EARTH;
+        let square = angle * angle;
+        let sixth = square * square * square;
+        (
+            angle * (a1 + a2 * square + sixth * (a3 + a4 * square)),
+            a1 + 3.0 * a2 * square + sixth * (7.0 * a3 + 9.0 * a4 * square),
+        )
     }
+
+    /// `east` er lengdegraden fra midten av kartet. Alt er i radianer.
+    fn forward(&self, east: f64, lat: f64) -> [f64; 2] {
+        // Lengdegrader på den andre siden av klippet hører til motsatt kant.
+        // Selve klippet er begge kantene, og blir stående der det er.
+        let east = if east.abs() > PI + 1e-9 {
+            (east + PI).rem_euclid(2.0 * PI) - PI
+        } else {
+            east
+        };
+        let sin = (q(self.e, lat.sin()) / self.q_pole).clamp(-1.0, 1.0);
+        let angle = (3f64.sqrt() / 2.0 * sin).asin();
+        let (north, slope) = Self::north(angle);
+        [
+            self.radius * 2.0 * 3f64.sqrt() * east * angle.cos() / (3.0 * slope),
+            self.radius * north,
+        ]
+    }
+
+    /// Et sted utenfor kartet gir det nærmeste stedet på kanten.
+    fn inverse(&self, x: f64, y: f64) -> [f64; 2] {
+        let pole = Self::north(EQUAL_EARTH_POLE).0;
+        let north = (y / self.radius).clamp(-pole, pole);
+        // Newtons metode. Avstanden fra ekvator er nesten rett i vinkelen,
+        // så noen få runder holder.
+        let mut angle = north / EQUAL_EARTH[0];
+        for _ in 0..12 {
+            let (value, slope) = Self::north(angle);
+            let step = (value - north) / slope;
+            angle -= step;
+            if step.abs() < 1e-12 {
+                break;
+            }
+        }
+        let angle = angle.clamp(-EQUAL_EARTH_POLE, EQUAL_EARTH_POLE);
+        let slope = Self::north(angle).1;
+        let east = 3.0 * (x / self.radius) * slope / (2.0 * 3f64.sqrt() * angle.cos());
+        let authalic = (2.0 * angle.sin() / 3f64.sqrt()).clamp(-1.0, 1.0).asin();
+        [east.clamp(-PI, PI), geodetic(self.e, authalic)]
+    }
+}
+
+/// Breddegraden for en flatetro breddegrad.
+fn geodetic(e: f64, authalic: f64) -> f64 {
+    let e2 = e * e;
+    let (e4, e6) = (e2 * e2, e2 * e2 * e2);
+    authalic
+        + (e2 / 3.0 + 31.0 * e4 / 180.0 + 517.0 * e6 / 5040.0) * (2.0 * authalic).sin()
+        + (23.0 * e4 / 360.0 + 251.0 * e6 / 3780.0) * (4.0 * authalic).sin()
+        + (761.0 * e6 / 45360.0) * (6.0 * authalic).sin()
 }
 
 /// Snyders q for sinus til en breddegrad: arealet fra ekvator, skalert.
@@ -255,12 +341,56 @@ mod tests {
                 lat: 53.0,
                 lon: 14.0,
             },
+            Projection::EqualEarth { lon: 11.0 },
         ] {
             let oslo = projection.to_map(10.75, 59.91);
             let bergen = projection.to_map(5.32, 60.39);
             let meters = projection.distance(oslo, bergen);
             assert!((meters - 305_000.0).abs() < 2_000.0, "{meters}");
             assert!(projection.distance(oslo, oslo) < 1.0);
+        }
+    }
+
+    #[test]
+    fn equal_earth_matches_proj_across_the_world() {
+        check(
+            Projection::EqualEarth { lon: 0.0 },
+            &[
+                (0.0, 0.0, 0.0, 0.0),
+                (10.75, 59.91, 777_396.694, 6_916_284.168),
+                (-150.0, -45.0, -12_327_062.291, -5_466_867.760),
+                (179.0, 80.0, 10_585_770.167, 8_205_603.096),
+                (-70.0, -89.0, -3_974_824.951, -8_391_009.942),
+                (100.0, 23.5, 9_201_111.357, 2_976_483.337),
+            ],
+        );
+        // Med 11 grader øst midt på ligger klippet i Beringstredet, og det
+        // som er vest for det havner på høyre kant.
+        let shifted = Projection::EqualEarth { lon: 11.0 };
+        check(
+            shifted,
+            &[
+                (10.75, 59.91, -18_078.993, 6_916_284.168),
+                (-150.0, -45.0, -13_231_046.859, -5_466_867.760),
+                (170.0, -60.0, 11_487_954.093, -6_924_035.138),
+            ],
+        );
+        let [x, y] = shifted.to_map(-170.0, 10.0);
+        assert!((x as f64 - 17_024_658.540).abs() < 2.0 && (-y as f64 - 1_281_605.510).abs() < 1.0);
+        // Klippet selv er både venstre og høyre kant. En strek langs en
+        // breddegrad går fra den ene til den andre uten å hoppe tilbake.
+        let (left, right) = (shifted.to_map(-169.0, 40.0), shifted.to_map(191.0, 40.0));
+        assert!(left[0] < -1.3e7 && right[0] > 1.3e7, "{left:?} {right:?}");
+    }
+
+    #[test]
+    fn a_spot_outside_the_world_is_moved_to_its_edge() {
+        let projection = Projection::EqualEarth { lon: 11.0 };
+        // Hjørnene av skjermen ligger utenfor kartet når hele verden vises.
+        for point in [[-2.0e7, -1.0e7], [2.0e7, 1.0e7], [0.0, -9.5e6]] {
+            let [lon, lat] = projection.to_geo(point);
+            assert!((-169.0..=191.0).contains(&lon), "{lon}");
+            assert!((-90.0..=90.0).contains(&lat), "{lat}");
         }
     }
 

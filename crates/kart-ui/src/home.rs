@@ -43,6 +43,8 @@ pub(crate) enum Theme {
     Capitals,
     /// Landene, spurt etter med flagget.
     Flags,
+    /// Verdenshavene og randhavene på et kart over hele verden.
+    Seas,
     /// Delstatene i et land, med ett kart per land. USA er det eneste landet
     /// foreløpig, så tittelen på flisen sier det.
     States,
@@ -67,7 +69,13 @@ impl Theme {
         Self::Stations,
         Self::Route,
     ];
-    const WORLD: [Self; 4] = [Self::Countries, Self::Capitals, Self::Flags, Self::States];
+    const WORLD: [Self; 5] = [
+        Self::Countries,
+        Self::Capitals,
+        Self::Flags,
+        Self::Seas,
+        Self::States,
+    ];
 
     /// Temaet med de samme brettene spurt etter med navn, for et tema som
     /// spør med flagg eller våpen.
@@ -117,6 +125,7 @@ impl Theme {
             crate::STATION_LEVEL | crate::RAILWAY_LEVEL => Self::Stations,
             "land" => Self::Countries,
             "hovedstad" => Self::Capitals,
+            "hav" | "verdenshav" => Self::Seas,
             "delstat" => Self::States,
             _ => match board.id.split('-').next()? {
                 "fjorder" => Self::Fjords,
@@ -148,6 +157,7 @@ impl Theme {
             Self::Route => lang.pick("Vei", "Road"),
             Self::Countries => lang.pick("Land", "Countries"),
             Self::Capitals => lang.pick("Hovedsteder", "Capitals"),
+            Self::Seas => lang.pick("Hav", "Seas"),
             Self::States => lang.pick("Delstater i USA", "US states"),
         }
     }
@@ -181,6 +191,7 @@ impl Theme {
             Self::Route => &icon::ROUTE,
             Self::Countries => &icon::COUNTRIES,
             Self::Capitals => &icon::CAPITALS,
+            Self::Seas => &icon::SEAS,
             Self::States => &icon::STATES,
         }
     }
@@ -206,6 +217,7 @@ impl Theme {
             Self::Route => (0xf7768e, 0xc23a50),
             Self::Countries => (0x9ece6a, 0x2f7d3a),
             Self::Capitals => (0xff86d0, 0xb02a86),
+            Self::Seas => (0x66c2ff, 0x0b63a6),
             Self::States => (0x5fb3ff, 0x1565c0),
         };
         let hex: u32 = if dark { in_dark } else { in_light };
