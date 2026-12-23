@@ -11,6 +11,8 @@ mkdir -p "$work"
 
 utm33='+proj=utm +zone=33 +ellps=GRS80 +units=m +no_defs'
 ne="$src/ne/ne_10m_admin_0_countries_swe.shp"
+# Delstater og provinser, i utgaven der de store innsjøene er skåret ut.
+ne1="$src/ne_admin1_lakes/ne_10m_admin_1_states_provinces_lakes.shp"
 
 norge() {
   local gdb
@@ -63,6 +65,9 @@ projeksjon() {
     nord-amerika) laea 42 -96 ;;
     sor-amerika) laea -21 -60 ;;
     oseania) laea -17 152 ;;
+    # USA har projeksjonen til «US National Atlas», som viser alle de 50
+    # delstatene der de ligger.
+    usa) laea 45 -100 ;;
     # Bykartene har sentrum i byen, så nord er opp.
     oslo | oslo-2028) laea 59.9 10.8 ;;
     bergen) laea 60.35 5.4 ;;
@@ -79,6 +84,7 @@ utsnitt() {
     nord-amerika) echo -4500000,-4300000,4900000,4700000 ;;
     sor-amerika) echo -3600000,-4000000,3000000,3950000 ;;
     oseania) echo -4300000,-3700000,4400000,3700000 ;;
+    usa) echo -6050000,-3000000,3350000,4650000 ;;
   esac
 }
 
@@ -161,6 +167,68 @@ oseania() {
 }
 
 verden() { europa; afrika; asia; nord_amerika; sor_amerika; oseania; hovedsteder; }
+
+# Delstatene eller provinsene i ett land, fra Natural Earths lag for første
+# forvaltningsnivå. Landene rundt er bakgrunn det ikke kan trykkes på. De
+# kommer fra samme lag, så grensen mot naboene passer, og de store innsjøene
+# er skåret ut av både landet og naboene.
+#
+# Et nytt land trenger en linje i `projeksjon` og `utsnitt`, et kall hit og en
+# definisjon i data/datasets. Koden til en enhet er ISO 3166-2, som «US-CA».
+#   $1 kart, $2 landkode (ISO 3166-1), $3 filter (mapshaper-uttrykk) som
+#   velger flatene i nærheten, $4 forenkling i meter
+delstater() {
+  local name="$1" land="$2" filter="$3" interval="$4" min=4000000
+  "$ms" "$ne1" \
+    -filter "$filter" \
+    -each "kind = iso_a2 == '$land' ? 'unit' : 'context', code = kind == 'unit' ? iso_3166_2 : iso_a2, name = kind == 'unit' ? name : admin" \
+    -proj "$(projeksjon "$name")" \
+    -clip bbox="$(utsnitt "$name")" \
+    -dissolve code copy-fields=kind,name \
+    -o "$work/$name-alle.geojson"
+  # Arealet til faktaene, før småøyene fjernes og flatene forenkles. Kartet
+  # er flatetro, så arealet kan måles rett i det.
+  "$ms" "$work/$name-alle.geojson" \
+    -filter 'kind == "unit"' \
+    -each 'km2 = this.area / 1e6' \
+    -filter-fields code,name,km2 \
+    -o "$work/$name-areal.csv"
+
+  # Småøyer fjernes, men den største delen av hver enhet beholdes.
+  "$ms" "$work/$name-alle.geojson" \
+    -filter-islands min-area=$min \
+    -o "$work/$name-store.geojson"
+  "$ms" "$work/$name-alle.geojson" \
+    -explode \
+    -each 'area = this.area' \
+    -sort area descending \
+    -uniq code \
+    -filter "area < $min" \
+    -erase "$work/$name-store.geojson" \
+    -o "$work/$name-sma.geojson"
+
+  "$ms" -i "$work/$name-store.geojson" "$work/$name-sma.geojson" combine-files \
+    -merge-layers force name=map \
+    -dissolve code copy-fields=kind,name \
+    -simplify interval="$interval" keep-shapes \
+    -each 'parent="", parent_name=""' \
+    -filter-fields kind,code,name,parent,parent_name \
+    -clean \
+    -o "$work/$name.topojson" format=topojson no-quantization
+}
+
+# USA: de 50 delstatene og Washington D.C., med Alaska og Hawaii der de
+# ligger. Valgene står i data/datasets/POLICY-usa.md.
+usa() {
+  # Naboene er Amerika nord for ekvator og Russland lengst i øst.
+  delstater usa US 'this.bounds[0] < -50 && this.bounds[3] > 5 || iso_a2 == "RU" && this.bounds[2] > 150' 1500
+  # Delstatshovedstedene til faktaene.
+  "$ms" "$src/ne_places/ne_10m_populated_places.shp" \
+    -filter 'ADM0_A3 == "USA" && FEATURECLA == "Admin-1 capital"' \
+    -filter-fields NAME,ADM1NAME \
+    -o "$work/usa-hovedsteder.csv"
+  (cd "$root" && tools/pipeline/fakta.py usa)
+}
 
 # Hovedstedene, projisert til hvert verdensdelskart.
 hovedsteder() {
@@ -620,56 +688,67 @@ terreng_bydeler() {
   terreng_by stavanger
 }
 
-# Verdensdelene: høyde fra ETOPO 2022, tettbebyggelse og veier fra Natural
-# Earth.
+# Ett kart i verdensmålestokk: høyde fra ETOPO 2022, tettbebyggelse og veier
+# fra Natural Earth. Lagene dekker enhetene på kartet og ikke landene rundt.
+#   $1 kart, $2 rutestørrelse i høydemodellen i meter, som styrer hvor grovt
+#   lagene tegnes, $3 rutenett i meter, deretter nivåene i høydelagene
+terreng_ne() {
+  local name="$1" cell="$2" grid="$3" level
+  shift 3
+  "$ms" "$work/$name.topojson" -filter 'kind=="unit"' -dissolve \
+    -o force "$work/terreng-$name-land.geojson"
+  hoydeband "$name" "$src/etopo/ETOPO_2022_v1_60s_N90W180_surface.tif" \
+    "$(projeksjon "$name")" "$(utsnitt "$name")" "$cell" "$@"
+  for level in "$@"; do
+    hoydelag "$name" "$level"
+    terrenglag "$name" "$level" "$((cell * 3 / 5))" "$((4 * cell * cell))" "$grid" \
+      "layer=\"elevation\", min=$level"
+  done
+  # Bare storbyene synes i denne målestokken. Mindre byer blir prikker som
+  # støyer mer enn de hjelper.
+  rm -f "$work/terreng-$name-tettsted-full.geojson"
+  "$ms" "$src/ne_urban/ne_10m_urban_areas.shp" \
+    -filter 'area_sqkm >= 100' \
+    -proj "$(projeksjon "$name")" \
+    -clip bbox="$(utsnitt "$name")" \
+    -dissolve \
+    -o "$work/terreng-$name-tettsted-full.geojson"
+  terrenglag "$name" tettsted "$((cell / 3))" "$((cell * cell))" "$grid" 'layer="urban"'
+  terrengfil "$name" "$@" tettsted
+  # Natural Earth gir hver vei en rang, der 3 er de viktigste. Slaget står
+  # bare for noen verdensdeler, så rangen bestemmer: rang 3 er hovedveier,
+  # og resten går til og med rang 6. Enda mindre veier blir et tett nett i
+  # denne målestokken. Ferjer er ikke med, og veiene klippes mot landet, så
+  # ingen vei ligger igjen på en øy kartet har tatt bort.
+  "$ms" "$src/ne_roads/ne_10m_roads.shp" \
+    -filter 'type.indexOf("Ferry") != 0 && scalerank <= 6' \
+    -each 'road = scalerank == 3 ? "main" : "minor"' \
+    -filter-fields road \
+    -proj "$(projeksjon "$name")" \
+    -clip bbox="$(utsnitt "$name")" \
+    -clip "$work/terreng-$name-land.geojson" \
+    -o force "$work/terreng-$name-veier-full.geojson"
+  veilag "$name" "$work/terreng-$name-veier-full.geojson" "$cell" "$grid"
+}
+
+# Verdensdelene. Europakartet viser minst og er finest, Asiakartet viser
+# mest.
 terreng_verden() {
-  local name cell grid level
-  for name in europa afrika asia nord-amerika sor-amerika oseania; do
-    # Rutestørrelsen i høydemodellen styrer hvor grovt lagene tegnes.
-    # Europakartet viser minst og er finest, Asiakartet viser mest.
-    case "$name" in
-      europa) cell=3000 grid=200 ;;
-      asia) cell=6000 grid=400 ;;
-      *) cell=5000 grid=400 ;;
-    esac
-    "$ms" "$work/$name.topojson" -filter 'kind=="unit"' -dissolve \
-      -o force "$work/terreng-$name-land.geojson"
-    hoydeband "$name" "$src/etopo/ETOPO_2022_v1_60s_N90W180_surface.tif" \
-      "$(projeksjon "$name")" "$(utsnitt "$name")" "$cell" 500 1000 2000 4000
-    for level in 500 1000 2000 4000; do
-      hoydelag "$name" "$level"
-      terrenglag "$name" "$level" "$((cell * 3 / 5))" "$((4 * cell * cell))" "$grid" \
-        "layer=\"elevation\", min=$level"
-    done
-    # Bare storbyene synes i denne målestokken. Mindre byer blir prikker som
-    # støyer mer enn de hjelper.
-    rm -f "$work/terreng-$name-tettsted-full.geojson"
-    "$ms" "$src/ne_urban/ne_10m_urban_areas.shp" \
-      -filter 'area_sqkm >= 100' \
-      -proj "$(projeksjon "$name")" \
-      -clip bbox="$(utsnitt "$name")" \
-      -dissolve \
-      -o "$work/terreng-$name-tettsted-full.geojson"
-    terrenglag "$name" tettsted "$((cell / 3))" "$((cell * cell))" "$grid" 'layer="urban"'
-    terrengfil "$name" 500 1000 2000 4000 tettsted
-    # Natural Earth gir hver vei en rang, der 3 er de viktigste. Slaget står
-    # bare for noen verdensdeler, så rangen bestemmer: rang 3 er hovedveier,
-    # og resten går til og med rang 6. Enda mindre veier blir et tett nett i
-    # denne målestokken. Ferjer er ikke med, og veiene klippes mot landet, så
-    # ingen vei ligger igjen på en øy kartet har tatt bort.
-    "$ms" "$src/ne_roads/ne_10m_roads.shp" \
-      -filter 'type.indexOf("Ferry") != 0 && scalerank <= 6' \
-      -each 'road = scalerank == 3 ? "main" : "minor"' \
-      -filter-fields road \
-      -proj "$(projeksjon "$name")" \
-      -clip bbox="$(utsnitt "$name")" \
-      -clip "$work/terreng-$name-land.geojson" \
-      -o force "$work/terreng-$name-veier-full.geojson"
-    veilag "$name" "$work/terreng-$name-veier-full.geojson" "$cell" "$grid"
+  local name
+  terreng_ne europa 3000 200 500 1000 2000 4000
+  terreng_ne asia 6000 400 500 1000 2000 4000
+  for name in afrika nord-amerika sor-amerika oseania; do
+    terreng_ne "$name" 5000 400 500 1000 2000 4000
   done
 }
 
-terreng() { terreng_norge; terreng_bydeler; terreng_verden; }
+# USA: like fint som Europa, for spilleren går nær de små delstatene. Det
+# øverste trinnet er 3000 meter, som viser de høyeste fjellene i vest.
+terreng_usa() {
+  terreng_ne usa 3000 200 500 1000 2000 3000
+}
+
+terreng() { terreng_norge; terreng_bydeler; terreng_verden; terreng_usa; }
 
 # Tallene spillet viser om en forekomst når svaret er gitt. Kjøres etter
 # kartene, fordi den leser filene de skriver.
@@ -695,12 +774,13 @@ fakta() {
 
 case "${1:-alle}" in
   norge) norge ;;
-  europa | afrika | asia | oseania | verden | hovedsteder | byer | bydeler | natur | veier | baner | fakta | terreng) "$1" ;;
+  europa | afrika | asia | oseania | verden | hovedsteder | byer | bydeler | natur | veier | baner | usa | fakta | terreng) "$1" ;;
   nord-amerika) nord_amerika ;;
   sor-amerika) sor_amerika ;;
   terreng-norge) terreng_norge ;;
   terreng-bydeler) terreng_bydeler ;;
   terreng-verden) terreng_verden ;;
-  alle) norge; byer; bydeler; veier; baner; natur; verden; fakta; terreng ;;
-  *) echo "bruk: build.sh [norge|bydeler|baner|natur|verden|<verdensdel>|fakta|terreng|alle]" >&2; exit 1 ;;
+  terreng-usa) terreng_usa ;;
+  alle) norge; byer; bydeler; veier; baner; natur; verden; usa; fakta; terreng ;;
+  *) echo "bruk: build.sh [norge|bydeler|baner|natur|verden|<verdensdel>|usa|fakta|terreng|alle]" >&2; exit 1 ;;
 esac

@@ -564,11 +564,23 @@ pub(crate) static CAPITALS: Icon = Icon::new(
     ],
 );
 
+/// Et land delt i delstater, med én av dem uthevet.
+pub(crate) static STATES: Icon = Icon::new(
+    BOX,
+    &[
+        Part::Area(
+            "M7 20H36l4 3 4-1 2 4 4-2 5-5 3-3 1 3-3 5-1 5-2 4-2 4-2 4 3 7-2 2-3-7-6 0-4 2-4 6-3-5-4-3-4 0-7-2-6-8-2-7z",
+        ),
+        Part::Solid("M22 31H38V44.5L37 45 33 51 30 46 26 43H22z"),
+        Part::Line("M22 20V43M38 21.5V44.5M8.500 31H38M38 33H53"),
+    ],
+);
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    const ALL: [&Icon; 18] = [
+    const ALL: [&Icon; 19] = [
         &BACK,
         &SWAP,
         &SETTINGS,
@@ -587,6 +599,7 @@ mod tests {
         &LANDMARKS,
         &COUNTRIES,
         &CAPITALS,
+        &STATES,
     ];
 
     #[test]

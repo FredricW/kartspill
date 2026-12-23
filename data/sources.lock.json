@@ -143,6 +143,18 @@
     "sha256": "72e220b4f05acef255a957b54b18eec031019b0a2a153aca8842fb0631937b59",
     "retrieved": "2026-12-13"
   },
+  "ne_admin1_lakes.zip": {
+    "url": "https://naciscdn.org/naturalearth/10m/cultural/ne_10m_admin_1_states_provinces_lakes.zip",
+    "license": "Fritt, Natural Earth 5.1.2 (filen er merket 5.1.1)",
+    "sha256": "7c41f8aa2827c6cfbd458faff584119bb3a628047f0c4b45cff5fa071cc8a11b",
+    "retrieved": "2026-12-13"
+  },
+  "census/NST-EST2025-ALLDATA.csv": {
+    "url": "https://www2.census.gov/programs-surveys/popest/datasets/2020-2025/state/totals/NST-EST2025-ALLDATA.csv",
+    "license": "Fritt, U.S. Census Bureau, Population Division",
+    "sha256": "92188e29cb0a67dcf95afa7d6c47359409782f086478b70ea4128eb70e223ca9",
+    "retrieved": "2026-12-13"
+  },
   "banenettverk.zip": {
     "url": "https://nedlasting.geonorge.no/geonorge/Samferdsel/Banenettverk/FGDB/Samferdsel_0000_Norge_25833_Banenettverk_FGDB.zip (utgaven fra 6. mars 2025)",
     "license": "NLOD 1.0, © Bane NOR",
