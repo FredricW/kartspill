@@ -11,9 +11,10 @@ use kart_core::game::{Clue, Mode, SessionConfig};
 use kart_core::pack::{Board, Pack, Section};
 
 use crate::icon::{self, Icon};
+use crate::power::Filtered;
 use crate::text::Lang;
 use crate::theme::{self, Palette};
-use crate::{App, Choice, Column, best_key, brand, chip, has_places, motion, playable, switch};
+use crate::{App, Choice, Column, brand, chip, has_places, motion, playable, power, switch};
 
 /// Det et brett handler om. Hvert tema har en flis på forsiden.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -350,7 +351,13 @@ impl App {
         let mut rows: Vec<Row> = self
             .boards(theme)
             .into_iter()
-            .map(|(pack_index, board_index)| {
+            .filter_map(|(pack_index, board_index)| {
+                // Et brett filteret gjør for lite, står ikke på siden.
+                let kept = match self.filtered(pack_index, board_index) {
+                    Filtered::Whole => None,
+                    Filtered::Part(kept) => Some(kept.len()),
+                    Filtered::TooFew => return None,
+                };
                 let pack = &self.packs[pack_index];
                 let board = &pack.boards[board_index];
                 let what = match theme {
@@ -376,12 +383,20 @@ impl App {
                     choices: 4,
                     strict_spelling: false,
                 };
-                let best = self.settings.best.get(&best_key(pack, &config));
-                Row {
+                let best = self
+                    .settings
+                    .best
+                    .get(&self.record_key(pack_index, &config));
+                let all = board.features.len();
+                let count = match kept {
+                    Some(kept) => format!("{kept} {} {all}", lang.pick("av", "of")),
+                    None => all.to_string(),
+                };
+                Some(Row {
                     pack: pack_index,
                     board: board_index,
                     title: lang.name(&board.name).to_string(),
-                    note: format!("{} {}", board.features.len(), what.to_lowercase()),
+                    note: format!("{count} {}", what.to_lowercase()),
                     best: best.map(|(right, total)| {
                         format!("{} {right}/{total}", lang.pick("Beste", "Best"))
                     }),
@@ -389,7 +404,7 @@ impl App {
                         .group
                         .as_ref()
                         .map(|group| lang.name(group).to_string()),
-                }
+                })
             })
             .collect();
         // Gruppene står i alfabetisk rekkefølge, uansett rekkefølgen i pakken.
@@ -476,7 +491,7 @@ impl App {
                             for (theme, title, mode, clue, pack, board) in &recent {
                                 let palette = theme.palette(ui.ctx());
                                 // «Europa» sier ikke om det er land eller flagg.
-                                let mode_text = match clue {
+                                let mut mode_text = match clue {
                                     Clue::Map => mode_name(*mode, lang).to_string(),
                                     Clue::Emblem => format!(
                                         "{} · {}",
@@ -484,6 +499,12 @@ impl App {
                                         mode_name(*mode, lang)
                                     ),
                                 };
+                                // Filteret for kraftverk gjelder her også.
+                                if let Filtered::Part(_) = self.filtered(*pack, *board) {
+                                    let least = power::label(self.settings.least_power, lang);
+                                    mode_text +=
+                                        &format!(" · {} {least}", lang.pick("fra", "from"));
+                                }
                                 if recent_button(ui, &palette, title, &mode_text) {
                                     choice = Some(Choice::Play(*pack, *board, *mode, *clue));
                                 }
@@ -716,6 +737,13 @@ impl App {
             self.mode_options(ui, &palette, theme);
             if theme == Theme::Route {
                 self.route_panel(ui, lang, &palette);
+            }
+            if theme == Theme::Power
+                && let Some(&(pack, _)) = self.boards(theme).first()
+            {
+                let pack = &self.packs[pack];
+                let least = &mut self.settings.least_power;
+                power::slider(ui, &palette, lang, least, |least| power::count(pack, least));
             }
             let rows = self.rows(theme);
             let mut group: Option<&String> = None;

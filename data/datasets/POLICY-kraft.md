@@ -92,6 +92,19 @@ aggregatet er mye yngre.
 
 Temaet heter «Kraft» og står foran «Jernbane» i seksjonen «Norge».
 
+## Filteret
+
+På temasiden velger spilleren hvor stort et kraftverk må være for å være med,
+fra alle til 500 MW. Valget huskes og gjelder alle brettene i temaet.
+
+- **Trinnene dobles omtrent**, for kraftverkene går fra noen få kilowatt til
+  over tusen megawatt.
+- **Runden spilles på et mindre brett.** Kraftverk som er for små, har ingen
+  prikk på kartet, er ikke blant svarene og teller ikke i plassen på brettet.
+- **Et brett med færre enn fire kraftverk igjen** står ikke på siden.
+- **Hver grense har sin egen rekord** på brettene den snevrer inn.
+- **Kraftverkene uten kjent effekt** er bare med når alle er det.
+
 ## Det som ikke er med
 
 - **Kraftledningene som quiz.** De har ikke kjente navn. NVE har endepunktene,

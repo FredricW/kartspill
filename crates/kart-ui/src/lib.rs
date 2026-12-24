@@ -11,6 +11,7 @@ mod live;
 mod marks;
 mod minimap;
 mod motion;
+mod power;
 mod route;
 pub mod text;
 pub mod theme;
@@ -32,6 +33,7 @@ use serde::{Deserialize, Serialize};
 pub use brand::{NAME, app_icon};
 pub use kart_render::MapRenderer;
 use motion::Entrance;
+use power::Filtered;
 pub use route::{PLACE_LEVEL, SUGGESTED, is_town};
 use text::Lang;
 use theme::{Appearance, Palette};
@@ -56,6 +58,8 @@ pub struct Settings {
     pub route: Option<(String, String)>,
     /// «Reise» følger den virkelige posisjonen, når enheten kan gi den.
     pub live: bool,
+    /// Den minste effekten kraftbrettene spør om, i kilowatt. 0 betyr alle.
+    pub least_power: u32,
     /// Beste resultat per brett og modus: riktige på første forsøk og antall
     /// spørsmål, eller poengene i «Plasser» og det meste de kunne vært.
     pub best: BTreeMap<String, (usize, usize)>,
@@ -608,10 +612,16 @@ impl App {
             strict_spelling: false,
         };
         let terrain = self.terrain_for(&self.packs[pack], board);
+        // Filteret snevrer inn brettet i en kopi av pakken. Da gjelder det
+        // prikkene, svarene, utsnittet og plassen på brettet med en gang.
+        let mut played = self.packs[pack].clone();
+        if let Filtered::Part(kept) = self.filtered(pack, board) {
+            Arc::make_mut(&mut played).boards[board].features = kept;
+        }
         self.remember(pack, board, mode, clue);
         if let Some(mut game) = game::Game::new(
             pack,
-            self.packs[pack].clone(),
+            played,
             terrain,
             config,
             self.settings.typing,
@@ -626,6 +636,21 @@ impl App {
             // Kartet kom, men runden lot seg ikke lage. Da er det ingenting
             // mer å vente på.
             self.screen = self.back();
+        }
+    }
+
+    /// Hva filteret for kraftverk gjør med et brett.
+    fn filtered(&self, pack: usize, board: usize) -> Filtered {
+        power::filter(&self.packs[pack], board, self.settings.least_power)
+    }
+
+    /// Nøkkelen til rekorden for en runde. Et brett filteret har snevret inn,
+    /// har sin egen rekord, for det er en annen oppgave.
+    fn record_key(&self, pack: usize, config: &SessionConfig) -> String {
+        let key = best_key(&self.packs[pack], config);
+        match self.filtered(pack, config.board) {
+            Filtered::Part(_) => format!("{key}/{}kW", self.settings.least_power),
+            Filtered::Whole | Filtered::TooFew => key,
         }
     }
 
@@ -862,7 +887,7 @@ impl App {
                         }));
                     }
                     game::Outcome::Finished(summary) => {
-                        let key = best_key(&self.packs[summary.pack], &summary.config);
+                        let key = self.record_key(summary.pack, &summary.config);
                         let (score, most) = summary.score();
                         let best = self.settings.best.entry(key).or_insert((0, most));
                         if most >= best.1 && score >= best.0 || most > best.1 {

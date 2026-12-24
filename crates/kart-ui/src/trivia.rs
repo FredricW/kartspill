@@ -312,7 +312,7 @@ fn people(value: u64, lang: Lang) -> String {
 
 /// Effekten til et kraftverk, i kilowatt når det er under en megawatt. `None`
 /// når den ikke er kjent.
-fn power(megawatts: f32, lang: Lang) -> Option<String> {
+pub(crate) fn power(megawatts: f32, lang: Lang) -> Option<String> {
     let kilowatts = (megawatts * 1000.0).round() as u64;
     match kilowatts {
         0 => None,
