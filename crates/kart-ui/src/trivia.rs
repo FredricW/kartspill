@@ -29,7 +29,7 @@ pub fn line(
         ));
     }
     if let Some(plant) = &facts.plant {
-        parts.push(format!("{} MW", area(plant.megawatts, lang)));
+        parts.extend(power(plant.megawatts, lang));
     }
     if let Some(height) = facts.height {
         parts.push(format!(
@@ -259,7 +259,8 @@ fn rank(
         (None, None) => facts.area.or(facts.length),
         (None, Some(_)) => None,
     };
-    let mine = measure(facts)?;
+    // Et kraftverk uten kjent effekt har 0, og ligger etter alle de andre.
+    let mine = measure(facts).filter(|&mine| mine > 0.0 || facts.plant.is_none())?;
     let mut ahead = 0;
     for &other in &board.features {
         // Mangler én målet, sier plassen ingenting.
@@ -309,6 +310,17 @@ fn people(value: u64, lang: Lang) -> String {
     }
 }
 
+/// Effekten til et kraftverk, i kilowatt når det er under en megawatt. `None`
+/// når den ikke er kjent.
+fn power(megawatts: f32, lang: Lang) -> Option<String> {
+    let kilowatts = (megawatts * 1000.0).round() as u64;
+    match kilowatts {
+        0 => None,
+        1..1000 => Some(format!("{kilowatts} kW")),
+        _ => Some(format!("{} MW", area(megawatts, lang))),
+    }
+}
+
 /// Et areal i kvadratkilometer, en lengde i kilometer eller en effekt i
 /// megawatt. Små tall får
 /// én desimal.
@@ -334,6 +346,9 @@ mod tests {
         assert_eq!(people(1_400_000_000, Lang::Nb), "1,40 mrd.");
         assert_eq!(area(3.44, Lang::Nb), "3,4");
         assert_eq!(area(385_207.0, Lang::En), "385,207");
+        assert_eq!(power(0.06, Lang::Nb).as_deref(), Some("60 kW"));
+        assert_eq!(power(4.56, Lang::Nb).as_deref(), Some("4,6 MW"));
+        assert_eq!(power(0.0, Lang::Nb), None);
     }
 
     #[test]
@@ -405,6 +420,24 @@ mod tests {
             "Rogaland",
         ] {
             assert!(kvilldal.contains(part), "{part} mangler i {kvilldal}");
+        }
+        // Et brett per fylke har de små også, og alle ligger i fylket.
+        for board in pack
+            .boards
+            .iter()
+            .filter(|b| b.id.starts_with("kraftverk-i-"))
+        {
+            for &feature in &board.features {
+                let at = pack.maps[0].anchors[board.level as usize][feature as usize];
+                let unit = map.unit_at(at).unwrap() as usize;
+                let county = pack.levels[0].features[unit].parent.unwrap() as usize;
+                let county = &pack.levels[1].features[county].names.nb;
+                assert!(
+                    board.name.nb.ends_with(county),
+                    "{} {county}",
+                    board.name.nb
+                );
+            }
         }
         let smola = said("vindkraft", "Smøla");
         assert!(smola.contains("66 turbiner"), "{smola}");

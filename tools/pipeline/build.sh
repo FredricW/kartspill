@@ -616,7 +616,7 @@ baner() {
 
 # Kraft: vannkraftverkene, vindkraftverkene og transmisjonsnettet fra NVE.
 # Kraftverkene er steder i Norge-pakken, og nettet et terrenglag (se
-# `terreng_norge`).
+# `terreng_norge`). Kjøres etter `norge`, som har flatene til fylkene.
 kraft() {
   (cd "$root" && tools/pipeline/kraft.py)
 }

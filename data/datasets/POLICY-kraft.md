@@ -21,30 +21,44 @@ har alle radene.
 
 ## Hvilke kraftverk det spørres om
 
-- **Vannkraftverk i drift på minst 100 MW** (78). NVE har nesten 1900
-  vannkraftverk, og de fleste er små og lite kjent utenfor bygda.
-- **Vindkraftverk i drift på minst 10 MW** (54). Det holder enkeltturbinene
-  utenfor.
+- **Brettene over hele landet har de store**: vannkraftverk på minst 100 MW
+  (81) og vindkraftverk på minst 10 MW (54).
+- **Brettene per fylke har alle kraftverk i drift**, både vannkraft og
+  vindkraft og helt ned til dem på noen få kilowatt: 1831 til sammen. Vestland
+  har flest med 504. Oslo har bare ett og får ikke noe brett.
 - **Effekten er den NVE fører som høyeste ytelse.** For vindkraft er det
-  effekten som er i drift, og ikke den det er gitt konsesjon til.
+  effekten som er i drift, og ikke den det er gitt konsesjon til. Noen få små
+  mangler effekten. De får ingen plass på brettet.
+- **Pumper er ikke med.** NVE fører dem sammen med kraftverkene, men de løfter
+  vann til et magasin og lager ikke strøm. Pumpekraftverk, som Saurdal, gjør
+  begge deler og er med.
 - **Ett kraftverk, ett punkt.** NVE fører noen kraftverk med én rad per
   bygning, som Vamma og Nedre Røssåga. Radene har samme nummer, og den første
   gir stedet.
-- **Kraftverk på samme sted er slått sammen** (`merge` i `kraft.json`). Sima er
-  Sy-Sima og Lang-Sima, som ligger 100 meter fra hverandre. Det samme gjelder
-  Suldal, Matre, Holen, Hol 1 og Valsneset. Effekten er summen, og året er det
-  eldste. Delene har ulik fallhøyde, så den er utelatt.
-- **Lysebotn I er holdt utenfor** (`skip`). Det ligger 1,7 km fra
-  Lysebotn II og heter nesten det samme, så de to kan ikke skilles på kartet.
-- **To kraftverk på samme brett ligger minst halvannen kilometer fra
-  hverandre.** Bygget stopper hvis nye data bryter regelen.
+- **Kraftverk nærmere hverandre enn 200 meter er slått sammen**, for de kan
+  ikke skilles på kartet. Navnet er det navnene har felles, som «Suldal» for
+  Suldal I og II, eller begge, som «Nea/Tya». `merge` i `kraft.json` slår
+  sammen noen til. Effekten er summen, og året er det eldste. Fallhøyden er
+  utelatt når ikke én av delene står for nesten hele effekten. Navnet på hver
+  del godtas som svar.
+- **Lysebotn I er bare med på fylkesbrettet** (`local`). Det ligger 1,7 km fra
+  Lysebotn II og heter nesten det samme.
+- **To kraftverk på et brett over hele landet ligger minst halvannen kilometer
+  fra hverandre.** Bygget stopper hvis nye data bryter regelen.
+- **Fylket er det kartet viser.** Mange kraftverk ligger i fjæra, og
+  kystlinjen på kartet er forenklet. De som havner i sjøen, er flyttet inn på
+  land. Linvasselv og Sylsjø ligger i Sverige og er ikke med, og heller ikke
+  Zephyros, som er en turbin til havs.
 
 ## Navn
 
 Navnet er NVEs. `rename` retter dem som er skrevet for et register, som
 «Fellesanlegget Kykkelsrud-Fossumfoss», og `alt` gir andre svar som godtas.
-Tonstad er både et vannkraftverk og et vindkraftverk, men de står på hvert
-sitt brett.
+
+Kraftverk i samme fylke har ulike navn. Heter et vindkraftverk det samme som
+et vannkraftverk, får det slaget i navnet, som «Tonstad vindkraftverk».
+Ellers står kommunen bak, som «Langvatn (Rana)», og effekten når også
+kommunen er den samme.
 
 ## Fakta
 
@@ -72,8 +86,9 @@ aggregatet er mye yngre.
 ## Brettene
 
 - **De største vannkraftverkene (40).**
-- **Vannkraftverk fra 100 MW (78).**
+- **Vannkraftverk fra 100 MW (81).**
 - **Vindkraftverk (54).**
+- **Alle kraftverk per fylke (14 brett).**
 
 Temaet heter «Kraft» og står foran «Jernbane» i seksjonen «Norge».
 

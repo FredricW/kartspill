@@ -106,7 +106,7 @@ pub struct Facts {
 /// Hvor stort et kraftverk er, og når det kom i drift.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Plant {
-    /// Høyeste effekt i megawatt.
+    /// Høyeste effekt i megawatt, eller 0 når kilden ikke har den.
     pub megawatts: f32,
     /// Hvor mange meter vannet faller, i et vannkraftverk.
     pub head: Option<u16>,
