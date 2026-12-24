@@ -589,6 +589,20 @@ pub(crate) fn text(ui: &egui::Ui, text: &str, size: f32, color: Color32) -> Arc<
         .layout_no_wrap(text.to_owned(), FontId::proportional(size), color)
 }
 
+/// Tekst på én linje som kortes av med «…» når den er bredere enn plassen.
+fn short_text(
+    ui: &egui::Ui,
+    text: &str,
+    size: f32,
+    color: Color32,
+    width: f32,
+) -> Arc<egui::Galley> {
+    let font = FontId::proportional(size);
+    let mut job = egui::text::LayoutJob::simple_singleline(text.to_owned(), font, color);
+    job.wrap = egui::text::TextWrapping::truncate_at_width(width);
+    ui.painter().layout_job(job)
+}
+
 /// Flaten bak noe som kan trykkes: kortfarge, og aksentfarget ramme når
 /// pekeren er over eller det har fokus. Gir maleren og plassen innholdet
 /// skal tegnes med, for et kort på en side som er på vei fram står litt
@@ -720,9 +734,11 @@ fn resume_button(ui: &mut egui::Ui, card: &Unfinished) -> bool {
     if ui.is_rect_visible(rect) {
         let (painter, rect) = surface(ui, palette, rect, &response);
         let inner = painter.with_clip_rect(rect.shrink(1.0).intersect(ui.clip_rect()));
-        let title = text(ui, &card.title, 16.0, palette.ink);
-        let note = text(ui, &card.note, 11.5, palette.ink_soft);
         let left = rect.left() + 15.0;
+        // Det er plass til pilen etter teksten.
+        let width = rect.right() - 32.0 - left;
+        let title = short_text(ui, &card.title, 16.0, palette.ink, width);
+        let note = short_text(ui, &card.note, 11.5, palette.ink_soft, width);
         let top = rect.center().y - 2.0 - (title.size().y + 2.0 + note.size().y) / 2.0;
         let below = top + title.size().y + 2.0;
         inner.galley(pos2(left, top), title, palette.ink);

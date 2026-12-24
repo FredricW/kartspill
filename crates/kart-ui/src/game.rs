@@ -217,7 +217,12 @@ pub enum Outcome {
 /// Det som skal huskes når spilleren har svart. Se [`Game::take_progress`].
 pub enum Progress {
     /// Runden kan fortsette herfra.
-    Unfinished(Box<Unfinished>),
+    Unfinished {
+        round: Box<Unfinished>,
+        /// Spilleren har svart på et spørsmål, og ikke bare bommet eller latt
+        /// toget kjøre forbi.
+        answered: bool,
+    },
     /// Runden kan ikke tas opp igjen, for den følger den virkelige posisjonen.
     Live,
     /// Det siste spørsmålet er besvart.
@@ -331,6 +336,8 @@ pub struct Game {
     played: f64,
     /// Spilleren har svart siden sist framdriften ble hentet.
     progressed: bool,
+    /// Spilleren har selv gitt et svar i denne runden.
+    answered: bool,
     needs_upload: bool,
     /// Feltet mellom kortet øverst og kortet nederst i forrige bilde, eller
     /// ned til skjermkanten når svarkortet ikke fyller bredden. Gradtallene i
@@ -724,6 +731,7 @@ impl Game {
             started: None,
             played: 0.0,
             progressed: false,
+            answered: false,
             needs_upload: true,
             clear: None,
             colors_dirty: true,
@@ -786,7 +794,7 @@ impl Game {
         }
         let board = &self.pack.boards[self.session.config.board];
         let features = &self.pack.levels[self.session.level as usize].features;
-        Some(Progress::Unfinished(Box::new(Unfinished {
+        let round = Box::new(Unfinished {
             dataset: self.pack.meta.dataset.clone(),
             valid_from: self.pack.meta.valid_from.clone(),
             board: board.id.clone(),
@@ -800,7 +808,20 @@ impl Game {
                 .map(|&(feature, at)| (features[feature as usize].code.clone(), at))
                 .collect(),
             session: self.session.save(&self.pack),
-        })))
+        });
+        Some(Progress::Unfinished {
+            round,
+            answered: self.answered,
+        })
+    }
+
+    /// Om dette er den lagrede runden. Hver runde har sin egen rekkefølge.
+    pub fn is_saved_as(&self, saved: &Unfinished) -> bool {
+        let (meta, config) = (&self.pack.meta, &self.session.config);
+        saved.session.seed == config.seed
+            && saved.dataset == meta.dataset
+            && saved.valid_from == meta.valid_from
+            && saved.board == self.pack.boards[config.board].id
     }
 
     /// Viser svaret, og går videre fra det forrige først.
@@ -812,8 +833,14 @@ impl Game {
         self.act(Action::Skip, Lang::Nb, now);
     }
 
+    /// Trykker der det ikke er noe.
+    #[cfg(test)]
+    pub fn tap_nothing(&mut self, now: f64) {
+        self.act(Action::Tap(None), Lang::Nb, now);
+    }
+
     /// Sekundene som er spilt, også før runden ble tatt opp igjen.
-    fn seconds(&self, now: f64) -> f64 {
+    pub fn seconds(&self, now: f64) -> f64 {
         self.started.map_or(self.played, |started| now - started)
     }
 
@@ -1113,7 +1140,9 @@ impl Game {
     }
 
     fn act(&mut self, action: Action, lang: Lang, now: f64) -> bool {
+        let before = self.session.outcomes.len();
         let effects = self.session.handle(&self.pack, action);
+        self.answered |= self.session.outcomes.len() > before;
         let mut finished = false;
         for effect in effects {
             self.colors_dirty = true;
@@ -1882,7 +1911,10 @@ impl Game {
                 travel.arrived = true;
                 let late = self.session.phase == Phase::Asking;
                 if late {
+                    // Det var toget som kom, og ikke spilleren som svarte.
+                    let answered = self.answered;
                     finished |= self.act(Action::Skip, lang, now);
+                    self.answered = answered;
                 }
                 let dwell = if self.told.is_some() {
                     STORY_DWELL_SECONDS
