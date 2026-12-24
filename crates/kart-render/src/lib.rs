@@ -43,7 +43,7 @@ struct LineInstance {
     color: [u8; 4],
 }
 
-/// Et linjestykke i jernbanen. Svillene ligger med fast avstand langs
+/// Et linjestykke i jernbanen eller kraftnettet. Svillene og hullene ligger med fast avstand langs
 /// sporet, så stykket må vite hvor langt ute på sporet det begynner.
 #[repr(C)]
 #[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
@@ -53,6 +53,9 @@ struct RailInstance {
     color: [u8; 4],
     /// Avstanden langs sporet til der stykket begynner, i kartenheter.
     along: f32,
+    /// Lengden av hullene i en stiplet strek, i skjermpunkter. Null for
+    /// jernbanen, som har sviller der hullene ville vært.
+    gap: f32,
 }
 
 #[repr(C)]
@@ -224,6 +227,9 @@ pub struct Ties {
     pub thick: f32,
     /// Hvor lang en sville er på tvers av sporet, i skjermpunkter.
     pub reach: f32,
+    /// Hvor langt et hull i kraftnettet er, i skjermpunkter. Hullene ligger
+    /// der jernbanen har sviller.
+    pub gap: f32,
 }
 
 impl Ties {
@@ -232,6 +238,7 @@ impl Ties {
         every: 1.0,
         thick: 0.0,
         reach: 0.0,
+        gap: 0.0,
     };
 
     /// Avstanden mellom svillene i kartenheter når kameraet har `scale`
@@ -512,7 +519,8 @@ impl MapRenderer {
                 array_stride: size_of::<RailInstance>() as u64,
                 step_mode: wgpu::VertexStepMode::Instance,
                 attributes: &wgpu::vertex_attr_array![
-                    0 => Float32x4, 1 => Float32, 2 => Unorm8x4, 3 => Float32
+                    0 => Float32x4, 1 => Float32, 2 => Unorm8x4, 3 => Float32,
+                    4 => Float32
                 ],
             })],
         );
@@ -889,13 +897,14 @@ impl MapRenderer {
         terrain.visible = colors.iter().map(|color| color[3] > 0).collect();
     }
 
-    /// Laster opp veiene og jernbanen som tegnes oppå terrenglagene og under
+    /// Laster opp veiene, jernbanen og kraftnettet som tegnes oppå terrenglagene og under
     /// grensene, eller fjerner dem. `style` sier hvordan strekene i hver
     /// klasse tegnes, og `None` for dem som ikke skal tegnes. Fargen skal
     /// være dekkende: linjestykkene ligger oppå hverandre der veien svinger,
     /// så en gjennomsiktig strek ville blitt ujevn. Bredden er den veiene har
     /// på nært hold, og `thinning` sier hvordan de tynnes lenger unna.
-    /// Jernbanen ligger øverst og får `ties` på tvers. Tynningen og svillene
+    /// Jernbanen ligger over veiene og får `ties` på tvers, og kraftnettet
+    /// ligger øverst og får hull med samme avstand. Tynningen og svillene
     /// gjelder fra neste [`Self::set_camera`].
     pub fn set_roads(
         &mut self,
@@ -918,13 +927,19 @@ impl MapRenderer {
             let segments = terrain
                 .and_then(|terrain| terrain.road_segments.get(range))
                 .unwrap_or_default();
-            if *class == RoadClass::Rail {
+            if matches!(class, RoadClass::Rail | RoadClass::Power) {
+                let gap = if *class == RoadClass::Power {
+                    ties.gap
+                } else {
+                    0.0
+                };
                 rails.extend(segments.iter().zip(distances_along(segments)).map(
                     |(&segment, along)| RailInstance {
                         segment,
                         width: style.width,
                         color: style.color,
                         along,
+                        gap,
                     },
                 ));
             } else {
@@ -1396,6 +1411,7 @@ mod tests {
             every: 8.0,
             thick: 1.0,
             reach: 4.0,
+            gap: 0.0,
         };
         let mut scale = 0.001;
         while scale < 10.0 {

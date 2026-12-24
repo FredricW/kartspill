@@ -363,11 +363,17 @@ struct RailOutput {
     // kartenhet langs stykket.
     @location(6) @interpolate(flat) half_width: f32,
     @location(7) @interpolate(flat) stretch: f32,
+    // Hvor lange hullene i en stiplet strek er, i fysiske piksler. Null for
+    // jernbanen, som har sviller i stedet.
+    @location(8) @interpolate(flat) gap: f32,
 };
 
 // Jernbanen er en strek som en vei, med sviller på tvers. Firkanten er så
 // bred som svillene er lange, og `fs_rail` fyller sporet i midten og
 // svillene. `along` er hvor langt ute på sporet stykket begynner.
+//
+// Kraftnettet tegnes på samme måte, men har hull i streken der jernbanen har
+// sviller. `gap` er lengden av hullene i skjermpunkter.
 @vertex
 fn vs_rail(
     @builtin(vertex_index) corner: u32,
@@ -375,6 +381,7 @@ fn vs_rail(
     @location(1) width: f32,
     @location(2) color: vec4<f32>,
     @location(3) along: f32,
+    @location(4) gap: f32,
 ) -> RailOutput {
     let track = width * globals.road_width;
     // Kanten av sporet jevnes ut i `fs_rail`, så firkanten må rekke litt
@@ -395,6 +402,7 @@ fn vs_rail(
         + select(-placed.past, placed.past, placed.at_b) / stretch;
     out.half_width = placed.past;
     out.stretch = stretch;
+    out.gap = gap * globals.pixels_per_point;
     return out;
 }
 
@@ -404,7 +412,8 @@ fn fs_rail(in: RailOutput) -> @location(0) vec4<f32> {
         faded(glinted(in.color, in.at, undimmed(in.fade)) * in.shown, in.fade, in.position.xy);
     // Kantene er én fysisk piksel myke.
     let track = 1.0 - smoothstep(in.half_width - 0.5, in.half_width + 0.5, abs(in.across));
-    if globals.tie_reach <= 0.0 {
+    let dashed = in.gap > 0.0;
+    if globals.tie_reach <= 0.0 && !dashed {
         return color * track;
     }
     let turn = in.along / globals.tie_period;
@@ -412,13 +421,13 @@ fn fs_rail(in: RailOutput) -> @location(0) vec4<f32> {
     let off = abs(turn - nearest) * globals.tie_period * in.stretch;
     // Svillene tynnes ikke med sporet. Langt unna er det de som viser at
     // streken er en jernbane.
-    let half_tie = globals.tie_thick * globals.pixels_per_point * 0.5;
+    let half_tie = select(globals.tie_thick * globals.pixels_per_point, in.gap, dashed) * 0.5;
     var tie = 1.0 - smoothstep(half_tie - 0.5, half_tie + 0.5, off);
     // Annenhver sville tones ut før avstanden mellom dem dobles.
     if fract(nearest * 0.5) > 0.25 {
         tie *= 1.0 - globals.tie_fade;
     }
-    return color * max(track, tie);
+    return color * select(max(track, tie), track * (1.0 - tie), dashed);
 }
 
 struct OutlineOutput {

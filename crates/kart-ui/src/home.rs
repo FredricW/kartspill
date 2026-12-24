@@ -41,6 +41,8 @@ pub(crate) enum Theme {
     Landmarks,
     /// Jernbanestasjonene, med banene tegnet på kartet.
     Stations,
+    /// Vannkraftverk og vindkraftverk, med kraftnettet tegnet på kartet.
+    Power,
     Route,
     Countries,
     Capitals,
@@ -54,7 +56,7 @@ pub(crate) enum Theme {
 }
 
 impl Theme {
-    const NORWAY: [Self; 16] = [
+    const NORWAY: [Self; 17] = [
         Self::Counties,
         Self::Municipalities,
         Self::CountyArms,
@@ -69,6 +71,7 @@ impl Theme {
         Self::Svalbard,
         Self::Landmarks,
         Self::Events,
+        Self::Power,
         // Jernbanen og veien står sammen til slutt.
         Self::Stations,
         Self::Route,
@@ -131,6 +134,7 @@ impl Theme {
             "hendelse" => Self::Events,
             crate::LANDMARK_LEVEL => Self::Landmarks,
             crate::STATION_LEVEL | crate::RAILWAY_LEVEL => Self::Stations,
+            crate::PLANT_LEVEL => Self::Power,
             "land" => Self::Countries,
             "hovedstad" => Self::Capitals,
             "hav" | "verdenshav" => Self::Seas,
@@ -163,6 +167,7 @@ impl Theme {
             Self::Events => lang.pick("Hendelser", "Events"),
             Self::Landmarks => lang.pick("Severdigheter", "Landmarks"),
             Self::Stations => lang.pick("Jernbane", "Railways"),
+            Self::Power => lang.pick("Kraft", "Power"),
             Self::Route => lang.pick("Vei", "Road"),
             Self::Countries => lang.pick("Land", "Countries"),
             Self::Capitals => lang.pick("Hovedsteder", "Capitals"),
@@ -198,6 +203,7 @@ impl Theme {
             Self::Events => &icon::EVENTS,
             Self::Landmarks => &icon::LANDMARKS,
             Self::Stations => &icon::STATIONS,
+            Self::Power => &icon::POWER,
             Self::Route => &icon::ROUTE,
             Self::Countries => &icon::COUNTRIES,
             Self::Capitals => &icon::CAPITALS,
@@ -225,6 +231,7 @@ impl Theme {
             Self::Events => (0xffb86b, 0xa8501c),
             Self::Landmarks => (0xf4a9c0, 0xa1386a),
             Self::Stations => (0xc0caf5, 0x4a5578),
+            Self::Power => (0xf2e750, 0x6f6a00),
             Self::Route => (0xf7768e, 0xc23a50),
             Self::Countries => (0x9ece6a, 0x2f7d3a),
             Self::Capitals => (0xff86d0, 0xb02a86),
@@ -357,6 +364,7 @@ impl App {
                         lang.pick("baner", "lines")
                     }
                     Theme::Stations => lang.pick("stasjoner", "stations"),
+                    Theme::Power => lang.pick("kraftverk", "power plants"),
                     _ => theme.noun(lang),
                 };
                 let config = SessionConfig {

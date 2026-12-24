@@ -1,0 +1,22 @@
+{
+  "hydro_mw": 100,
+  "wind_mw": 10,
+  "merge": {
+    "Sima": ["Sy-Sima", "Lang-Sima"],
+    "Suldal": ["Suldal I", "Suldal II"],
+    "Matre": ["Matre H", "Matre M"],
+    "Holen": ["Holen I-II", "Holen III"],
+    "Hol 1": ["Hol 1 (Votna)", "Hol 1 (Urunda)"],
+    "Valsneset": ["Valsneset", "Valsneset vindkraftverk"]
+  },
+  "skip": ["Lysebotn I"],
+  "rename": {
+    "Fellesanlegget Kykkelsrud-Fossumfoss": "Kykkelsrud-Fossumfoss",
+    "Blåfalli III H": "Blåfalli III"
+  },
+  "alt": {
+    "Kykkelsrud-Fossumfoss": ["Kykkelsrud", "Fossumfoss"],
+    "Lysebotn II": ["Lysebotn"],
+    "Skinansfjellet og Gravdal": ["Skinansfjellet", "Gravdal"]
+  }
+}

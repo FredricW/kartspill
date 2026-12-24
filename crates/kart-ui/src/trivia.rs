@@ -1,5 +1,5 @@
 //! Linjen med fakta som vises når svaret er gitt: folketall, areal, høyde,
-//! lengde, plassen på brettet, hvor forekomsten ligger og severdighetene i en
+//! lengde, effekten til et kraftverk, plassen på brettet, hvor forekomsten ligger og severdighetene i en
 //! kommune eller by.
 
 use kart_core::map::LoadedMap;
@@ -28,6 +28,9 @@ pub fn line(
             lang.name(capital)
         ));
     }
+    if let Some(plant) = &facts.plant {
+        parts.push(format!("{} MW", area(plant.megawatts, lang)));
+    }
     if let Some(height) = facts.height {
         parts.push(format!(
             "{} {}",
@@ -54,6 +57,25 @@ pub fn line(
             lang.pick("nr.", "no."),
             lang.pick("av", "of")
         ));
+    }
+    if let Some(plant) = &facts.plant {
+        if let Some(turbines) = plant.turbines {
+            let what = match turbines {
+                1 => lang.pick("turbin", "turbine"),
+                _ => lang.pick("turbiner", "turbines"),
+            };
+            parts.push(format!("{turbines} {what}"));
+        }
+        if let Some(head) = plant.head {
+            parts.push(format!(
+                "{} m {}",
+                count(head.into(), lang),
+                lang.pick("fallhøyde", "head")
+            ));
+        }
+        if let Some(since) = plant.since {
+            parts.push(format!("{} {since}", lang.pick("i drift fra", "opened")));
+        }
     }
     if let Some((last, first)) = facts.within.split_last() {
         // «Østfold, Vestfold og Akershus».
@@ -225,13 +247,14 @@ const TOWN_LEVEL: &str = "by";
 
 /// Plassen blant forekomstene på brettet, og hvor mange de er.
 /// Fjell rangeres etter høyde. Flater uten folketall rangeres etter areal,
-/// og streker etter lengde.
+/// streker etter lengde, og kraftverk etter effekt.
 fn rank(
     features: &[kart_core::pack::Feature],
     board: &Board,
     facts: &Facts,
 ) -> Option<(usize, usize)> {
     let measure = |facts: &Facts| match (facts.height, facts.population) {
+        _ if facts.plant.is_some() => facts.plant.map(|plant| plant.megawatts),
         (Some(height), _) => Some(f32::from(height)),
         (None, None) => facts.area.or(facts.length),
         (None, Some(_)) => None,
@@ -286,7 +309,8 @@ fn people(value: u64, lang: Lang) -> String {
     }
 }
 
-/// Et areal i kvadratkilometer, eller en lengde i kilometer. Små tall får
+/// Et areal i kvadratkilometer, en lengde i kilometer eller en effekt i
+/// megawatt. Små tall får
 /// én desimal.
 fn area(km2: f32, lang: Lang) -> String {
     if km2 < 10.0 {
@@ -350,6 +374,40 @@ mod tests {
             ..Facts::default()
         };
         assert_eq!(rank(&features, &board, &line), Some((2, 3)));
+    }
+
+    /// Et kraftverk rangeres etter effekten, også når det mangler en høyde.
+    #[test]
+    fn a_power_plant_tells_its_size_and_age() {
+        let path = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../assets/packs/norge-2026.kartpack"
+        );
+        let pack = Pack::decode(&std::fs::read(path).unwrap()).unwrap();
+        let map = LoadedMap::from_pack(&pack, 0).unwrap();
+        let said = |board: &str, name: &str| {
+            let board = pack.boards.iter().find(|b| b.id == board).unwrap();
+            let features = &pack.levels[board.level as usize].features;
+            let feature = *board
+                .features
+                .iter()
+                .find(|&&feature| features[feature as usize].names.nb == name)
+                .unwrap();
+            line(&pack, &map, board, feature, Lang::Nb).unwrap()
+        };
+        let kvilldal = said("vannkraft-storste", "Kvilldal");
+        for part in [
+            "1\u{a0}240 MW",
+            "nr. 1 av 40",
+            "537 m",
+            "1981",
+            "Suldal",
+            "Rogaland",
+        ] {
+            assert!(kvilldal.contains(part), "{part} mangler i {kvilldal}");
+        }
+        let smola = said("vindkraft", "Smøla");
+        assert!(smola.contains("66 turbiner"), "{smola}");
     }
 
     /// Faktalinjen til en kommune eller by nevner severdighetene der.

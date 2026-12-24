@@ -1,6 +1,6 @@
 //! Bygger terrenglag fra GeoJSON-en `tools/pipeline/build.sh terreng` skriver
-//! og en definisjon i `data/terrain`. Flatene, veiene og jernbanen i et
-//! utsnitt ligger i hver sin fil.
+//! og en definisjon i `data/terrain`. Flatene, veiene, jernbanen og
+//! kraftnettet i et utsnitt ligger i hver sin fil.
 
 use anyhow::{Context, Result, bail, ensure};
 use kart_core::pack::{Names, Source, encode_points};
@@ -64,10 +64,14 @@ pub fn build(definition_path: &str, out_path: &str) -> Result<()> {
             elevations.is_sorted_by(|lower, higher| lower >= higher),
             "høydelagene i {path} blir ikke mindre med høyden"
         );
-        // Veiene og jernbanen er valgfrie. Et utsnitt uten dem har bare
-        // flater. Jernbanen kommer sist, så den tegnes øverst.
+        // Veiene, jernbanen og kraftnettet er valgfrie. Et utsnitt uten dem
+        // har bare flater. Det som kommer sist, tegnes øverst.
         let mut roads = Vec::new();
-        for (key, what, rail) in [("roads", "veier", false), ("rails", "jernbane", true)] {
+        for (key, what, classes) in [
+            ("roads", "veier", &[RoadClass::Minor, RoadClass::Main][..]),
+            ("rails", "jernbane", &[RoadClass::Rail]),
+            ("power", "kraftnett", &[RoadClass::Power]),
+        ] {
             let Some(path) = region[key].as_str() else {
                 continue;
             };
@@ -79,7 +83,7 @@ pub fn build(definition_path: &str, out_path: &str) -> Result<()> {
             ensure!(
                 found
                     .iter()
-                    .all(|(layer, _)| (layer.class == RoadClass::Rail) == rail),
+                    .all(|(layer, _)| classes.contains(&layer.class)),
                 "{path} skal bare ha {what}"
             );
             roads.extend(found);
@@ -91,6 +95,7 @@ pub fn build(definition_path: &str, out_path: &str) -> Result<()> {
                     RoadClass::Main => "hovedveier",
                     RoadClass::Minor => "mindre veier",
                     RoadClass::Rail => "jernbane",
+                    RoadClass::Power => "kraftnett",
                 },
                 layer.lines.len(),
                 layer.vertices.len() / 2,
@@ -260,8 +265,8 @@ fn build_layers(collection: &Value, unit: f32) -> Result<Vec<(Layer, LayerStats)
 }
 
 /// Ett lag per klasse i samlingen, med lengden i kartenheter: de mindre
-/// veiene først, så hovedveiene, og jernbanen sist. Det er rekkefølgen de
-/// tegnes i, så jernbanen ligger øverst.
+/// veiene først, så hovedveiene, jernbanen og kraftnettet. Det er rekkefølgen
+/// de tegnes i.
 fn build_roads(collection: &Value, unit: f32) -> Result<Vec<(RoadLayer, f64)>> {
     let mut lines: BTreeMap<u8, Vec<&Value>> = BTreeMap::new();
     for feature in collection["features"].as_array().into_iter().flatten() {
@@ -269,6 +274,7 @@ fn build_roads(collection: &Value, unit: f32) -> Result<Vec<(RoadLayer, f64)>> {
             Some("minor") => 0,
             Some("main") => 1,
             Some("rail") => 2,
+            Some("power") => 3,
             other => bail!("ukjent veiklasse {other:?}"),
         };
         let geometry = &feature["geometry"];
@@ -317,7 +323,8 @@ fn build_roads(collection: &Value, unit: f32) -> Result<Vec<(RoadLayer, f64)>> {
                 class: match rank {
                     0 => RoadClass::Minor,
                     1 => RoadClass::Main,
-                    _ => RoadClass::Rail,
+                    2 => RoadClass::Rail,
+                    _ => RoadClass::Power,
                 },
                 vertices: encode_points(&vertices, unit),
                 lines: counts,

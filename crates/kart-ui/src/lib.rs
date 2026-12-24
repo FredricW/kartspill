@@ -88,6 +88,8 @@ pub struct Layers {
     pub roads: Roads,
     /// Jernbanen. Brett som spør om stasjoner viser den uansett.
     pub rails: bool,
+    /// Kraftnettet. Brett som spør om kraftverk viser det uansett.
+    pub power: bool,
 }
 
 impl Default for Layers {
@@ -99,6 +101,7 @@ impl Default for Layers {
             urban: false,
             roads: Roads::default(),
             rails: false,
+            power: false,
         }
     }
 }
@@ -111,22 +114,26 @@ impl Layers {
             || self.urban
             || self.roads != Roads::Off
             || self.rails
+            || self.power
     }
 
     /// Om strekene i en klasse vises: veiene etter [`Roads`], og jernbanen
-    /// for seg.
+    /// og kraftnettet hver for seg.
     pub fn shows(self, class: RoadClass) -> bool {
         match class {
             RoadClass::Rail => self.rails,
+            RoadClass::Power => self.power,
             class => self.roads.shows(class),
         }
     }
 
     /// Lagene et brett tegnes med. Et brett som spør om stasjoner viser
-    /// alltid jernbanen, for stasjonene ligger langs den.
+    /// alltid jernbanen, for stasjonene ligger langs den, og et brett som
+    /// spør om kraftverk viser kraftnettet.
     pub fn on_board(self, pack: &Pack, board: usize) -> Self {
         Self {
-            rails: self.rails || has_stations(pack, board),
+            rails: self.rails || asks_about(pack, board, STATION_LEVEL),
+            power: self.power || asks_about(pack, board, PLANT_LEVEL),
             ..self
         }
     }
@@ -143,10 +150,10 @@ pub enum Roads {
 }
 
 impl Roads {
-    /// Om veiene i en klasse vises. Jernbanen er ingen vei.
+    /// Om veiene i en klasse vises. Jernbanen og kraftnettet er ingen vei.
     pub fn shows(self, class: RoadClass) -> bool {
         match (self, class) {
-            (Self::Off, _) | (_, RoadClass::Rail) => false,
+            (Self::Off, _) | (_, RoadClass::Rail | RoadClass::Power) => false,
             (Self::Main, class) => class == RoadClass::Main,
             (Self::All, _) => true,
         }
@@ -1108,6 +1115,17 @@ impl App {
                     });
                     ui.label(egui::RichText::new(about).small().color(palette.ink_soft));
                 }
+                if self.terrain.iter().any(Terrain::has_power) {
+                    ui.add_space(10.0);
+                    let name = lang.pick("Kraftnett", "Power grid");
+                    let power = &mut self.settings.layers.power;
+                    switch(ui, palette, name, power, &[palette.power]);
+                    let about = self.only_in(Terrain::has_power, lang).unwrap_or_else(|| {
+                        lang.pick("De største kraftledningene", "The largest power lines")
+                            .to_string()
+                    });
+                    ui.label(egui::RichText::new(about).small().color(palette.ink_soft));
+                }
             });
 
             ui.add_space(4.0);
@@ -1412,16 +1430,19 @@ fn has_places(pack: &Pack, board: usize) -> bool {
 const STATION_LEVEL: &str = "stasjon";
 const RAILWAY_LEVEL: &str = "bane";
 
+/// Nivået med kraftverkene.
+const PLANT_LEVEL: &str = "kraftverk";
+
 /// Nivået med severdighetene. Linjen med fakta om en kommune eller by nevner
 /// dem som ligger der.
 const LANDMARK_LEVEL: &str = "landemerke";
 
-/// Om brettet spør om jernbanestasjoner.
-fn has_stations(pack: &Pack, board: usize) -> bool {
+/// Om brettet spør om forekomstene på nivået `level`.
+fn asks_about(pack: &Pack, board: usize, level_id: &str) -> bool {
     pack.boards
         .get(board)
         .and_then(|board| pack.levels.get(board.level as usize))
-        .is_some_and(|level| level.id == STATION_LEVEL)
+        .is_some_and(|level| level.id == level_id)
 }
 
 /// Modusen et brett spilles i når spilleren har valgt `mode`. En flate eller
@@ -1633,7 +1654,7 @@ mod tests {
     }
 
     #[test]
-    fn a_station_board_shows_the_railway_whatever_the_settings_say() {
+    fn a_board_shows_the_lines_its_places_belong_to_whatever_the_settings_say() {
         use crate::emblem::tests::folder;
         let packs = folder("packs", |bytes| Pack::decode(bytes).unwrap());
         let off = Layers {
@@ -1643,23 +1664,27 @@ mod tests {
             ..Layers::default()
         };
         assert!(!off.any());
-        let mut stations = 0;
+        let (mut stations, mut plants) = (0, 0);
         for pack in &packs {
             for board in 0..pack.boards.len() {
                 let shown = off.on_board(pack, board);
-                assert_eq!(shown.rails, has_stations(pack, board));
+                assert_eq!(shown.rails, asks_about(pack, board, STATION_LEVEL));
+                assert_eq!(shown.power, asks_about(pack, board, PLANT_LEVEL));
                 // Ingenting annet slås på.
                 assert_eq!(
                     Layers {
                         rails: false,
+                        power: false,
                         ..shown
                     },
                     off
                 );
                 stations += usize::from(shown.rails);
+                plants += usize::from(shown.power);
             }
         }
         assert!(stations > 0, "ingen brett spør om stasjoner");
+        assert!(plants > 0, "ingen brett spør om kraftverk");
         // Den som har slått jernbanen på, ser den på alle brett.
         let on = Layers { rails: true, ..off };
         assert!(on.on_board(&packs[0], 0).rails);

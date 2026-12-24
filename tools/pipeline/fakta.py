@@ -9,7 +9,7 @@ en forekomst når svaret er gitt.
     fakta.py verden   folketall, areal og hovedstad per land
     fakta.py usa      folketall, areal og hovedstad per delstat
 
-En faktafil er `{nivå: {kode: {population, area, height, within, capital}}}`.
+En faktafil er `{nivå: {kode: {population, area, height, within, capital, plant}}}`.
 Svar fra nettet lagres i .cache/sources, så neste bygg ikke trenger nett.
 Kjøres fra roten av repoet, etter at build.sh har skrevet råfilene.
 """
@@ -119,7 +119,21 @@ def norge():
     # Lengden av en bane er sporet Bane NOR fører under navnet dens.
     lines = json.loads((WORK / "norge-baner.geojson").read_text())["features"]
     baner = {line["properties"]["code"]: {"length": line["properties"]["length"]} for line in lines}
-    write("norge", {"kommune": kommuner, "fjell": fjell, "stasjon": stasjoner, "bane": baner})
+    # Effekten, fallhøyden og året til kraftverkene.
+    plants = json.loads((WORK / "norge-kraftverk.geojson").read_text())["features"]
+    kraftverk = {
+        plant["properties"]["code"]: {"plant": plant["properties"]["plant"]} for plant in plants
+    }
+    write(
+        "norge",
+        {
+            "kommune": kommuner,
+            "fjell": fjell,
+            "stasjon": stasjoner,
+            "bane": baner,
+            "kraftverk": kraftverk,
+        },
+    )
 
 
 def natur():

@@ -1,6 +1,7 @@
 # Valg i terrenglagene
 
-Terrenglagene er høyde, isbreer, skog, tettbebyggelse, veier og jernbane som tegnes
+Terrenglagene er høyde, isbreer, skog, tettbebyggelse, veier, jernbane og
+kraftnett som tegnes
 oppå kartene, så det går an å kjenne igjen fjell, daler og hvor folk ferdes. De er en hjelp
 til å finne fram og skal være grove. Hvert lag kan slås av og på i
 innstillingene.
@@ -90,6 +91,14 @@ nok til å kjenne seg igjen og lar kartet være enkelt.
   trikk hørt med, og de er ikke i kilden.
 - **Broer og tunneler er spor**, som for veiene.
 - Valgene for stasjonene står i `data/datasets/POLICY-baner.md`.
+
+## Kraftnett
+
+Transmisjonsnettet fra NVE, forenklet til omtrent 200 meter. Det har sin egen
+bryter og er av til vanlig, men brettene som spør om kraftverk viser det
+uansett. Streken er stiplet, så den skiller seg fra veiene og jernbanen uten
+fargen. Bare kartene over Norge har laget. Valgene står i
+`data/datasets/POLICY-kraft.md`.
 
 ## Svalbard og Jan Mayen
 

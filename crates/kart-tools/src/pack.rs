@@ -4,8 +4,8 @@
 use anyhow::{Context, Result, bail, ensure};
 use kart_core::pack::{
     Arc, Board, Citation, Facts, Feature, Level, LinePart, Lines, Lod, MapGeometry, Names, Pack,
-    PackMeta, Precision, RoadCategory, RoadKind, RoadLink, Roads, Section, Shape, Side, Source,
-    Story, Text, encode_points,
+    PackMeta, Plant, Precision, RoadCategory, RoadKind, RoadLink, Roads, Section, Shape, Side,
+    Source, Story, Text, encode_points,
 };
 use kart_core::projection::Projection;
 use serde_json::Value;
@@ -1120,7 +1120,8 @@ fn facts_of(facts: &Value, level: &str, code: &str) -> Result<Facts> {
                 "height",
                 "length",
                 "capital",
-                "within"
+                "within",
+                "plant"
             ]
             .contains(&key.as_str()),
             "ukjent faktum {key} for {level} {code}"
@@ -1142,7 +1143,32 @@ fn facts_of(facts: &Value, level: &str, code: &str) -> Result<Facts> {
             .collect(),
         story: None,
         known: None,
+        plant: plant_of(&entry["plant"]).with_context(|| format!("{level} {code}"))?,
     })
+}
+
+/// Faktaene om et kraftverk, eller `None` når forekomsten ikke er det.
+fn plant_of(value: &Value) -> Result<Option<Plant>> {
+    if value.is_null() {
+        return Ok(None);
+    }
+    let whole = |key: &str| -> Result<Option<u16>> {
+        let Some(number) = value[key].as_u64() else {
+            ensure!(value[key].is_null(), "{key} er ikke et helt tall");
+            return Ok(None);
+        };
+        Ok(Some(
+            u16::try_from(number).with_context(|| format!("{key} er for stort"))?,
+        ))
+    };
+    let megawatts = value["mw"].as_f64().context("kraftverk uten mw")? as f32;
+    ensure!(megawatts > 0.0, "kraftverket har ingen effekt");
+    Ok(Some(Plant {
+        megawatts,
+        head: whole("head")?,
+        turbines: whole("turbines")?,
+        since: whole("since")?,
+    }))
 }
 
 /// Nivået severdighetene får id-ene sine fra i registeret.
