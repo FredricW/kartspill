@@ -20,6 +20,15 @@ fn main() -> eframe::Result {
         setup.device_descriptor = std::sync::Arc::new(kart_app::device_descriptor);
     }
 
+    // eframe vet ikke hvor filene til en app ligger på iOS, og lagrer
+    // ingenting uten en sti.
+    #[cfg(target_os = "ios")]
+    {
+        options.persistence_path = std::env::home_dir()
+            .map(|home| home.join("Library/Application Support/no.fredricw.stedsans/app.ron"));
+        options.persist_window = false;
+    }
+
     eframe::run_native(
         "Stedsans",
         options,

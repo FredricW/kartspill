@@ -512,6 +512,7 @@ impl Session {
 
 ### Fremdrift og øving
 
+- **En halvferdig runde kan fortsette.** Appen husker én runde: spørsmålene, svarene, nålene og tiden (`SavedSession` i kjernen og `kart-ui::unfinished`). Forsiden viser den øverst. Den lagres ved hvert svar og hvert gale forsøk, og et uferdig spørsmål stilles på nytt med forsøkene som er brukt. En ny runde tar plassen når det første svaret er gitt. Forekomstene lagres med koden sin, og runden fortsetter bare på utgaven den begynte på. En runde på et veibrett husker også endene av ruten, så ruten kan legges på nytt. En reise som følger den virkelige posisjonen, lagres ikke.
 - **Fremdrift lagres per enhet og retning.** Å finne Tsjad på kartet og å kjenne igjen omrisset er to ferdigheter.
 - **Øving bruker fem bokser** med økende mellomrom: 1, 3, 7, 21 og 60 dager. Riktig svar flytter enheten opp, feil svar flytter den til start.
 - **Kunnskapskartet** fargelegger hvert område etter hvor godt du kan det. Det bruker samme renderer som spillet.

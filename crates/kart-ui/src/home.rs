@@ -251,6 +251,15 @@ struct Tile {
     note: String,
 }
 
+/// Kortet for den halvferdige runden på forsiden.
+struct Unfinished {
+    palette: Palette,
+    title: String,
+    note: String,
+    /// Hvor stor del av runden som er besvart.
+    part: f32,
+}
+
 /// Et brett på en temaside.
 struct Row {
     pack: usize,
@@ -439,6 +448,8 @@ impl App {
             })
             .collect();
 
+        let unfinished = self.unfinished_card(ui.ctx());
+
         Column::new(ui, palette, "home").scroll(ui, |ui| {
             ui.horizontal(|ui| {
                 ui.set_min_height(theme::TOUCH);
@@ -453,10 +464,23 @@ impl App {
                 });
             });
 
-            if !recent.is_empty() {
+            if let Some(card) = &unfinished {
                 motion::cascade(ui, |ui| {
                     ui.label(theme::label(
                         lang.pick("Fortsett der du slapp", "Continue where you left off"),
+                        palette.ink_soft,
+                    ));
+                });
+                if resume_button(ui, card) {
+                    choice = Some(Choice::Resume);
+                }
+                ui.add_space(4.0);
+            }
+
+            if !recent.is_empty() {
+                motion::cascade(ui, |ui| {
+                    ui.label(theme::label(
+                        lang.pick("Sist spilt", "Recently played"),
                         palette.ink_soft,
                     ));
                 });
@@ -467,15 +491,7 @@ impl App {
                         ui.horizontal(|ui| {
                             for (theme, title, mode, clue, pack, board) in &recent {
                                 let palette = theme.palette(ui.ctx());
-                                // «Europa» sier ikke om det er land eller flagg.
-                                let mode_text = match clue {
-                                    Clue::Map => mode_name(*mode, lang).to_string(),
-                                    Clue::Emblem => format!(
-                                        "{} · {}",
-                                        theme.title(lang),
-                                        mode_name(*mode, lang)
-                                    ),
-                                };
+                                let mode_text = played_as(*theme, *mode, *clue, lang);
                                 if recent_button(ui, &palette, title, &mode_text) {
                                     choice = Some(Choice::Play(*pack, *board, *mode, *clue));
                                 }
@@ -515,6 +531,32 @@ impl App {
             choice = Some(start);
         }
         choice
+    }
+
+    /// Kortet for den halvferdige runden, hvis det er en og appen fortsatt har
+    /// kartet til den.
+    fn unfinished_card(&self, ctx: &egui::Context) -> Option<Unfinished> {
+        let lang = self.settings.lang;
+        let round = self.settings.unfinished.as_ref()?;
+        let pack = &self.packs[round.pack(self.packs.iter().map(Arc::as_ref))?];
+        let (mode, clue) = (round.session.mode, round.session.clue);
+        let theme = match round.route {
+            // Brettet finnes ikke før ruten er lagt.
+            Some(_) => Theme::Route,
+            None => Theme::played(pack, &pack.boards[round.board(pack)?], clue)?,
+        };
+        let done = round.session.outcomes.len();
+        let total = round.session.questions.len();
+        Some(Unfinished {
+            palette: theme.palette(ctx),
+            title: lang.name(&round.name).to_string(),
+            note: format!(
+                "{} · {done} {} {total}",
+                played_as(theme, mode, clue, lang),
+                lang.pick("av", "of")
+            ),
+            part: done as f32 / total.max(1) as f32,
+        })
     }
 
     /// Arket nederst på forsiden for et tema med ett brett: modus, antall
@@ -960,6 +1002,54 @@ fn board_row(
             "›",
             FontId::proportional(18.0),
             palette.ink_soft,
+        );
+    }
+    response
+        .on_hover_cursor(egui::CursorIcon::PointingHand)
+        .clicked()
+}
+
+/// Modusen et brett ble spilt i. «Europa» sier ikke om det er land eller
+/// flagg, så med et bilde som spørsmål står temaet foran.
+fn played_as(theme: Theme, mode: Mode, clue: Clue, lang: Lang) -> String {
+    match clue {
+        Clue::Map => mode_name(mode, lang).to_string(),
+        Clue::Emblem => format!("{} · {}", theme.title(lang), mode_name(mode, lang)),
+    }
+}
+
+/// Den halvferdige runden i full bredde, med en strek langs bunnen som viser
+/// hvor langt den er kommet.
+fn resume_button(ui: &mut egui::Ui, card: &Unfinished) -> bool {
+    let palette = &card.palette;
+    let size = vec2(ui.available_width(), 60.0);
+    let (rect, response) = ui.allocate_exact_size(size, Sense::click());
+    response.widget_info(|| {
+        WidgetInfo::labeled(Role::Button, true, format!("{}, {}", card.title, card.note))
+    });
+    if ui.is_rect_visible(rect) {
+        let (painter, rect) = surface(ui, palette, rect, &response);
+        let inner = painter.with_clip_rect(rect.shrink(1.0).intersect(ui.clip_rect()));
+        let title = text(ui, &card.title, 16.0, palette.ink);
+        let note = text(ui, &card.note, 11.5, palette.ink_soft);
+        let left = rect.left() + 15.0;
+        let top = rect.center().y - 2.0 - (title.size().y + 2.0 + note.size().y) / 2.0;
+        let below = top + title.size().y + 2.0;
+        inner.galley(pos2(left, top), title, palette.ink);
+        inner.galley(pos2(left, below), note, palette.ink_soft);
+        // Streken følger kortets runde hjørner.
+        let bar = rect.with_min_y(rect.bottom() - 4.0);
+        for (part, color) in [(1.0, palette.card_line), (card.part, palette.accent)] {
+            let filled = bar.with_max_x(egui::lerp(bar.x_range(), part));
+            let clip = painter.with_clip_rect(filled.intersect(ui.clip_rect()));
+            clip.rect_filled(rect, theme::CARD_RADIUS, color);
+        }
+        painter.text(
+            pos2(rect.right() - 14.0, rect.center().y - 2.0),
+            Align2::RIGHT_CENTER,
+            "›",
+            FontId::proportional(22.0),
+            palette.accent,
         );
     }
     response

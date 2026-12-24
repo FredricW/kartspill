@@ -74,15 +74,20 @@ impl Planner {
             ends: Default::default(),
             plan: None,
         };
-        if let Some((from, to)) = saved {
-            let places = &pack.levels[level as usize].features;
-            let find = |code: &String| places.iter().position(|place| &place.code == code);
-            if let (Some(from), Some(to)) = (find(from), find(to)) {
-                planner.choose(pack, 0, from as u32);
-                planner.choose(pack, 1, to as u32);
-            }
+        if let Some(codes) = saved {
+            planner.choose_codes(pack, codes);
         }
         Some(planner)
+    }
+
+    /// Legger ruten mellom stedene med disse kodene, hvis de finnes.
+    pub fn choose_codes(&mut self, pack: &Pack, (from, to): &(String, String)) {
+        let places = &pack.levels[self.level as usize].features;
+        let find = |code: &String| places.iter().position(|place| &place.code == code);
+        if let (Some(from), Some(to)) = (find(from), find(to)) {
+            self.choose(pack, 0, from as u32);
+            self.choose(pack, 1, to as u32);
+        }
     }
 
     fn anchor(&self, pack: &Pack, place: u32) -> [f32; 2] {
