@@ -474,7 +474,7 @@ impl App {
         if let Some(theme) = opened {
             match self.boards(theme)[..] {
                 [(pack, board)] if theme != Theme::Route => {
-                    self.sheet = Some(Sheet { theme, pack, board });
+                    self.sheet = Some(Sheet::new(theme, pack, board));
                 }
                 _ => choice = Some(Choice::Open(theme)),
             }
@@ -505,7 +505,7 @@ impl App {
                     && let Some(pack) = self.planner.as_ref().map(|planner| planner.pack)
                     && let Some(board) = sheet::route_board(&self.packs[pack])
                 {
-                    self.sheet = Some(Sheet { theme, pack, board });
+                    self.sheet = Some(Sheet::new(theme, pack, board));
                 }
                 return;
             }
@@ -529,11 +529,7 @@ impl App {
                     }
                 }
                 if board_row(ui, &palette, &row.title, &row.note) {
-                    self.sheet = Some(Sheet {
-                        theme,
-                        pack: row.pack,
-                        board: row.board,
-                    });
+                    self.sheet = Some(Sheet::new(theme, row.pack, row.board));
                 }
             }
         });

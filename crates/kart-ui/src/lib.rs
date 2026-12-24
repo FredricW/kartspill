@@ -900,10 +900,17 @@ impl App {
         // Et valg som gjøres mens skjermen alt er på vei ut, teller ikke.
         if self.leaving.is_none() {
             self.leaving = next.map(|pending| (pending, 0.0));
+            if self.leaving.is_some()
+                && let Some(sheet) = &mut self.sheet
+            {
+                sheet.slide.leave();
+            }
         }
         if let Some((_, gone)) = &mut self.leaving {
             *gone += motion::dt(ui.ctx());
+            // Arket glir helt ned før skjermen under byttes.
             if *gone >= motion::OUT
+                && self.sheet.is_none()
                 && let Some((pending, _)) = self.leaving.take()
             {
                 self.go(pending, now);
@@ -1744,11 +1751,7 @@ mod tests {
         run(&mut app, &ctx, &mut time, 3.0, Vec::new());
         let theme = home::Theme::Stations;
         app.screen = Screen::Theme(theme);
-        app.sheet = Some(sheet::Sheet {
-            theme,
-            pack: 0,
-            board: 0,
-        });
+        app.sheet = Some(sheet::Sheet::new(theme, 0, 0));
         run(&mut app, &ctx, &mut time, 0.5, Vec::new());
         let escape = |pressed| egui::Event::Key {
             key: egui::Key::Escape,
@@ -1758,10 +1761,32 @@ mod tests {
             modifiers: egui::Modifiers::NONE,
         };
         let press = || vec![escape(true), escape(false)];
-        run(&mut app, &ctx, &mut time, 0.5, press());
+        // Arket er på vei ned litt til, og siden under blir stående.
+        run(&mut app, &ctx, &mut time, 0.1, press());
+        assert!(app.sheet.is_some_and(|sheet| sheet.slide.leaving()));
+        run(&mut app, &ctx, &mut time, 0.4, Vec::new());
         assert!(app.sheet.is_none() && matches!(app.screen, Screen::Theme(_)));
         run(&mut app, &ctx, &mut time, 0.5, press());
         assert!(matches!(app.screen, Screen::Home));
+    }
+
+    #[test]
+    fn a_round_starts_when_the_sheet_is_down() {
+        use crate::emblem::tests::folder;
+        let packs = folder("packs", |bytes| Pack::decode(bytes).unwrap());
+        let mut app = App::new(packs, Vec::new(), Vec::new(), None);
+        let (ctx, mut time) = (egui::Context::default(), 0.0);
+        run(&mut app, &ctx, &mut time, 3.0, Vec::new());
+        app.sheet = Some(sheet::Sheet::new(home::Theme::Counties, 0, 0));
+        run(&mut app, &ctx, &mut time, 0.5, Vec::new());
+        // Skjermen er på vei bort, og arket med den.
+        let round = Round::new(0, 0, Way::Find, Clue::default());
+        app.leaving = Some((Pending::Start(round), 0.0));
+        app.sheet.as_mut().unwrap().slide.leave();
+        run(&mut app, &ctx, &mut time, 0.15, Vec::new());
+        assert!(app.sheet.is_some() && matches!(app.screen, Screen::Home));
+        run(&mut app, &ctx, &mut time, 0.15, Vec::new());
+        assert!(app.sheet.is_none() && !matches!(app.screen, Screen::Home));
     }
 
     #[test]

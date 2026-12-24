@@ -15,6 +15,7 @@ use kart_core::pack::{Pack, Section};
 
 use crate::home::{Theme, surface, text};
 use crate::icon::{self, Icon};
+use crate::motion::{self, Entrance, Slide};
 use crate::text::Lang;
 use crate::theme::{self, Palette};
 use crate::{App, Choice, Round, chip, has_places, toggle};
@@ -107,11 +108,23 @@ impl Level {
 }
 
 /// Brettet arket er åpent for.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug)]
 pub(crate) struct Sheet {
-    pub theme: Theme,
-    pub pack: usize,
-    pub board: usize,
+    theme: Theme,
+    pack: usize,
+    board: usize,
+    pub slide: Slide,
+}
+
+impl Sheet {
+    pub fn new(theme: Theme, pack: usize, board: usize) -> Self {
+        Self {
+            theme,
+            pack,
+            board,
+            slide: Slide::default(),
+        }
+    }
 }
 
 /// Modusene et brett kan spilles i, i rekkefølgen arket viser dem. `offered`
@@ -260,7 +273,25 @@ impl App {
     /// Arket nederst på skjermen, hvis det er åpent. Gir runden spilleren
     /// startet.
     pub(crate) fn sheet_ui(&mut self, ctx: &egui::Context) -> Option<Choice> {
-        let sheet = self.sheet?;
+        let id = egui::Id::unique("sheet");
+        // Høyden er ukjent det første bildet, og da står arket stille.
+        let height = ctx
+            .memory(|memory| memory.area_rect(id))
+            .map(|r| r.height());
+        let sheet = self.sheet.as_mut()?;
+        if height.is_some() {
+            sheet.slide.advance(motion::dt(ctx));
+        }
+        if sheet.slide.gone() {
+            self.sheet = None;
+            ctx.request_repaint();
+            return None;
+        }
+        if sheet.slide.moving() {
+            ctx.request_repaint();
+        }
+        let sheet = *sheet;
+        let up = sheet.slide.up();
         let pack = self.packs.get(sheet.pack)?.clone();
         let Some(board) = pack.boards.get(sheet.board) else {
             self.sheet = None;
@@ -298,8 +329,12 @@ impl App {
         let screen = ctx.content_rect();
         let width = screen.width().min(592.0);
         let tallest = (screen.height() - HEADER - 24.0).max(120.0);
-        let id = egui::Id::unique("sheet");
-        let area = egui::Modal::default_area(id).anchor(Align2::CENTER_BOTTOM, vec2(0.0, 0.0));
+        let below = height.unwrap_or(0.0) * (1.0 - up);
+        let area = egui::Modal::default_area(id)
+            .anchor(Align2::CENTER_BOTTOM, vec2(0.0, below))
+            // Ellers holdes arket inne på skjermen mens det glir.
+            .constrain(false)
+            .fade_in(false);
         let frame = Frame::NONE
             .fill(palette.card)
             .stroke(Stroke::new(1.0, palette.card_line))
@@ -311,10 +346,13 @@ impl App {
             });
         let mut close = false;
         let mut start = None;
+        // Kortene følger arket, og ikke siden under når den svinner hen.
+        let page = Entrance::of(ctx);
+        Entrance::default().publish(ctx);
         let modal = egui::Modal::new(id)
             .area(area)
             .frame(frame)
-            .backdrop_color(Color32::from_black_alpha(128))
+            .backdrop_color(Color32::from_black_alpha((128.0 * up) as u8))
             .show(ctx, |ui| {
                 ui.set_width(width);
                 ui.spacing_mut().item_spacing.y = 0.0;
@@ -359,11 +397,19 @@ impl App {
                         });
                     });
             });
-        if close || modal.should_close() {
-            self.sheet = None;
+        page.publish(ctx);
+        let close = close || modal.should_close();
+        // Et ark på vei ned tar ikke imot flere valg.
+        if sheet.slide.leaving() {
+            return None;
+        }
+        if (close || start.is_some())
+            && let Some(sheet) = &mut self.sheet
+        {
+            sheet.slide.leave();
+            ctx.request_repaint();
         }
         let way = start?;
-        self.sheet = None;
         Some(Choice::Play(Round::new(sheet.pack, sheet.board, way, clue)))
     }
 

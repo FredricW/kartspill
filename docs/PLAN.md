@@ -569,7 +569,7 @@ egui kjenner igjen selve gestene. Kameramatematikken, tregheten og grensene ligg
 | --- | --- |
 | Hjem | Temafliser i seksjonene Norge og Verden, og brettene du sist spilte. |
 | Tema | Brettene i ett tema. Et trykk på et brett åpner arket med modusene. Vei har valg av rute i stedet for en liste med brett. Et tema med ett brett åpner arket rett fra forsiden. |
-| Modus | Et ark over siden (`kart-ui::sheet`). Innstillingene som gjelder brettet står øverst: antall spørsmål, svarform, og steder eller kommuner på en rute. Under står ett kort per modus brettet kan spilles i, med forklaring, vanskelighetsgrad og beste resultat. Et trykk på et kort starter runden. |
+| Modus | Et ark over siden (`kart-ui::sheet`). Innstillingene som gjelder brettet står øverst: antall spørsmål, svarform, og steder eller kommuner på en rute. Under står ett kort per modus brettet kan spilles i, med forklaring, vanskelighetsgrad og beste resultat. Et trykk på et kort starter runden. Arket glir opp fra kanten nederst mens siden bak blir mørkere, og ned igjen når det lukkes eller runden starter. |
 | Spill | Kartet fyller skjermen. Spørsmål øverst, svarvalg nederst, og hvor langt du er kommet i runden i kanten. |
 | Resultat | Ingen egen skjerm. Når runden er ferdig, blir kartet stående med svarene på, og kortene viser poeng og tid og knapper for ny runde og start. Kartet kan flyttes og zoomes, og et trykk på en forekomst viser hvordan det gikk med den. I «Plasser» står nålen der den ble satt. |
 | Fremdrift | Kunnskapskart og tall per brett. |
