@@ -124,6 +124,11 @@ impl Slide {
         self.clock += dt;
     }
 
+    /// Arket har ikke begynt å gli ennå.
+    pub fn fresh(&self) -> bool {
+        self.clock == 0.0 && !self.leaving()
+    }
+
     /// Sender arket ned fra der det står. Er det alt på vei ned, fortsetter
     /// det.
     pub fn leave(&mut self) {

@@ -18,7 +18,7 @@ use crate::icon::{self, Icon};
 use crate::motion::{self, Entrance, Slide};
 use crate::text::Lang;
 use crate::theme::{self, Palette};
-use crate::{App, Choice, Round, chip, has_places, toggle};
+use crate::{App, Choice, Round, TextFields, chip, has_places, toggle};
 
 /// En måte å spille et brett på, slik spilleren velger den. «Underveis» er
 /// [`Mode::Journey`] med den virkelige posisjonen i stedet for en klokke.
@@ -270,6 +270,13 @@ fn hint(
 }
 
 impl App {
+    /// Åpner arket. En side på vei ut tar ikke imot flere valg.
+    pub(crate) fn open(&mut self, sheet: Sheet) {
+        if self.leaving.is_none() {
+            self.sheet = Some(sheet);
+        }
+    }
+
     /// Arket nederst på skjermen, hvis det er åpent. Gir runden spilleren
     /// startet.
     pub(crate) fn sheet_ui(&mut self, ctx: &egui::Context) -> Option<Choice> {
@@ -279,6 +286,7 @@ impl App {
             .memory(|memory| memory.area_rect(id))
             .map(|r| r.height());
         let sheet = self.sheet.as_mut()?;
+        let fresh = sheet.slide.fresh();
         if height.is_some() {
             sheet.slide.advance(motion::dt(ctx));
         }
@@ -348,6 +356,9 @@ impl App {
         let mut start = None;
         // Kortene følger arket, og ikke siden under når den svinner hen.
         let page = Entrance::of(ctx);
+        // Arket dekker tekstfeltene på siden, så et trykk der skal ikke åpne
+        // tastaturet.
+        ctx.data_mut(|data| data.insert_temp(egui::Id::NULL, TextFields::default()));
         Entrance::default().publish(ctx);
         let modal = egui::Modal::new(id)
             .area(area)
@@ -358,8 +369,12 @@ impl App {
                 ui.spacing_mut().item_spacing.y = 0.0;
                 close = header(ui, palette, sheet.theme.icon(), title, &note, lang);
                 // Er skjermen for lav til alt, ruller det under hodet.
-                egui::ScrollArea::vertical()
-                    .id_salt("ways")
+                let mut scroll = egui::ScrollArea::vertical().id_salt("ways");
+                if fresh {
+                    // Ellers står det der forrige ark ble rullet.
+                    scroll = scroll.vertical_scroll_offset(0.0);
+                }
+                scroll
                     .max_height(tallest)
                     // Ellers holder det seg til høyden arket hadde sist.
                     .min_scrolled_height(tallest)

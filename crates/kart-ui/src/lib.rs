@@ -57,6 +57,21 @@ pub struct Settings {
     /// Beste resultat per brett og modus: riktige på første forsøk og antall
     /// spørsmål, eller poengene i «Plasser» og det meste de kunne vært.
     pub best: BTreeMap<String, (usize, usize)>,
+    /// «Bruk posisjonen min» fra før «Underveis» ble en egen modus. Leses
+    /// bare, se [`Settings::upgrade`].
+    #[serde(rename = "live", skip_serializing)]
+    was_live: bool,
+}
+
+impl Settings {
+    /// Valget gjaldt alle reiser, så reisene som er husket ble «Underveis».
+    fn upgrade(&mut self) {
+        if std::mem::take(&mut self.was_live) {
+            for recent in &mut self.recent {
+                recent.live |= recent.mode == Mode::Journey;
+            }
+        }
+    }
 }
 
 /// Et brett som nylig er spilt. Brettet huskes på datasettet og id-en, så
@@ -334,6 +349,7 @@ impl App {
         let mut settings: Settings = saved
             .and_then(|text| serde_json::from_str(text).ok())
             .unwrap_or_default();
+        settings.upgrade();
         if saved.is_none() {
             settings.count = 10;
         }
@@ -1768,6 +1784,55 @@ mod tests {
         assert!(app.sheet.is_none() && matches!(app.screen, Screen::Theme(_)));
         run(&mut app, &ctx, &mut time, 0.5, press());
         assert!(matches!(app.screen, Screen::Home));
+    }
+
+    #[test]
+    fn a_page_on_its_way_out_opens_no_sheet() {
+        let mut app = App::new(Vec::new(), Vec::new(), Vec::new(), None);
+        let sheet = sheet::Sheet::new(home::Theme::Counties, 0, 0);
+        app.leaving = Some((Pending::Show(Screen::Settings), 0.0));
+        app.open(sheet);
+        assert!(app.sheet.is_none());
+        app.leaving = None;
+        app.open(sheet);
+        assert!(app.sheet.is_some());
+    }
+
+    #[test]
+    fn the_sheet_hides_the_text_fields_of_the_page() {
+        use crate::emblem::tests::folder;
+        let packs = folder("packs", |bytes| Pack::decode(bytes).unwrap());
+        let mut app = App::new(packs, Vec::new(), Vec::new(), None);
+        let (ctx, mut time) = (egui::Context::default(), 0.0);
+        run(&mut app, &ctx, &mut time, 3.0, Vec::new());
+        app.screen = Screen::Theme(home::Theme::Route);
+        run(&mut app, &ctx, &mut time, 0.5, Vec::new());
+        let fields = || {
+            ctx.data(|data| data.get_temp::<TextFields>(egui::Id::NULL))
+                .unwrap()
+                .0
+                .len()
+        };
+        assert!(fields() > 0);
+        app.open(sheet::Sheet::new(home::Theme::Counties, 0, 0));
+        run(&mut app, &ctx, &mut time, 0.5, Vec::new());
+        assert_eq!(fields(), 0);
+    }
+
+    #[test]
+    fn an_old_choice_to_use_the_position_follows_the_journeys() {
+        let recent = |mode| format!(r#"{{"dataset":"d","board":"b","mode":"{mode}"}}"#);
+        let saved = format!(
+            r#"{{"live":true,"recent":[{},{}]}}"#,
+            recent("Journey"),
+            recent("Find")
+        );
+        let app = App::new(Vec::new(), Vec::new(), Vec::new(), Some(&saved));
+        let live: Vec<bool> = app.settings.recent.iter().map(|r| r.live).collect();
+        assert_eq!(live, [true, false]);
+        // En reise med klokke som spilles senere, blir ikke gjort om.
+        let mut again: serde_json::Value = serde_json::from_str(&app.save()).unwrap();
+        assert!(again.as_object_mut().unwrap().remove("live").is_none());
     }
 
     #[test]
