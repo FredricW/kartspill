@@ -1,4 +1,4 @@
-//! «Reise» med den virkelige posisjonen. Før runden kan begynne, må appen
+//! «Underveis»: en reise med den virkelige posisjonen. Før runden kan begynne, må appen
 //! vite hvor på reisen spilleren er og hvilken vei det går. Denne siden står
 //! mens den finner det ut.
 
