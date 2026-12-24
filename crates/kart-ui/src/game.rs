@@ -221,7 +221,11 @@ pub enum Progress {
     /// Runden kan ikke tas opp igjen, for den følger den virkelige posisjonen.
     Live,
     /// Det siste spørsmålet er besvart.
-    Complete(Summary),
+    Complete {
+        summary: Summary,
+        /// Runden fulgte den virkelige posisjonen.
+        live: bool,
+    },
 }
 
 pub struct Game {
@@ -772,7 +776,10 @@ impl Game {
             return None;
         }
         if self.session.complete() {
-            return Some(Progress::Complete(self.summary(lang, now)));
+            return Some(Progress::Complete {
+                summary: self.summary(lang, now),
+                live: self.is_live(),
+            });
         }
         if self.is_live() {
             return Some(Progress::Live);
