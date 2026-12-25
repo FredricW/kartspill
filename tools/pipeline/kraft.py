@@ -272,7 +272,14 @@ def told_apart(found):
             named.setdefault((plant["parent"], plant["name"].lower()), []).append(plant)
         return [plants for plants in named.values() if len(plants) > 1]
 
+    # Delene av et sammenslått kraftverk er andre navn på det. Heter et annet
+    # kraftverk i fylket det samme, er navnet det kraftverkets.
+    named = {(plant["parent"], plant["name"].lower()) for plant in found}
     for plant in found:
+        for name in [name for name in plant["alt"] if name != plant["name"]]:
+            if (plant["parent"], name.lower()) in named:
+                print(f"  {name} er et annet kraftverk enn {plant['name']}")
+                plant["alt"].remove(name)
         plant["name_en"] = plant["name"]
     for same in clashes():
         if len({plant["kind"] for plant in same}) > 1:
@@ -288,13 +295,15 @@ def told_apart(found):
     for same in clashes():
         # Samme navn i samme kommune: effekten skiller dem.
         for plant in same:
-            plant["name"] = plant["name_en"] = f"{plant['name'][:-1]}, {size(plant['mw'])})"
+            place = plant["name"][:-1]
+            plant["name"] = f"{place}, {size(plant['mw']).replace('.', ',')})"
+            plant["name_en"] = f"{place}, {size(plant['mw'])})"
     if clashes():
         sys.exit(f"to kraftverk i samme fylke heter det samme: {clashes()}")
 
 
 def size(mw):
-    return f"{mw * 1000:.0f} kW" if mw < 1 else f"{mw:.1f} MW".replace(".", ",")
+    return f"{mw * 1000:.0f} kW" if mw < 1 else f"{mw:.1f} MW"
 
 
 def write(name, features):

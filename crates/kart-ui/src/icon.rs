@@ -353,6 +353,73 @@ pub(crate) static SWAP: Icon = Icon::new(
     ],
 );
 
+const LAND: &str = "M8 22l16-10 18 4 14 14-6 20-22 6-16-10z";
+
+/// «Finn»: et område på et kart, truffet av et trykk.
+pub(crate) static FIND: Icon = Icon::new(
+    BOX,
+    &[
+        Part::Area(LAND),
+        Part::Line("M24 12l4 18M8 22l20 8"),
+        Part::Area("M28 30h28l-6 20-22 6z"),
+        Part::Ring(39.0, 41.0, 8.0, false),
+        Part::Speck(39.0, 41.0, 3.0),
+    ],
+);
+
+/// «Navngi»: et område uten navn.
+pub(crate) static NAME: Icon = Icon::new(
+    BOX,
+    &[
+        Part::Area(LAND),
+        Part::Mark("M26 27c0-9 13-9 13 0 0 6-6.5 5-6.5 12"),
+        Part::Dot(32.5, 45.0, 2.2),
+    ],
+);
+
+/// «Plasser»: en nål, og avstanden til stedet.
+pub(crate) static PIN: Icon = Icon::new(
+    BOX,
+    &[
+        Part::Area("M24 44c-9-12-13-18-13-25c0-7.2 5.8-13 13-13s13 5.8 13 13c0 7-4 13-13 25z"),
+        Part::Speck(24.0, 19.0, 4.0),
+        Part::Dotted("M28 46L49 54"),
+        Part::Ring(53.0, 54.0, 4.0, true),
+    ],
+);
+
+/// «Reise»: stoppene langs en strekning. Det neste er ikke fylt.
+pub(crate) static JOURNEY: Icon = Icon::new(
+    BOX,
+    &[
+        Part::Dotted("M12 50C30 50 20 32 34 30S44 14 54 12"),
+        Part::Ring(12.0, 50.0, 5.0, true),
+        Part::Ring(33.0, 30.0, 5.0, true),
+        Part::Ring(53.0, 12.0, 5.0, false),
+    ],
+);
+
+/// «Underveis»: pilen som viser hvor du er, på vei til neste stopp.
+pub(crate) static LIVE: Icon = Icon::new(
+    BOX,
+    &[
+        Part::Dotted("M10 54C22 54 20 44 32 38S46 22 54 12"),
+        Part::Ring(10.0, 54.0, 4.0, true),
+        Part::Ring(54.0, 12.0, 4.0, false),
+        Part::Area("M32 24L45 52L32 45L19 52z"),
+    ],
+);
+
+/// Et sikte, som i merket på moduser som bruker posisjonen.
+pub(crate) static GPS: Icon = Icon::new(
+    SMALL,
+    &[
+        Part::Ring(12.0, 12.0, 7.0, false),
+        Part::Line("M12 1v4M12 19v4M1 12h4M19 12h4"),
+        Part::Dot(12.0, 12.0, 2.5),
+    ],
+);
+
 pub(crate) static BACK: Icon = Icon::new(SMALL, &[Part::Line("M15 5l-7 7 7 7")]);
 
 pub(crate) static SETTINGS: Icon = Icon::new(
@@ -614,7 +681,13 @@ pub(crate) static STATES: Icon = Icon::new(
 mod tests {
     use super::*;
 
-    const ALL: [&Icon; 22] = [
+    const ALL: [&Icon; 28] = [
+        &FIND,
+        &NAME,
+        &PIN,
+        &JOURNEY,
+        &LIVE,
+        &GPS,
         &BACK,
         &SWAP,
         &SETTINGS,

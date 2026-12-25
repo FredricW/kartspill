@@ -13,10 +13,12 @@ mod minimap;
 mod motion;
 mod power;
 mod route;
+mod sheet;
 pub mod text;
 pub mod theme;
 mod touch;
 mod trivia;
+mod unfinished;
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -35,8 +37,10 @@ pub use kart_render::MapRenderer;
 use motion::Entrance;
 use power::Filtered;
 pub use route::{PLACE_LEVEL, SUGGESTED, is_town};
+use sheet::Way;
 use text::Lang;
 use theme::{Appearance, Palette};
+use unfinished::Unfinished;
 
 /// Det som huskes mellom øktene.
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
@@ -48,21 +52,35 @@ pub struct Settings {
     pub count: usize,
     /// Skriv svaret i stedet for å velge blant fire.
     pub typing: bool,
-    /// Modusen som er valgt på temasidene.
-    pub mode: Mode,
     /// Brettene som sist ble spilt, nyeste først.
     pub recent: Vec<Recent>,
     /// Terrenglagene som tegnes oppå kartet.
     pub layers: Layers,
     /// Kodene til stedene den siste ruten gikk mellom.
     pub route: Option<(String, String)>,
-    /// «Reise» følger den virkelige posisjonen, når enheten kan gi den.
-    pub live: bool,
     /// Den minste effekten kraftbrettene spør om, i kilowatt. 0 betyr alle.
     pub least_power: u32,
     /// Beste resultat per brett og modus: riktige på første forsøk og antall
     /// spørsmål, eller poengene i «Plasser» og det meste de kunne vært.
     pub best: BTreeMap<String, (usize, usize)>,
+    /// Runden spilleren gikk ut av før den var ferdig.
+    #[serde(deserialize_with = "unfinished::lenient")]
+    pub unfinished: Option<Unfinished>,
+    /// «Bruk posisjonen min» fra før «Underveis» ble en egen modus. Leses
+    /// bare, se [`Settings::upgrade`].
+    #[serde(rename = "live", skip_serializing)]
+    was_live: bool,
+}
+
+impl Settings {
+    /// Valget gjaldt alle reiser, så reisene som er husket ble «Underveis».
+    fn upgrade(&mut self) {
+        if std::mem::take(&mut self.was_live) {
+            for recent in &mut self.recent {
+                recent.live |= recent.mode == Mode::Journey;
+            }
+        }
+    }
 }
 
 /// Et brett som nylig er spilt. Brettet huskes på datasettet og id-en, så
@@ -75,6 +93,9 @@ pub struct Recent {
     /// Om runden spurte med flagg eller våpen.
     #[serde(default)]
     pub clue: Clue,
+    /// Om reisen fulgte den virkelige posisjonen.
+    #[serde(default)]
+    pub live: bool,
 }
 
 /// Så mange brett forsiden husker.
@@ -240,6 +261,8 @@ enum Screen {
 enum Pending {
     Show(Screen),
     Start(Round),
+    /// Den halvferdige runden skal fortsette.
+    Resume,
 }
 
 /// En runde som skal begynne: kartpakke, brett, modus og hva spilleren får
@@ -250,18 +273,28 @@ struct Round {
     board: usize,
     mode: Mode,
     clue: Clue,
+    /// Reisen følger den virkelige posisjonen.
+    live: bool,
     /// Sekundene runden har ventet på kartet sitt.
     waited: f32,
+    /// Runden er den halvferdige i [`Settings::unfinished`], og ikke en ny.
+    resumed: bool,
+    /// Den minste effekten i kilowatt når brettet spilles en gang til. Ellers
+    /// gjelder den spilleren har valgt.
+    least: Option<u32>,
 }
 
 impl Round {
-    fn new(pack: usize, board: usize, mode: Mode, clue: Clue) -> Self {
+    fn new(pack: usize, board: usize, way: Way, clue: Clue) -> Self {
         Self {
             pack,
             board,
-            mode,
+            mode: way.mode(),
             clue,
+            live: way == Way::Live,
             waited: 0.0,
+            resumed: false,
+            least: None,
         }
     }
 }
@@ -308,8 +341,8 @@ pub struct App {
     screen: Screen,
     rounds_started: u64,
     themed: bool,
-    /// Temaet arket på forsiden er åpent for.
-    sheet: Option<home::Theme>,
+    /// Brettet arket med modusene er åpent for.
+    sheet: Option<sheet::Sheet>,
     /// Temasiden spilleren kom fra, og går tilbake til når runden avbrytes.
     came_from: Option<home::Theme>,
     /// Ruteplanleggeren lages første gang veisiden vises.
@@ -328,6 +361,8 @@ pub struct App {
     leaving: Option<(Pending, f32)>,
     /// Posisjonen til enheten.
     device: live::Device,
+    /// Spilleren har svart, og det er ikke lagret ennå.
+    unsaved: bool,
 }
 
 impl App {
@@ -341,6 +376,7 @@ impl App {
         let mut settings: Settings = saved
             .and_then(|text| serde_json::from_str(text).ok())
             .unwrap_or_default();
+        settings.upgrade();
         if saved.is_none() {
             settings.count = 10;
         }
@@ -363,10 +399,12 @@ impl App {
             shown: 0.0,
             leaving: None,
             device: live::Device::default(),
+            unsaved: false,
         }
     }
 
-    /// Plattformen kan gi posisjonen til enheten. Da kan «Reise» følge den.
+    /// Plattformen kan gi posisjonen til enheten. Da kan banene og
+    /// veiene spilles «Underveis».
     pub fn offer_position(&mut self) {
         self.device.offered = true;
     }
@@ -536,10 +574,131 @@ impl App {
         serde_json::to_string(&self.settings).unwrap_or_default()
     }
 
+    /// Om noe bør lagres med en gang, siden sist det ble spurt. Plattformen
+    /// lagrer ellers bare av og til, og en app på mobil kan bli lukket når som
+    /// helst.
+    pub fn take_unsaved(&mut self) -> bool {
+        std::mem::take(&mut self.unsaved)
+    }
+
+    /// Husker hvor langt runden er kommet, og resultatet når den er ferdig.
+    /// `saved` sier om runden er den som alt er lagret. En annen runde mister
+    /// ikke plassen før spilleren har svart på et spørsmål i den nye.
+    fn note_progress(&mut self, progress: game::Progress, saved: bool) {
+        match progress {
+            game::Progress::Unfinished {
+                mut round,
+                answered,
+            } => {
+                if !saved && !answered && self.settings.unfinished.is_some() {
+                    return;
+                }
+                // Et veibrett må legges på nytt når runden skal fortsette.
+                let on_route = round
+                    .pack(self.packs.iter().map(Arc::as_ref))
+                    .map(|pack| &self.packs[pack])
+                    .and_then(|pack| Some(&pack.boards[round.board(pack)?]))
+                    .is_some_and(|board| board.section == Section::Route);
+                round.route = self.laid_route().filter(|_| on_route);
+                self.settings.unfinished = Some(*round);
+            }
+            game::Progress::Live => return,
+            game::Progress::Complete {
+                summary,
+                live,
+                least_power,
+            } => {
+                let config = &summary.config;
+                let way = Way::of(config.mode, live);
+                let pack = &self.packs[summary.pack];
+                let key = best_key(pack, config.board, way, config.clue, least_power);
+                let (score, most) = summary.score();
+                let best = self.settings.best.entry(key).or_insert((0, most));
+                if most >= best.1 && score >= best.0 || most > best.1 {
+                    *best = (score, most);
+                }
+                if saved {
+                    self.settings.unfinished = None;
+                }
+            }
+        }
+        self.unsaved = true;
+    }
+
     /// Bakgrunnen før noe er tegnet.
     pub fn clear_color(&self, dark: bool) -> [f32; 4] {
         let palette = if dark { &theme::DARK } else { &theme::LIGHT };
         palette.bg.to_normalized_gamma_f32()
+    }
+
+    /// Fortsetter den halvferdige runden, når kartet dens har kommet. Lar den
+    /// seg ikke fortsette, glemmes den.
+    fn resume(&mut self) {
+        let Some(saved) = self.settings.unfinished.clone() else {
+            self.screen = Screen::Home;
+            return;
+        };
+        if self.try_resume(&saved).is_none() {
+            self.settings.unfinished = None;
+            self.unsaved = true;
+            self.restore_route();
+            self.screen = Screen::Home;
+        }
+    }
+
+    fn try_resume(&mut self, saved: &Unfinished) -> Option<()> {
+        let pack = saved.pack(self.packs.iter().map(Arc::as_ref))?;
+        // En reise med den virkelige posisjonen blir aldri lagret.
+        let way = Way::of(saved.session.mode, false);
+        let round = |board| Round {
+            resumed: true,
+            ..Round::new(pack, board, way, saved.session.clue)
+        };
+        if let Some(route) = &saved.route {
+            if self.awaits(File::Pack(pack)) {
+                // Ruten kan ikke legges før veinettet er her, så brettet
+                // finnes ikke ennå. Det er pakken runden venter på.
+                self.wait_for(round(usize::MAX));
+                return Some(());
+            }
+            self.plan_route(route);
+        }
+        let board = saved.board(&self.packs[pack])?;
+        if !self.ready(pack, board) {
+            self.wait_for(round(board));
+            return Some(());
+        }
+        let route = self.route_for(pack, board);
+        let game = game::Game::new(
+            pack,
+            // Grensen kan være flyttet siden runden begynte.
+            self.narrowed(pack, board, saved.least_power)?,
+            self.terrain_for(&self.packs[pack], board),
+            saved.session.config(board),
+            saved.typing,
+            &self.gallery,
+            game::Along { route, live: None },
+        )?
+        .resume(saved)?;
+        self.remember(pack, board, way, saved.session.clue);
+        self.screen = Screen::Game(Box::new(game));
+        Some(())
+    }
+
+    /// Lar runden vente på filene sine.
+    fn wait_for(&mut self, round: Round) {
+        // Et nytt trykk er et nytt forsøk.
+        self.awaited.retry |= !self.awaited.failed.is_empty();
+        self.screen = Screen::Fetching(round);
+    }
+
+    /// Ruten et brett er laget for, når det er et veibrett.
+    fn route_for(&self, pack: usize, board: usize) -> Option<Arc<kart_core::route::Route>> {
+        self.planner
+            .as_ref()
+            .and_then(|planner| planner.plan.as_ref())
+            .filter(|_| self.packs[pack].boards[board].section == Section::Route)
+            .map(|plan| plan.route.clone())
     }
 
     fn start(&mut self, round: Round, now: f64) {
@@ -547,20 +706,13 @@ impl App {
             pack, board, mode, ..
         } = round;
         if !self.ready(pack, board) {
-            // Et nytt trykk er et nytt forsøk.
-            self.awaited.retry |= !self.awaited.failed.is_empty();
-            self.screen = Screen::Fetching(round);
+            self.wait_for(round);
             return;
         }
         let mode = playable(&self.packs[pack], board, mode);
-        let route = self
-            .planner
-            .as_ref()
-            .and_then(|planner| planner.plan.as_ref())
-            .filter(|_| self.packs[pack].boards[board].section == Section::Route)
-            .map(|plan| plan.route.clone());
+        let route = self.route_for(pack, board);
         // En reise med den virkelige posisjonen begynner der spilleren er.
-        if mode == Mode::Journey && self.settings.live && self.device.offered {
+        if mode == Mode::Journey && round.live && self.device.offered {
             let map_index = self.packs[pack].boards[board].map as usize;
             let found = LoadedMap::from_pack(&self.packs[pack], map_index).and_then(|map| {
                 game::board_journey(&self.packs[pack], board, route.as_deref(), &map)
@@ -568,8 +720,9 @@ impl App {
             if let Some(journey) = found {
                 let pack_ref = &self.packs[pack];
                 let name = self.settings.lang.name(&pack_ref.boards[board].name);
-                // «Stasjoner på Bergensbanen» blir «Bergensbanen».
-                let name = name.rsplit(": ").next().unwrap_or(name);
+                // «Oslo–Bergen: steder» blir «Oslo–Bergen», og «Stasjoner på
+                // Bergensbanen» blir «Bergensbanen».
+                let name = name.split(": ").next().unwrap_or(name);
                 let name = name.rsplit(" på ").next().unwrap_or(name).to_string();
                 let projection = pack_ref.maps[map_index].projection;
                 self.screen = Screen::Locating(Box::new(live::Locating::new(
@@ -600,6 +753,7 @@ impl App {
             clue,
             ..
         } = round;
+        let way = Way::of(mode, live.is_some());
         self.rounds_started += 1;
         let config = SessionConfig {
             board,
@@ -614,11 +768,12 @@ impl App {
         let terrain = self.terrain_for(&self.packs[pack], board);
         // Filteret snevrer inn brettet i en kopi av pakken. Da gjelder det
         // prikkene, svarene, utsnittet og plassen på brettet med en gang.
-        let mut played = self.packs[pack].clone();
-        if let Filtered::Part(kept) = self.filtered(pack, board) {
-            Arc::make_mut(&mut played).boards[board].features = kept;
-        }
-        self.remember(pack, board, mode, clue);
+        let least = round.least.unwrap_or_else(|| self.least_on(pack, board));
+        let Some(played) = self.narrowed(pack, board, least) else {
+            self.screen = self.back();
+            return;
+        };
+        self.remember(pack, board, way, clue);
         if let Some(mut game) = game::Game::new(
             pack,
             played,
@@ -628,6 +783,7 @@ impl App {
             &self.gallery,
             game::Along { route, live },
         ) {
+            game.least_power = least;
             if let Some(position) = self.device.last {
                 game.set_position(position.geo);
             }
@@ -644,19 +800,30 @@ impl App {
         power::filter(&self.packs[pack], board, self.settings.least_power)
     }
 
-    /// Nøkkelen til rekorden for en runde. Et brett filteret har snevret inn,
-    /// har sin egen rekord, for det er en annen oppgave.
-    fn record_key(&self, pack: usize, config: &SessionConfig) -> String {
-        let key = best_key(&self.packs[pack], config);
-        match self.filtered(pack, config.board) {
-            Filtered::Part(_) => format!("{key}/{}kW", self.settings.least_power),
-            Filtered::Whole | Filtered::TooFew => key,
+    /// Grensen som snevrer inn et brett, i kilowatt, eller 0 når brettet er
+    /// helt.
+    fn least_on(&self, pack: usize, board: usize) -> u32 {
+        match self.filtered(pack, board) {
+            Filtered::Whole => 0,
+            Filtered::Part(_) | Filtered::TooFew => self.settings.least_power,
         }
+    }
+
+    /// Pakken med brettet snevret inn til kraftverkene på minst `least`
+    /// kilowatt. Gir `None` når det er for få av dem til en runde.
+    fn narrowed(&self, pack: usize, board: usize, least: u32) -> Option<Arc<Pack>> {
+        let mut played = self.packs[pack].clone();
+        match power::filter(&played, board, least) {
+            Filtered::Whole => {}
+            Filtered::Part(kept) => Arc::make_mut(&mut played).boards[board].features = kept,
+            Filtered::TooFew => return None,
+        }
+        Some(played)
     }
 
     /// Legger brettet først blant de sist spilte. Veibrettene lages på nytt
     /// for hver rute og huskes ikke.
-    fn remember(&mut self, pack: usize, board: usize, mode: Mode, clue: Clue) {
+    fn remember(&mut self, pack: usize, board: usize, way: Way, clue: Clue) {
         let pack = &self.packs[pack];
         let board = &pack.boards[board];
         if board.section == Section::Route {
@@ -665,8 +832,9 @@ impl App {
         let recent = Recent {
             dataset: pack.meta.dataset.clone(),
             board: board.id.clone(),
-            mode,
+            mode: way.mode(),
             clue,
+            live: way == Way::Live,
         };
         let list = &mut self.settings.recent;
         list.retain(|other| {
@@ -693,7 +861,8 @@ impl App {
 
     /// Feltene for fra og til på veisiden. Brettene for ruten legges i pakken
     /// med veinettet, så de vises og spilles som alle andre brett.
-    fn route_panel(&mut self, ui: &mut egui::Ui, lang: Lang, palette: &Palette) {
+    /// Gir `true` når spilleren vil velge modus for ruten.
+    fn route_panel(&mut self, ui: &mut egui::Ui, lang: Lang, palette: &Palette) -> bool {
         let mut changed = false;
         // Veinettet ligger i kartpakken, som kan være på vei.
         let roads = |pack: &Arc<Pack>| pack.maps.iter().any(|map| map.roads.is_some());
@@ -713,7 +882,7 @@ impl App {
                     palette.ink_soft,
                 ));
             }
-            return;
+            return false;
         }
         if !self.planner_tried {
             self.planner_tried = true;
@@ -725,20 +894,61 @@ impl App {
                 lang.pick("Ingen kart har veinett", "No map has a road network"),
                 palette.ink_soft,
             ));
-            return;
+            return false;
         };
         let pack = self.packs[planner.pack].clone();
-        changed |= planner.ui(ui, &pack, lang, palette);
+        let outcome = planner.ui(ui, &pack, lang, palette);
+        changed |= outcome.changed;
         if changed {
-            let mut pack = (*pack).clone();
-            pack.boards.retain(|board| board.section != Section::Route);
-            let boards = planner.boards(&pack);
-            pack.boards.extend(boards);
-            self.packs[planner.pack] = Arc::new(pack);
-            if let Some(plan) = &planner.plan {
-                self.settings.route = Some((plan.codes[0].clone(), plan.codes[1].clone()));
+            self.lay_route();
+            if let Some(route) = self.laid_route() {
+                self.settings.route = Some(route);
             }
         }
+        outcome.play
+    }
+
+    /// Kodene til stedene ruten som er lagt, går mellom.
+    fn laid_route(&self) -> Option<(String, String)> {
+        let plan = self.planner.as_ref()?.plan.as_ref()?;
+        Some((plan.codes[0].clone(), plan.codes[1].clone()))
+    }
+
+    /// Legger tilbake ruten spilleren valgte på veisiden, når en halvferdig
+    /// runde har brukt en annen.
+    fn restore_route(&mut self) {
+        if let (Some(laid), Some(chosen)) = (self.laid_route(), self.settings.route.clone())
+            && laid != chosen
+        {
+            self.plan_route(&chosen);
+        }
+    }
+
+    /// Legger ruten mellom to steder, uten at den blir den spilleren har
+    /// valgt på veisiden.
+    fn plan_route(&mut self, codes: &(String, String)) {
+        self.planner_tried = true;
+        match &mut self.planner {
+            Some(planner) => {
+                let pack = self.packs[planner.pack].clone();
+                planner.choose_codes(&pack, codes);
+            }
+            None => self.planner = route::Planner::new(&self.packs, Some(codes)),
+        }
+        self.lay_route();
+    }
+
+    /// Legger brettene for ruten i pakken med veinettet, i stedet for dem som
+    /// var der.
+    fn lay_route(&mut self) {
+        let Some(planner) = &self.planner else {
+            return;
+        };
+        let mut pack = (*self.packs[planner.pack]).clone();
+        pack.boards.retain(|board| board.section != Section::Route);
+        let boards = planner.boards(&pack);
+        pack.boards.extend(boards);
+        self.packs[planner.pack] = Arc::new(pack);
     }
 
     /// Flytter klokkene til åpningen og skjermbyttet ett bilde fram, og sier
@@ -790,8 +1000,12 @@ impl App {
     fn go(&mut self, pending: Pending, now: f64) {
         self.shown = 0.0;
         match pending {
-            Pending::Show(screen) => self.screen = screen,
+            Pending::Show(screen) => {
+                self.restore_route();
+                self.screen = screen;
+            }
             Pending::Start(round) => self.start(round, now),
+            Pending::Resume => self.resume(),
         }
     }
 
@@ -810,12 +1024,19 @@ impl App {
         // Spillskjermen går ut selv, så det som kommer etter den byttes inn
         // med en gang.
         let mut after_game: Option<Pending> = None;
+        let mut progress = None;
+        // Runden på skjermen er den som er lagret.
+        let mut saved = false;
 
         match &mut self.screen {
             Screen::Home => match self.home(ui) {
-                Some(Choice::Play(pack, board, mode, clue)) => {
+                Some(Choice::Play(round)) => {
                     self.came_from = None;
-                    next = Some(Pending::Start(Round::new(pack, board, mode, clue)));
+                    next = Some(Pending::Start(round));
+                }
+                Some(Choice::Resume) => {
+                    self.came_from = None;
+                    next = Some(Pending::Resume);
                 }
                 Some(Choice::Settings) => next = Some(Pending::Show(Screen::Settings)),
                 Some(Choice::Open(theme)) => next = Some(Pending::Show(Screen::Theme(theme))),
@@ -824,12 +1045,12 @@ impl App {
             Screen::Theme(theme) => {
                 let theme = *theme;
                 match self.theme_page(ui, theme) {
-                    Some(Choice::Play(pack, board, mode, clue)) => {
+                    Some(Choice::Play(round)) => {
                         self.came_from = Some(theme);
-                        next = Some(Pending::Start(Round::new(pack, board, mode, clue)));
+                        next = Some(Pending::Start(round));
                     }
                     Some(Choice::Back) => next = Some(Pending::Show(Screen::Home)),
-                    Some(Choice::Settings | Choice::Open(_)) | None => {}
+                    Some(Choice::Settings | Choice::Open(_) | Choice::Resume) | None => {}
                 }
             }
             Screen::Settings => {
@@ -847,7 +1068,10 @@ impl App {
                 }
                 if self.ready(round.pack, round.board) {
                     // Spillskjermen kommer fram selv.
-                    after_game = Some(Pending::Start(round));
+                    after_game = Some(match round.resumed {
+                        true => Pending::Resume,
+                        false => Pending::Start(round),
+                    });
                 } else if self.fetching_page(ui, round) {
                     next = Some(Pending::Show(self.back()));
                 }
@@ -859,14 +1083,7 @@ impl App {
                     live::Step::Cancel => next = Some(Pending::Show(self.back())),
                     live::Step::Ready(journey) => {
                         let round = locating.round;
-                        let route = self
-                            .planner
-                            .as_ref()
-                            .and_then(|planner| planner.plan.as_ref())
-                            .filter(|_| {
-                                self.packs[round.pack].boards[round.board].section == Section::Route
-                            })
-                            .map(|plan| plan.route.clone());
+                        let route = self.route_for(round.pack, round.board);
                         self.launch(round, route, Some(journey), now);
                         ui.ctx().request_repaint();
                     }
@@ -878,7 +1095,18 @@ impl App {
                 {
                     game.set_position(position.geo);
                 }
-                match game.ui(ui, lang, self.settings.layers, &mut self.gallery) {
+                let live = game.is_live();
+                let outcome = game.ui(ui, lang, self.settings.layers, &mut self.gallery);
+                progress = game.take_progress(lang, now);
+                // Tiden går også mens spilleren tenker.
+                if let Some(round) = &mut self.settings.unfinished
+                    && game.is_saved_as(round)
+                {
+                    saved = true;
+                    round.seconds = game.seconds(now);
+                    self.unsaved |= matches!(outcome, game::Outcome::Quit);
+                }
+                match outcome {
                     game::Outcome::Playing => {}
                     game::Outcome::Quit => {
                         after_game = Some(Pending::Show(match self.came_from {
@@ -886,28 +1114,22 @@ impl App {
                             None => Screen::Home,
                         }));
                     }
-                    game::Outcome::Finished(summary) => {
-                        let key = self.record_key(summary.pack, &summary.config);
-                        let (score, most) = summary.score();
-                        let best = self.settings.best.entry(key).or_insert((0, most));
-                        if most >= best.1 && score >= best.0 || most > best.1 {
-                            *best = (score, most);
-                        }
-                    }
                     game::Outcome::Again => {
                         let (pack, config) = game.round();
-                        after_game = Some(Pending::Start(Round::new(
-                            pack,
-                            config.board,
-                            config.mode,
-                            config.clue,
-                        )));
+                        let way = Way::of(config.mode, live);
+                        after_game = Some(Pending::Start(Round {
+                            least: Some(game.least_power),
+                            ..Round::new(pack, config.board, way, config.clue)
+                        }));
                     }
                     game::Outcome::Home => after_game = Some(Pending::Show(Screen::Home)),
                 }
             }
         }
 
+        if let Some(progress) = progress {
+            self.note_progress(progress, saved);
+        }
         if let Some(pending) = after_game {
             self.leaving = None;
             self.go(pending, now);
@@ -917,10 +1139,17 @@ impl App {
         // Et valg som gjøres mens skjermen alt er på vei ut, teller ikke.
         if self.leaving.is_none() {
             self.leaving = next.map(|pending| (pending, 0.0));
+            if self.leaving.is_some()
+                && let Some(sheet) = &mut self.sheet
+            {
+                sheet.slide.leave();
+            }
         }
         if let Some((_, gone)) = &mut self.leaving {
             *gone += motion::dt(ui.ctx());
+            // Arket glir helt ned før skjermen under byttes.
             if *gone >= motion::OUT
+                && self.sheet.is_none()
                 && let Some((pending, _)) = self.leaving.take()
             {
                 self.go(pending, now);
@@ -1017,7 +1246,7 @@ impl App {
         let mut column = Column::new(ui, palette, "settings");
         column.head(ui, |ui| {
             let title = lang.pick("Innstillinger", "Settings");
-            back |= home::head(ui, palette, lang, None, title, None);
+            back |= home::head(ui, palette, lang, None, title);
         });
         column.scroll(ui, |ui| {
             ui.label(theme::label(
@@ -1363,8 +1592,9 @@ fn list(items: &[String], and: &str) -> String {
 
 /// Det spilleren kan velge på forsiden og temasidene.
 enum Choice {
-    /// Kartpakke, brett, modus og hva spilleren får se.
-    Play(usize, usize, Mode, Clue),
+    Play(Round),
+    /// Fortsett den halvferdige runden.
+    Resume,
     Settings,
     /// Siden med brettene i et tema.
     Open(home::Theme),
@@ -1486,21 +1716,29 @@ fn playable(pack: &Pack, board: usize, mode: Mode) -> Mode {
     }
 }
 
-fn best_key(pack: &Pack, config: &SessionConfig) -> String {
-    let mode = match config.mode {
-        Mode::Find => "find",
-        Mode::Name => "name",
-        Mode::Pin => "pin",
-        Mode::Journey => "journey",
+/// Navnet et resultat huskes på. Et brett filteret har snevret inn til
+/// kraftverkene på minst `least` kilowatt har sin egen rekord, for det er en
+/// annen oppgave. Et helt brett har 0.
+fn best_key(pack: &Pack, board: usize, way: Way, clue: Clue, least: u32) -> String {
+    let mode = match way {
+        Way::Find => "find",
+        Way::Name => "name",
+        Way::Pin => "pin",
+        Way::Journey => "journey",
+        Way::Live => "live",
     };
     // Å kjenne igjen et flagg er noe annet enn å finne landet.
-    let clue = match config.clue {
+    let clue = match clue {
         Clue::Map => "",
         Clue::Emblem => "/emblem",
     };
+    let least = match least {
+        0 => String::new(),
+        _ => format!("/{least}kW"),
+    };
     format!(
-        "{}@{}/{}/{mode}{clue}",
-        pack.meta.dataset, pack.meta.valid_from, pack.boards[config.board].id
+        "{}@{}/{}/{mode}{clue}{least}",
+        pack.meta.dataset, pack.meta.valid_from, pack.boards[board].id
     )
 }
 
@@ -1735,7 +1973,7 @@ mod tests {
         run(&mut app, &ctx, &mut time, 3.0, Vec::new());
         assert!(matches!(app.screen, Screen::Home));
 
-        let round = Round::new(0, 0, Mode::default(), Clue::default());
+        let round = Round::new(0, 0, Way::Find, Clue::default());
         app.leaving = Some((Pending::Start(round), 0.0));
         run(&mut app, &ctx, &mut time, 1.0, Vec::new());
         assert!(matches!(app.screen, Screen::Fetching(_)));
@@ -1767,6 +2005,465 @@ mod tests {
         app.deliver(File::Pack(first.0), Data::Pack(first.1));
         run(&mut app, &ctx, &mut time, 0.5, Vec::new());
         assert!(matches!(app.screen, Screen::Game(_)));
+    }
+
+    fn all_packs() -> Vec<Pack> {
+        crate::emblem::tests::folder("packs", |bytes| Pack::decode(bytes).unwrap())
+    }
+
+    /// Går ut av runden og lukker appen, og åpner den igjen med det som ble
+    /// lagret.
+    fn reopen(app: &App) -> App {
+        App::new(all_packs(), Vec::new(), Vec::new(), Some(&app.save()))
+    }
+
+    fn game(app: &mut App) -> &mut game::Game {
+        match &mut app.screen {
+            Screen::Game(game) => game,
+            _ => panic!("appen er ikke i en runde"),
+        }
+    }
+
+    /// Kodene til Oslo og Bergen, som en rute går mellom.
+    fn oslo_bergen(pack: &Pack) -> (String, String) {
+        let mut levels = pack.levels.iter();
+        let level = levels.find(|level| level.id == route::PLACE_LEVEL).unwrap();
+        let code = |name: &str| {
+            let mut places = level.features.iter();
+            let place = places.find(|place| place.names.nb == name && route::is_town(place));
+            place.unwrap().code.clone()
+        };
+        (code("Oslo"), code("Bergen"))
+    }
+
+    #[test]
+    fn a_code_is_found_once_on_every_board() {
+        for pack in all_packs() {
+            for board in &pack.boards {
+                let features = &pack.levels[board.level as usize].features;
+                let mut codes: Vec<&String> = board
+                    .features
+                    .iter()
+                    .map(|&feature| &features[feature as usize].code)
+                    .collect();
+                codes.sort();
+                codes.dedup();
+                assert_eq!(codes.len(), board.features.len(), "{}", board.id);
+            }
+        }
+    }
+
+    /// Spiller litt av en runde, lukker appen, og sjekker at runden er den
+    /// samme når den fortsetter.
+    fn leave_and_resume(mut app: App, round: Round) {
+        let (ctx, mut time) = (egui::Context::default(), 0.0);
+        run(&mut app, &ctx, &mut time, 3.0, Vec::new());
+        app.leaving = Some((Pending::Start(round), 0.0));
+        run(&mut app, &ctx, &mut time, 2.0, Vec::new());
+        // Uten et svar er det ingenting å fortsette på.
+        assert!(app.settings.unfinished.is_none() && !app.take_unsaved());
+        game(&mut app).give_up(time);
+        run(&mut app, &ctx, &mut time, 0.1, Vec::new());
+        assert!(app.take_unsaved());
+        let left = app.settings.unfinished.clone().unwrap();
+        assert_eq!(left.session.outcomes.len(), 1);
+
+        let mut app = reopen(&app);
+        assert_eq!(app.settings.unfinished.as_ref(), Some(&left));
+        let (ctx, mut time) = (egui::Context::default(), 0.0);
+        run(&mut app, &ctx, &mut time, 3.0, Vec::new());
+        app.leaving = Some((Pending::Resume, 0.0));
+        run(&mut app, &ctx, &mut time, 2.0, Vec::new());
+        let total = left.session.questions.len();
+        for answered in 2..=total {
+            game(&mut app).give_up(time);
+            run(&mut app, &ctx, &mut time, 0.1, Vec::new());
+            match &app.settings.unfinished {
+                Some(now) => {
+                    assert_eq!(now.session.outcomes.len(), answered);
+                    assert_eq!(now.session.questions, left.session.questions);
+                    assert_eq!((&now.board, &now.route), (&left.board, &left.route));
+                    assert!(now.seconds > left.seconds);
+                }
+                None => assert_eq!(answered, total),
+            }
+        }
+        // Resultatet gjelder hele runden, og det er ingenting igjen av den.
+        assert!(app.settings.unfinished.is_none() && app.take_unsaved());
+        assert!(app.settings.best.values().any(|&(_, most)| most >= total));
+    }
+
+    #[test]
+    fn a_round_goes_on_after_the_app_is_closed() {
+        for way in [Way::Find, Way::Name, Way::Pin, Way::Journey] {
+            let packs = all_packs();
+            // Et brett med stasjoner kan spilles i alle modusene.
+            let (pack, board) = packs
+                .iter()
+                .enumerate()
+                .find_map(|(index, pack)| {
+                    let mut boards = 0..pack.boards.len();
+                    let board = boards.find(|&board| Journey::possible(pack, board))?;
+                    Some((index, board))
+                })
+                .unwrap();
+            let app = App::new(packs, Vec::new(), Vec::new(), Some(r#"{"count":4}"#));
+            leave_and_resume(app, Round::new(pack, board, way, Clue::Map));
+        }
+    }
+
+    /// Brettet med dette navnet i Norge-pakken.
+    fn in_norway(packs: &[Pack], id: &str) -> (usize, usize) {
+        let mut packs = packs.iter().enumerate();
+        packs
+            .find_map(|(index, pack)| {
+                let board = pack.boards.iter().position(|board| board.id == id)?;
+                Some((index, board))
+            })
+            .unwrap()
+    }
+
+    #[test]
+    fn a_narrowed_round_keeps_its_limit_when_the_slider_is_moved() {
+        let packs = all_packs();
+        let (pack, board) = in_norway(&packs, "kraftverk-i-46");
+        let saved = Some(r#"{"count":4,"least_power":20000}"#);
+        let mut app = App::new(packs, Vec::new(), Vec::new(), saved);
+        let (ctx, mut time) = (egui::Context::default(), 0.0);
+        run(&mut app, &ctx, &mut time, 3.0, Vec::new());
+        app.leaving = Some((
+            Pending::Start(Round::new(pack, board, Way::Name, Clue::Map)),
+            0.0,
+        ));
+        run(&mut app, &ctx, &mut time, 2.0, Vec::new());
+        game(&mut app).give_up(time);
+        run(&mut app, &ctx, &mut time, 0.1, Vec::new());
+        assert_eq!(
+            app.settings.unfinished.as_ref().unwrap().least_power,
+            20_000
+        );
+
+        // Med en høyere grense er noen av kraftverkene i runden for små.
+        app.settings.least_power = 500_000;
+        let mut app = reopen(&app);
+        let (ctx, mut time) = (egui::Context::default(), 0.0);
+        run(&mut app, &ctx, &mut time, 3.0, Vec::new());
+        app.leaving = Some((Pending::Resume, 0.0));
+        run(&mut app, &ctx, &mut time, 2.0, Vec::new());
+        for _ in 0..3 {
+            game(&mut app).give_up(time);
+            run(&mut app, &ctx, &mut time, 0.1, Vec::new());
+        }
+        assert!(app.settings.unfinished.is_none());
+        let key = app.settings.best.keys().next().unwrap();
+        assert!(key.ends_with("/kraftverk-i-46/name/20000kW"), "{key}");
+    }
+
+    #[test]
+    fn a_board_the_limit_leaves_too_small_does_not_start() {
+        let packs = all_packs();
+        let (pack, board) = in_norway(&packs, "kraftverk-i-39");
+        let saved = Some(r#"{"least_power":10000}"#);
+        let mut app = App::new(packs, Vec::new(), Vec::new(), saved);
+        let round = Round::new(pack, board, Way::Find, Clue::Map);
+        app.launch(round, None, None, 0.0);
+        assert!(matches!(app.screen, Screen::Home));
+        assert!(app.settings.recent.is_empty());
+    }
+
+    #[test]
+    fn a_journey_along_a_road_goes_on_when_the_route_is_laid_again() {
+        let saved = Some(r#"{"count":4}"#);
+        let mut app = App::new(all_packs(), Vec::new(), Vec::new(), saved);
+        let pack = route::Planner::new(&app.packs, None).unwrap().pack;
+        let ends = oslo_bergen(&app.packs[pack]);
+        app.plan_route(&ends);
+        let boards = &app.packs[pack].boards;
+        let board = boards
+            .iter()
+            .rposition(|board| board.section == Section::Route)
+            .unwrap();
+        leave_and_resume(app, Round::new(pack, board, Way::Journey, Clue::Map));
+    }
+
+    /// En app med en lagret runde på et brett med stasjoner, og en ny runde i
+    /// gang på det samme brettet.
+    fn with_a_second_round(way: Way) -> (App, egui::Context, f64, Unfinished) {
+        let saved = Some(r#"{"count":4}"#);
+        let mut app = App::new(all_packs(), Vec::new(), Vec::new(), saved);
+        let possible =
+            |pack: &Arc<Pack>| (0..pack.boards.len()).find(|&board| Journey::possible(pack, board));
+        let mut packs = app.packs.iter().enumerate();
+        let (pack, board) = packs
+            .find_map(|(index, pack)| Some((index, possible(pack)?)))
+            .unwrap();
+        let (ctx, mut time) = (egui::Context::default(), 0.0);
+        app.start(Round::new(pack, board, Way::Find, Clue::Map), time);
+        run(&mut app, &ctx, &mut time, 3.0, Vec::new());
+        game(&mut app).give_up(time);
+        run(&mut app, &ctx, &mut time, 0.1, Vec::new());
+        app.go(Pending::Show(Screen::Home), time);
+        let first = app.settings.unfinished.clone().unwrap();
+        if way == Way::Live {
+            let map = app.packs[pack].boards[board].map as usize;
+            let map = LoadedMap::from_pack(&app.packs[pack], map).unwrap();
+            let journey = game::board_journey(&app.packs[pack], board, None, &map);
+            assert!(journey.is_some());
+            app.launch(Round::new(pack, board, way, Clue::Map), None, journey, time);
+        } else {
+            app.start(Round::new(pack, board, way, Clue::Map), time);
+        }
+        run(&mut app, &ctx, &mut time, 3.0, Vec::new());
+        (app, ctx, time, first)
+    }
+
+    #[test]
+    fn a_live_journey_leaves_the_saved_round_alone() {
+        let (mut app, ctx, mut time, first) = with_a_second_round(Way::Live);
+        assert!(game(&mut app).is_live());
+        while app.settings.best.is_empty() {
+            assert!(time < 600.0);
+            game(&mut app).give_up(time);
+            run(&mut app, &ctx, &mut time, 0.1, Vec::new());
+        }
+        assert_eq!(app.settings.unfinished, Some(first));
+    }
+
+    #[test]
+    fn a_new_round_takes_the_place_with_the_first_answer() {
+        let (mut app, ctx, mut time, first) = with_a_second_round(Way::Find);
+        game(&mut app).tap_nothing(time);
+        run(&mut app, &ctx, &mut time, 0.1, Vec::new());
+        assert_eq!(app.settings.unfinished.as_ref(), Some(&first));
+        game(&mut app).give_up(time);
+        run(&mut app, &ctx, &mut time, 0.1, Vec::new());
+        let now = app.settings.unfinished.as_ref().unwrap();
+        assert_ne!(now.session.seed, first.session.seed);
+        assert_eq!(now.session.outcomes.len(), 1);
+    }
+
+    #[test]
+    fn a_train_that_passes_a_station_is_no_answer() {
+        let (mut app, ctx, mut time, first) = with_a_second_round(Way::Journey);
+        // Toget kjører hele banen uten at spilleren gjør noe.
+        while app.settings.best.is_empty() {
+            assert!(time < 600.0);
+            run(&mut app, &ctx, &mut time, 1.0, Vec::new());
+        }
+        assert_eq!(app.settings.unfinished, Some(first));
+    }
+
+    #[test]
+    fn the_time_spent_thinking_counts() {
+        let (mut app, ctx, mut time, _) = with_a_second_round(Way::Find);
+        game(&mut app).give_up(time);
+        run(&mut app, &ctx, &mut time, 0.1, Vec::new());
+        let answered = app.settings.unfinished.as_ref().unwrap().seconds;
+        run(&mut app, &ctx, &mut time, 20.0, Vec::new());
+        let left = app.settings.unfinished.as_ref().unwrap().seconds;
+        assert!((left - answered - 20.0).abs() < 0.1);
+    }
+
+    #[test]
+    fn a_resumed_road_round_gives_the_chosen_route_back() {
+        let saved = Some(r#"{"count":4}"#);
+        let mut app = App::new(all_packs(), Vec::new(), Vec::new(), saved);
+        let pack = route::Planner::new(&app.packs, None).unwrap().pack;
+        let ends = oslo_bergen(&app.packs[pack]);
+        let back = (ends.1.clone(), ends.0.clone());
+        app.plan_route(&ends);
+        let last = app.packs[pack].boards.len() - 1;
+        let (ctx, mut time) = (egui::Context::default(), 0.0);
+        app.start(Round::new(pack, last, Way::Find, Clue::Map), time);
+        run(&mut app, &ctx, &mut time, 3.0, Vec::new());
+        game(&mut app).give_up(time);
+        run(&mut app, &ctx, &mut time, 0.1, Vec::new());
+        app.go(Pending::Show(Screen::Home), time);
+
+        // Spilleren velger en annen rute, og fortsetter så runden.
+        app.settings.route = Some(back.clone());
+        app.plan_route(&back);
+        app.go(Pending::Resume, time);
+        run(&mut app, &ctx, &mut time, 1.0, Vec::new());
+        game(&mut app).give_up(time);
+        run(&mut app, &ctx, &mut time, 0.1, Vec::new());
+        assert_eq!(app.laid_route(), Some(ends.clone()));
+        let round = app.settings.unfinished.as_ref().unwrap();
+        assert_eq!(
+            (round.session.outcomes.len(), &round.route),
+            (2, &Some(ends))
+        );
+        assert_eq!(app.settings.route.as_ref(), Some(&back));
+
+        app.go(Pending::Show(Screen::Home), time);
+        assert_eq!(app.laid_route(), Some(back));
+    }
+
+    /// På web finnes ikke veibrettet før veinettet er hentet.
+    #[test]
+    fn a_resumed_road_round_waits_for_the_road_network() {
+        let saved = Some(r#"{"count":4}"#);
+        let mut app = App::new(all_packs(), Vec::new(), Vec::new(), saved);
+        let pack = route::Planner::new(&app.packs, None).unwrap().pack;
+        let ends = oslo_bergen(&app.packs[pack]);
+        app.plan_route(&ends);
+        let last = app.packs[pack].boards.len() - 1;
+        let (ctx, mut time) = (egui::Context::default(), 0.0);
+        app.start(Round::new(pack, last, Way::Find, Clue::Map), 0.0);
+        run(&mut app, &ctx, &mut time, 3.0, Vec::new());
+        game(&mut app).give_up(time);
+        run(&mut app, &ctx, &mut time, 0.1, Vec::new());
+
+        let catalogs = all_packs().iter().map(Pack::catalog).collect();
+        let mut app = App::new(catalogs, Vec::new(), Vec::new(), Some(&app.save()));
+        app.await_data();
+        let (ctx, mut time) = (egui::Context::default(), 0.0);
+        run(&mut app, &ctx, &mut time, 3.0, Vec::new());
+        app.leaving = Some((Pending::Resume, 0.0));
+        run(&mut app, &ctx, &mut time, 1.0, Vec::new());
+        assert!(matches!(app.screen, Screen::Fetching(_)));
+        for (index, pack) in all_packs().into_iter().enumerate() {
+            app.deliver(File::Pack(index), Data::Pack(pack));
+        }
+        run(&mut app, &ctx, &mut time, 1.0, Vec::new());
+        game(&mut app);
+    }
+
+    #[test]
+    fn a_round_that_no_longer_fits_is_forgotten_and_the_rest_is_kept() {
+        let mut app = App::new(all_packs(), Vec::new(), Vec::new(), Some(r#"{"count":4}"#));
+        let (ctx, mut time) = (egui::Context::default(), 0.0);
+        app.start(Round::new(0, 0, Way::Find, Clue::Map), 0.0);
+        run(&mut app, &ctx, &mut time, 2.0, Vec::new());
+        game(&mut app).give_up(time);
+        run(&mut app, &ctx, &mut time, 0.1, Vec::new());
+        app.settings.unfinished.as_mut().unwrap().session.questions[2].feature = "?".into();
+        app.go(Pending::Resume, time);
+        assert!(matches!(app.screen, Screen::Home));
+        assert!(app.settings.unfinished.is_none());
+
+        // En runde som ikke lar seg lese, tar ikke med seg innstillingene.
+        let saved = r#"{"count":7,"unfinished":{"dataset":"verden","session":3}}"#;
+        let app = App::new(Vec::new(), Vec::new(), Vec::new(), Some(saved));
+        assert_eq!(app.settings.count, 7);
+        assert!(app.settings.unfinished.is_none());
+    }
+
+    #[test]
+    fn escape_closes_the_sheet_before_it_leaves_the_theme() {
+        use crate::emblem::tests::folder;
+        let packs = folder("packs", |bytes| Pack::decode(bytes).unwrap());
+        let mut app = App::new(packs, Vec::new(), Vec::new(), None);
+        let (ctx, mut time) = (egui::Context::default(), 0.0);
+        run(&mut app, &ctx, &mut time, 3.0, Vec::new());
+        let theme = home::Theme::Stations;
+        app.screen = Screen::Theme(theme);
+        app.sheet = Some(sheet::Sheet::new(theme, 0, 0));
+        run(&mut app, &ctx, &mut time, 0.5, Vec::new());
+        let escape = |pressed| egui::Event::Key {
+            key: egui::Key::Escape,
+            physical_key: None,
+            pressed,
+            repeat: false,
+            modifiers: egui::Modifiers::NONE,
+        };
+        let press = || vec![escape(true), escape(false)];
+        // Arket er på vei ned litt til, og siden under blir stående.
+        run(&mut app, &ctx, &mut time, 0.1, press());
+        assert!(app.sheet.is_some_and(|sheet| sheet.slide.leaving()));
+        run(&mut app, &ctx, &mut time, 0.4, Vec::new());
+        assert!(app.sheet.is_none() && matches!(app.screen, Screen::Theme(_)));
+        run(&mut app, &ctx, &mut time, 0.5, press());
+        assert!(matches!(app.screen, Screen::Home));
+    }
+
+    #[test]
+    fn a_page_on_its_way_out_opens_no_sheet() {
+        let mut app = App::new(Vec::new(), Vec::new(), Vec::new(), None);
+        let sheet = sheet::Sheet::new(home::Theme::Counties, 0, 0);
+        app.leaving = Some((Pending::Show(Screen::Settings), 0.0));
+        app.open(sheet);
+        assert!(app.sheet.is_none());
+        app.leaving = None;
+        app.open(sheet);
+        assert!(app.sheet.is_some());
+    }
+
+    #[test]
+    fn the_sheet_hides_the_text_fields_of_the_page() {
+        use crate::emblem::tests::folder;
+        let packs = folder("packs", |bytes| Pack::decode(bytes).unwrap());
+        let mut app = App::new(packs, Vec::new(), Vec::new(), None);
+        let (ctx, mut time) = (egui::Context::default(), 0.0);
+        run(&mut app, &ctx, &mut time, 3.0, Vec::new());
+        app.screen = Screen::Theme(home::Theme::Route);
+        run(&mut app, &ctx, &mut time, 0.5, Vec::new());
+        let fields = || {
+            ctx.data(|data| data.get_temp::<TextFields>(egui::Id::NULL))
+                .unwrap()
+                .0
+                .len()
+        };
+        assert!(fields() > 0);
+        app.open(sheet::Sheet::new(home::Theme::Counties, 0, 0));
+        run(&mut app, &ctx, &mut time, 0.5, Vec::new());
+        assert_eq!(fields(), 0);
+    }
+
+    #[test]
+    fn an_old_choice_to_use_the_position_follows_the_journeys() {
+        let recent = |mode| format!(r#"{{"dataset":"d","board":"b","mode":"{mode}"}}"#);
+        let saved = format!(
+            r#"{{"live":true,"recent":[{},{}]}}"#,
+            recent("Journey"),
+            recent("Find")
+        );
+        let app = App::new(Vec::new(), Vec::new(), Vec::new(), Some(&saved));
+        let live: Vec<bool> = app.settings.recent.iter().map(|r| r.live).collect();
+        assert_eq!(live, [true, false]);
+        // En reise med klokke som spilles senere, blir ikke gjort om.
+        let mut again: serde_json::Value = serde_json::from_str(&app.save()).unwrap();
+        assert!(again.as_object_mut().unwrap().remove("live").is_none());
+    }
+
+    #[test]
+    fn a_round_starts_when_the_sheet_is_down() {
+        use crate::emblem::tests::folder;
+        let packs = folder("packs", |bytes| Pack::decode(bytes).unwrap());
+        let mut app = App::new(packs, Vec::new(), Vec::new(), None);
+        let (ctx, mut time) = (egui::Context::default(), 0.0);
+        run(&mut app, &ctx, &mut time, 3.0, Vec::new());
+        app.sheet = Some(sheet::Sheet::new(home::Theme::Counties, 0, 0));
+        run(&mut app, &ctx, &mut time, 0.5, Vec::new());
+        // Skjermen er på vei bort, og arket med den.
+        let round = Round::new(0, 0, Way::Find, Clue::default());
+        app.leaving = Some((Pending::Start(round), 0.0));
+        app.sheet.as_mut().unwrap().slide.leave();
+        run(&mut app, &ctx, &mut time, 0.15, Vec::new());
+        assert!(app.sheet.is_some() && matches!(app.screen, Screen::Home));
+        run(&mut app, &ctx, &mut time, 0.15, Vec::new());
+        assert!(app.sheet.is_none() && !matches!(app.screen, Screen::Home));
+    }
+
+    #[test]
+    fn a_live_journey_is_remembered_apart_from_a_timed_one() {
+        use crate::emblem::tests::folder;
+        let packs = folder("packs", |bytes| Pack::decode(bytes).unwrap());
+        let (pack, board) = packs
+            .iter()
+            .enumerate()
+            .find_map(|(index, pack)| {
+                let board = (0..pack.boards.len()).find(|&b| Journey::possible(pack, b))?;
+                Some((index, board))
+            })
+            .unwrap();
+        let key = |way| best_key(&packs[pack], board, way, Clue::Map, 0);
+        assert_ne!(key(Way::Journey), key(Way::Live));
+        let mut app = App::new(packs.clone(), Vec::new(), Vec::new(), None);
+        app.remember(pack, board, Way::Live, Clue::Map);
+        let app = App::new(packs, Vec::new(), Vec::new(), Some(&app.save()));
+        let recent = &app.settings.recent[0];
+        assert_eq!(Way::of(recent.mode, recent.live), Way::Live);
     }
 
     #[test]

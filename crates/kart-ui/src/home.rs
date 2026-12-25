@@ -7,14 +7,15 @@ use egui::{
     Align2, Color32, FontId, Rect, Role, Sense, Stroke, StrokeKind, WidgetInfo, pos2, vec2,
 };
 use kart_core::emblem::Kind;
-use kart_core::game::{Clue, Mode, SessionConfig};
+use kart_core::game::Clue;
 use kart_core::pack::{Board, Pack, Section};
 
 use crate::icon::{self, Icon};
-use crate::power::Filtered;
+use crate::power::{self, Filtered};
+use crate::sheet::{self, Sheet, Way};
 use crate::text::Lang;
 use crate::theme::{self, Palette};
-use crate::{App, Choice, Column, brand, chip, has_places, motion, playable, power, switch};
+use crate::{App, Choice, Column, Round, brand, motion};
 
 /// Det et brett handler om. Hvert tema har en flis på forsiden.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -97,7 +98,7 @@ impl Theme {
     }
 
     /// Hva spilleren får se i temaet.
-    fn clue(self) -> Clue {
+    pub(crate) fn clue(self) -> Clue {
         match self.base() {
             Some(_) => Clue::Emblem,
             None => Clue::Map,
@@ -186,7 +187,7 @@ impl Theme {
         }
     }
 
-    fn icon(self) -> &'static Icon {
+    pub(crate) fn icon(self) -> &'static Icon {
         match self {
             Self::Counties => &icon::COUNTIES,
             Self::Municipalities => &icon::MUNICIPALITIES,
@@ -244,7 +245,7 @@ impl Theme {
     }
 
     /// Paletten med temaets aksentfarge.
-    fn palette(self, ctx: &egui::Context) -> Palette {
+    pub(crate) fn palette(self, ctx: &egui::Context) -> Palette {
         let dark = ctx.theme() == egui::Theme::Dark;
         Palette {
             accent: self.accent(dark),
@@ -259,13 +260,21 @@ struct Tile {
     note: String,
 }
 
+/// Kortet for den halvferdige runden på forsiden.
+struct Unfinished {
+    palette: Palette,
+    title: String,
+    note: String,
+    /// Hvor stor del av runden som er besvart.
+    part: f32,
+}
+
 /// Et brett på en temaside.
 struct Row {
     pack: usize,
     board: usize,
     title: String,
     note: String,
-    best: Option<String>,
     group: Option<String>,
 }
 
@@ -288,33 +297,8 @@ impl App {
         found
     }
 
-    /// Modusene et tema kan spilles i. «Plasser» finnes der brettene spør om
-    /// steder og spørsmålet er et navn, og «Reise» der stedene ligger langs
-    /// en bane eller en vei.
-    fn modes(&self, theme: Theme) -> &'static [Mode] {
-        let places = |&(pack, board): &(usize, usize)| has_places(&self.packs[pack], board);
-        if matches!(theme, Theme::Stations | Theme::Route) {
-            &[Mode::Find, Mode::Name, Mode::Pin, Mode::Journey]
-        } else if theme.clue() == Clue::Map && self.boards(theme).iter().any(places) {
-            &[Mode::Find, Mode::Name, Mode::Pin]
-        } else {
-            &[Mode::Find, Mode::Name]
-        }
-    }
-
-    /// Modusen som er valgt i et tema. Den som sist ble valgt gjelder, så
-    /// sant temaet har den.
-    fn mode(&self, theme: Theme) -> Mode {
-        let mode = self.settings.mode;
-        if self.modes(theme).contains(&mode) {
-            mode
-        } else {
-            Mode::Find
-        }
-    }
-
     /// Hva slags bilder et tema spør med, hvis det spør med bilder.
-    fn clue_kind(&self, theme: Theme) -> Option<Kind> {
+    pub(crate) fn clue_kind(&self, theme: Theme) -> Option<Kind> {
         theme.base()?;
         let (pack, board) = *self.boards(theme).first()?;
         let pack = &self.packs[pack];
@@ -331,17 +315,44 @@ impl App {
             lang.pick("Fra sted til sted", "From place to place")
                 .to_string()
         } else {
-            match self.boards(theme)[..] {
+            // Tallet er det temasiden viser, uten brettene filteret skjuler.
+            let mut boards = self.boards(theme);
+            boards.retain(|&(pack, board)| self.filtered(pack, board) != Filtered::TooFew);
+            match boards[..] {
                 [] => return None,
-                [(pack, board)] => format!(
-                    "{} {}",
-                    self.packs[pack].boards[board].features.len(),
-                    theme.noun(lang).to_lowercase()
-                ),
+                [(pack, board)] => self.board_note(theme, pack, board),
                 ref many => format!("{} {}", many.len(), lang.pick("brett", "boards")),
             }
         };
         Some(Tile { theme, note })
+    }
+
+    /// Hvor mange forekomster et brett spør om, som i «30 stasjoner», eller
+    /// «32 av 119 kraftverk» når filteret snevrer det inn.
+    pub(crate) fn board_note(&self, theme: Theme, pack: usize, board: usize) -> String {
+        let lang = self.settings.lang;
+        let filtered = self.filtered(pack, board);
+        let pack = &self.packs[pack];
+        let board = &pack.boards[board];
+        let level = &pack.levels[board.level as usize];
+        let what = match theme {
+            Theme::Route if board.level == 0 => lang.pick("kommuner", "municipalities"),
+            Theme::Route => lang.pick("steder", "places"),
+            // Brettene spør om hvert sitt: øyer, fjorder og fjell.
+            Theme::Svalbard => lang.name(&level.name),
+            // Temaet heter etter jernbanen, og brettene spør om banene eller
+            // stasjonene.
+            Theme::Stations if level.lines => lang.pick("baner", "lines"),
+            Theme::Stations => lang.pick("stasjoner", "stations"),
+            Theme::Power => lang.pick("kraftverk", "power plants"),
+            _ => theme.noun(lang),
+        };
+        let all = board.features.len();
+        let count = match filtered {
+            Filtered::Part(kept) => format!("{} {} {all}", kept.len(), lang.pick("av", "of")),
+            Filtered::Whole | Filtered::TooFew => all.to_string(),
+        };
+        format!("{count} {}", what.to_lowercase())
     }
 
     /// Radene på en temaside. Brettene som står alene kommer først, så
@@ -353,53 +364,16 @@ impl App {
             .into_iter()
             .filter_map(|(pack_index, board_index)| {
                 // Et brett filteret gjør for lite, står ikke på siden.
-                let kept = match self.filtered(pack_index, board_index) {
-                    Filtered::Whole => None,
-                    Filtered::Part(kept) => Some(kept.len()),
-                    Filtered::TooFew => return None,
-                };
+                if self.filtered(pack_index, board_index) == Filtered::TooFew {
+                    return None;
+                }
                 let pack = &self.packs[pack_index];
                 let board = &pack.boards[board_index];
-                let what = match theme {
-                    Theme::Route if board.level == 0 => lang.pick("kommuner", "municipalities"),
-                    Theme::Route => lang.pick("steder", "places"),
-                    // Brettene spør om hvert sitt: øyer, fjorder og fjell.
-                    Theme::Svalbard => lang.name(&pack.levels[board.level as usize].name),
-                    // Temaet heter etter jernbanen, og brettene spør om
-                    // banene eller stasjonene.
-                    Theme::Stations if pack.levels[board.level as usize].lines => {
-                        lang.pick("baner", "lines")
-                    }
-                    Theme::Stations => lang.pick("stasjoner", "stations"),
-                    Theme::Power => lang.pick("kraftverk", "power plants"),
-                    _ => theme.noun(lang),
-                };
-                let config = SessionConfig {
-                    board: board_index,
-                    mode: playable(pack, board_index, self.mode(theme)),
-                    clue: theme.clue(),
-                    count: None,
-                    seed: 0,
-                    choices: 4,
-                    strict_spelling: false,
-                };
-                let best = self
-                    .settings
-                    .best
-                    .get(&self.record_key(pack_index, &config));
-                let all = board.features.len();
-                let count = match kept {
-                    Some(kept) => format!("{kept} {} {all}", lang.pick("av", "of")),
-                    None => all.to_string(),
-                };
                 Some(Row {
                     pack: pack_index,
                     board: board_index,
                     title: lang.name(&board.name).to_string(),
-                    note: format!("{count} {}", what.to_lowercase()),
-                    best: best.map(|(right, total)| {
-                        format!("{} {right}/{total}", lang.pick("Beste", "Best"))
-                    }),
+                    note: self.board_note(theme, pack_index, board_index),
                     group: board
                         .group
                         .as_ref()
@@ -437,8 +411,9 @@ impl App {
             (title, tiles.collect())
         })
         .collect();
-        // Brett som ikke finnes lenger, hoppes over.
-        let recent: Vec<(Theme, &str, Mode, Clue, usize, usize)> = self
+        // Brett som ikke finnes lenger, hoppes over, og brett filteret har
+        // gjort for små.
+        let recent: Vec<(Theme, &str, Way, Clue, usize, usize)> = self
             .settings
             .recent
             .iter()
@@ -451,16 +426,21 @@ impl App {
                 let board_index = pack.boards.iter().position(|b| b.id == recent.board)?;
                 let board = &pack.boards[board_index];
                 let theme = Theme::played(pack, board, recent.clue)?;
+                if self.filtered(pack_index, board_index) == Filtered::TooFew {
+                    return None;
+                }
                 Some((
                     theme,
                     lang.name(&board.name),
-                    recent.mode,
+                    Way::of(recent.mode, recent.live && self.device.offered),
                     recent.clue,
                     pack_index,
                     board_index,
                 ))
             })
             .collect();
+
+        let unfinished = self.unfinished_card(ui.ctx());
 
         Column::new(ui, palette, "home").scroll(ui, |ui| {
             ui.horizontal(|ui| {
@@ -476,10 +456,23 @@ impl App {
                 });
             });
 
-            if !recent.is_empty() {
+            if let Some(card) = &unfinished {
                 motion::cascade(ui, |ui| {
                     ui.label(theme::label(
                         lang.pick("Fortsett der du slapp", "Continue where you left off"),
+                        palette.ink_soft,
+                    ));
+                });
+                if resume_button(ui, card) {
+                    choice = Some(Choice::Resume);
+                }
+                ui.add_space(4.0);
+            }
+
+            if !recent.is_empty() {
+                motion::cascade(ui, |ui| {
+                    ui.label(theme::label(
+                        lang.pick("Sist spilt", "Recently played"),
                         palette.ink_soft,
                     ));
                 });
@@ -488,25 +481,15 @@ impl App {
                     .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden)
                     .show(ui, |ui| {
                         ui.horizontal(|ui| {
-                            for (theme, title, mode, clue, pack, board) in &recent {
+                            for (theme, title, way, clue, pack, board) in &recent {
                                 let palette = theme.palette(ui.ctx());
-                                // «Europa» sier ikke om det er land eller flagg.
-                                let mut mode_text = match clue {
-                                    Clue::Map => mode_name(*mode, lang).to_string(),
-                                    Clue::Emblem => format!(
-                                        "{} · {}",
-                                        theme.title(lang),
-                                        mode_name(*mode, lang)
-                                    ),
-                                };
+                                let mut mode_text = played_as(*theme, *way, *clue, lang);
                                 // Filteret for kraftverk gjelder her også.
-                                if let Filtered::Part(_) = self.filtered(*pack, *board) {
-                                    let least = power::label(self.settings.least_power, lang);
-                                    mode_text +=
-                                        &format!(" · {} {least}", lang.pick("fra", "from"));
-                                }
-                                if recent_button(ui, &palette, title, &mode_text) {
-                                    choice = Some(Choice::Play(*pack, *board, *mode, *clue));
+                                mode_text += &power::from(self.least_on(*pack, *board), lang);
+                                let live = *way == Way::Live;
+                                if recent_button(ui, &palette, title, &mode_text, live) {
+                                    let round = Round::new(*pack, *board, *way, *clue);
+                                    choice = Some(Choice::Play(round));
                                 }
                             }
                         });
@@ -532,211 +515,72 @@ impl App {
         });
 
         // Et tema med ett brett trenger ingen egen side. Det åpner arket.
-        match opened {
-            Some(Theme::Route) => choice = Some(Choice::Open(Theme::Route)),
-            Some(theme) if self.boards(theme).len() == 1 => self.sheet = Some(theme),
-            Some(theme) => choice = Some(Choice::Open(theme)),
-            None => {}
-        }
-        if let Some(theme) = self.sheet
-            && let Some(start) = self.sheet_ui(ui.ctx(), theme)
-        {
-            choice = Some(start);
-        }
-        choice
-    }
-
-    /// Arket nederst på forsiden for et tema med ett brett: modus, antall
-    /// spørsmål og start.
-    fn sheet_ui(&mut self, ctx: &egui::Context, theme: Theme) -> Option<Choice> {
-        let Some(&(pack, board)) = self.boards(theme).first() else {
-            self.sheet = None;
-            return None;
-        };
-        let lang = self.settings.lang;
-        let palette = theme.palette(ctx);
-        let note = self.tile(theme, lang).map(|tile| tile.note);
-        let width = ctx.content_rect().width().min(592.0);
-        let id = egui::Id::unique("sheet");
-        let area = egui::Modal::default_area(id).anchor(Align2::CENTER_BOTTOM, vec2(0.0, 0.0));
-        let frame = egui::Frame::NONE
-            .fill(palette.card)
-            .stroke(Stroke::new(1.0, palette.card_line))
-            .corner_radius(egui::CornerRadius {
-                nw: 14,
-                ne: 14,
-                sw: 0,
-                se: 0,
-            })
-            .inner_margin(16);
-        let mut close = false;
-        let mut start = false;
-        let modal = egui::Modal::new(id)
-            .area(area)
-            .frame(frame)
-            .backdrop_color(Color32::from_black_alpha(128))
-            .show(ctx, |ui| {
-                ui.set_width(width - 32.0);
-                ui.horizontal(|ui| {
-                    let (rect, _) = ui.allocate_exact_size(vec2(44.0, 44.0), Sense::hover());
-                    theme
-                        .icon()
-                        .paint(ui.painter(), rect, palette.ink, palette.accent);
-                    ui.label(egui::RichText::new(theme.title(lang)).size(18.0));
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        close = chip(ui, &palette, false, lang.pick("Lukk", "Close"));
-                        count_button(ui, &palette, lang, &mut self.settings.count);
-                    });
-                });
-                if let Some(note) = &note {
-                    ui.label(egui::RichText::new(note).small().color(palette.ink_soft));
+        if let Some(theme) = opened {
+            match self.boards(theme)[..] {
+                [(pack, board)] if theme != Theme::Route => {
+                    self.open(Sheet::new(theme, pack, board));
                 }
-                if let Some(mode) = tabs(ui, &palette, lang, self.modes(theme), self.mode(theme)) {
-                    self.settings.mode = mode;
-                }
-                self.mode_options(ui, &palette, theme);
-                let size = vec2(ui.available_width(), theme::TOUCH + 4.0);
-                let label =
-                    egui::RichText::new(lang.pick("START", "START")).color(palette.on_accent);
-                let button = egui::Button::new(label).fill(palette.accent).min_size(size);
-                start = ui.add(button).clicked();
-                ui.add_space(4.0);
-            });
-        if close || modal.should_close() {
-            self.sheet = None;
-        }
-        if start {
-            self.sheet = None;
-            return Some(Choice::Play(pack, board, self.mode(theme), theme.clue()));
-        }
-        None
-    }
-
-    /// Forklaringen til modusen som er valgt i temaet, og valget som bare
-    /// gjelder den.
-    fn mode_options(&mut self, ui: &mut egui::Ui, palette: &Palette, theme: Theme) {
-        let lang = self.settings.lang;
-        let mode = self.mode(theme);
-        // Satt når temaet spør med flagg eller våpen.
-        let emblem = self.clue_kind(theme);
-        let events = theme == Theme::Events;
-        let hint = match (emblem, mode, self.settings.typing) {
-            (_, Mode::Find, _) if events => lang.pick(
-                "Du får et spørsmål og trykker der det skjedde.",
-                "You get a question and tap where it happened.",
-            ),
-            (_, Mode::Name, _) if events => lang.pick(
-                "Du får et sted og velger hva som skjedde der.",
-                "You get a place and pick what happened there.",
-            ),
-            (_, Mode::Pin, _) if events => lang.pick(
-                "Du får et spørsmål og setter en nål så nær du kan. Stedene vises ikke, og avstanden gir poengene.",
-                "You get a question and place a pin as close as you can. The places are hidden, and the distance gives the points.",
-            ),
-            (_, Mode::Journey, _) if theme == Theme::Route => lang.pick(
-                "Du kjører langs ruten og skal si hvilken kommune eller hvilket sted som kommer etter, før du er der.",
-                "You drive along the route and name the next municipality or place before you get there.",
-            ),
-            (_, Mode::Journey, _) => lang.pick(
-                "Du tar toget langs en bane og skal si hvilken stasjon som kommer etter, før toget er der.",
-                "You ride a train along a line and name the next station before the train gets there.",
-            ),
-            (_, Mode::Pin, _) => lang.pick(
-                "Du får et navn og setter en nål så nær du kan. Stedene vises ikke, og avstanden gir poengene.",
-                "You get a name and place a pin as close as you can. The places are hidden, and the distance gives the points.",
-            ),
-            (None, Mode::Find, _) => lang.pick(
-                "Du får et navn og trykker på kartet.",
-                "You get a name and tap the map.",
-            ),
-            (None, Mode::Name, false) => lang.pick(
-                "Du får et sted og velger navnet.",
-                "You get a place and pick its name.",
-            ),
-            (None, Mode::Name, true) => lang.pick(
-                "Du får et sted og skriver navnet.",
-                "You get a place and type its name.",
-            ),
-            (Some(Kind::Flag), Mode::Find, _) => lang.pick(
-                "Du får et flagg og trykker på kartet.",
-                "You get a flag and tap the map.",
-            ),
-            (Some(Kind::Flag), Mode::Name, false) => lang.pick(
-                "Du får et flagg og velger navnet.",
-                "You get a flag and pick the name.",
-            ),
-            (Some(Kind::Flag), Mode::Name, true) => lang.pick(
-                "Du får et flagg og skriver navnet.",
-                "You get a flag and type the name.",
-            ),
-            (Some(Kind::Arms), Mode::Find, _) => lang.pick(
-                "Du får et våpen og trykker på kartet.",
-                "You get a coat of arms and tap the map.",
-            ),
-            (Some(Kind::Arms), Mode::Name, false) => lang.pick(
-                "Du får et våpen og velger navnet.",
-                "You get a coat of arms and pick the name.",
-            ),
-            (Some(Kind::Arms), Mode::Name, true) => lang.pick(
-                "Du får et våpen og skriver navnet.",
-                "You get a coat of arms and type the name.",
-            ),
-        };
-        ui.label(egui::RichText::new(hint).small().color(palette.ink_soft));
-        // En hendelse har ikke et navn å skrive.
-        if matches!(mode, Mode::Name | Mode::Journey) && !events {
-            theme::card(palette).show(ui, |ui| {
-                ui.set_width(ui.available_width());
-                let name = lang.pick("Skriv svaret selv", "Type the answer");
-                switch(ui, palette, name, &mut self.settings.typing, &[]);
-                // På en mobil på toget eller i bilen kan reisen være den
-                // virkelige.
-                if mode == Mode::Journey && self.device.offered {
-                    let name = lang.pick("Bruk posisjonen min", "Use my location");
-                    switch(ui, palette, name, &mut self.settings.live, &[]);
-                }
-            });
-            if mode == Mode::Journey && self.device.offered && self.settings.live {
-                let hint = lang.pick(
-                    "Reisen følger deg der du er, og du gjetter neste stopp før du kommer dit.",
-                    "The journey follows you where you are, and you guess the next stop before you get there.",
-                );
-                ui.label(egui::RichText::new(hint).small().color(palette.ink_soft));
+                _ => choice = Some(Choice::Open(theme)),
             }
         }
+        self.sheet_ui(ui.ctx()).or(choice)
     }
 
-    /// Siden for ett tema: modus og antall øverst, og brettene under.
+    /// Kortet for den halvferdige runden, hvis det er en og appen fortsatt har
+    /// kartet til den.
+    fn unfinished_card(&self, ctx: &egui::Context) -> Option<Unfinished> {
+        let lang = self.settings.lang;
+        let round = self.settings.unfinished.as_ref()?;
+        let pack = &self.packs[round.pack(self.packs.iter().map(Arc::as_ref))?];
+        // En reise med den virkelige posisjonen blir aldri lagret.
+        let way = Way::of(round.session.mode, false);
+        let clue = round.session.clue;
+        let theme = match round.route {
+            // Brettet finnes ikke før ruten er lagt.
+            Some(_) => Theme::Route,
+            None => Theme::played(pack, &pack.boards[round.board(pack)?], clue)?,
+        };
+        let done = round.session.outcomes.len();
+        let total = round.session.questions.len();
+        Some(Unfinished {
+            palette: theme.palette(ctx),
+            title: lang.name(&round.name).to_string(),
+            note: format!(
+                "{}{} · {done} {} {total}",
+                played_as(theme, way, clue, lang),
+                power::from(round.least_power, lang),
+                lang.pick("av", "of")
+            ),
+            part: done as f32 / total.max(1) as f32,
+        })
+    }
+
+    /// Siden for ett tema med brettene. Et trykk på et brett åpner arket med
+    /// modusene. På veisiden velger spilleren en rute i stedet.
     pub(crate) fn theme_page(&mut self, ui: &mut egui::Ui, theme: Theme) -> Option<Choice> {
         let lang = self.settings.lang;
         let palette = theme.palette(ui.ctx());
         let mut choice = None;
-        if ui.input(|i| i.key_pressed(egui::Key::Escape)) {
+        // Er arket åpent, lukker tasten bare det.
+        if self.sheet.is_none() && ui.input(|i| i.key_pressed(egui::Key::Escape)) {
             choice = Some(Choice::Back);
         }
 
-        // Hodet og fanene ruller ikke, så modusen alltid kan byttes.
         let mut column = Column::new(ui, &palette, ("theme", theme));
         column.head(ui, |ui| {
-            let count = Some(&mut self.settings.count);
-            if head(
-                ui,
-                &palette,
-                lang,
-                Some(theme.icon()),
-                theme.title(lang),
-                count,
-            ) {
+            if head(ui, &palette, lang, Some(theme.icon()), theme.title(lang)) {
                 choice = Some(Choice::Back);
-            }
-            if let Some(mode) = tabs(ui, &palette, lang, self.modes(theme), self.mode(theme)) {
-                self.settings.mode = mode;
             }
         });
         column.scroll(ui, |ui| {
-            self.mode_options(ui, &palette, theme);
             if theme == Theme::Route {
-                self.route_panel(ui, lang, &palette);
+                if self.route_panel(ui, lang, &palette)
+                    && let Some(pack) = self.planner.as_ref().map(|planner| planner.pack)
+                    && let Some(board) = sheet::route_board(&self.packs[pack])
+                {
+                    self.open(Sheet::new(theme, pack, board));
+                }
+                return;
             }
             if theme == Theme::Power
                 && let Some(&(pack, _)) = self.boards(theme).first()
@@ -764,36 +608,40 @@ impl App {
                         });
                     }
                 }
-                if board_row(ui, &palette, &row.title, &row.note, row.best.as_deref()) {
-                    let mode = self.mode(theme);
-                    choice = Some(Choice::Play(row.pack, row.board, mode, theme.clue()));
+                if board_row(ui, &palette, &row.title, &row.note) {
+                    self.open(Sheet::new(theme, row.pack, row.board));
                 }
             }
         });
-        choice
-    }
-}
-
-fn mode_name(mode: Mode, lang: Lang) -> &'static str {
-    match mode {
-        Mode::Find => lang.pick("Finn", "Find"),
-        Mode::Name => lang.pick("Navngi", "Name"),
-        Mode::Pin => lang.pick("Plasser", "Place"),
-        Mode::Journey => lang.pick("Reise", "Journey"),
+        self.sheet_ui(ui.ctx()).or(choice)
     }
 }
 
 /// Tekst på én linje, klar til å tegnes.
-fn text(ui: &egui::Ui, text: &str, size: f32, color: Color32) -> Arc<egui::Galley> {
+pub(crate) fn text(ui: &egui::Ui, text: &str, size: f32, color: Color32) -> Arc<egui::Galley> {
     ui.painter()
         .layout_no_wrap(text.to_owned(), FontId::proportional(size), color)
+}
+
+/// Tekst på én linje som kortes av med «…» når den er bredere enn plassen.
+fn short_text(
+    ui: &egui::Ui,
+    text: &str,
+    size: f32,
+    color: Color32,
+    width: f32,
+) -> Arc<egui::Galley> {
+    let font = FontId::proportional(size);
+    let mut job = egui::text::LayoutJob::simple_singleline(text.to_owned(), font, color);
+    job.wrap = egui::text::TextWrapping::truncate_at_width(width);
+    ui.painter().layout_job(job)
 }
 
 /// Flaten bak noe som kan trykkes: kortfarge, og aksentfarget ramme når
 /// pekeren er over eller det har fokus. Gir maleren og plassen innholdet
 /// skal tegnes med, for et kort på en side som er på vei fram står litt
 /// under plassen sin.
-fn surface(
+pub(crate) fn surface(
     ui: &egui::Ui,
     palette: &Palette,
     rect: Rect,
@@ -832,57 +680,16 @@ pub(crate) fn icon_button(ui: &mut egui::Ui, palette: &Palette, icon: &Icon, lab
         .clicked()
 }
 
-/// Knappen som viser antall spørsmål. Et trykk går til neste valg. Bredden
-/// er fast, så ingenting flytter seg når tallet skifter.
-fn count_button(ui: &mut egui::Ui, palette: &Palette, lang: Lang, count: &mut usize) {
-    let (rect, response) = ui.allocate_exact_size(vec2(56.0, 36.0), Sense::click());
-    if response.clicked() {
-        *count = match *count {
-            10 => 20,
-            20 => 0,
-            _ => 10,
-        };
-    }
-    let label = match *count {
-        0 => lang.pick("Alle", "All").to_string(),
-        count => count.to_string(),
-    };
-    let name = lang.pick("Antall spørsmål", "Number of questions");
-    response.widget_info(|| WidgetInfo::labeled(Role::Button, true, format!("{name}: {label}")));
-    let hot = crate::hot(ui, &response);
-    let fill = if hot {
-        palette.hover
-    } else {
-        Color32::TRANSPARENT
-    };
-    ui.painter().rect(
-        rect,
-        theme::BUTTON_RADIUS,
-        fill,
-        Stroke::new(1.0, palette.button_line),
-        StrokeKind::Inside,
-    );
-    ui.painter().text(
-        rect.center(),
-        Align2::CENTER_CENTER,
-        label,
-        FontId::proportional(14.0),
-        palette.ink,
-    );
-    response.on_hover_cursor(egui::CursorIcon::PointingHand);
-}
-
-/// Hodet på en underside: tilbake til venstre, ikon og tittel midt på, og
-/// antall spørsmål til høyre. Gir `true` når spilleren vil tilbake.
+/// Hodet på en underside: tilbake til venstre, og ikon og tittel midt på.
+/// Gir `true` når spilleren vil tilbake.
 ///
-/// Sidefeltene er like brede, så tittelen står midt på siden.
+/// Høyre side er like bred som knappen, så tittelen står midt på siden.
 pub(crate) fn head(
     ui: &mut egui::Ui,
     palette: &Palette,
     lang: Lang,
     icon: Option<&Icon>,
     title: &str,
-    count: Option<&mut usize>,
 ) -> bool {
     const SIDE: f32 = 56.0;
     const MARK: f32 = 34.0;
@@ -904,70 +711,13 @@ pub(crate) fn head(
         let top = rect.center().y - title.size().y / 2.0;
         ui.painter()
             .galley(pos2(left + mark, top), title, palette.ink);
-        if let Some(count) = count {
-            count_button(ui, palette, lang, count);
-        }
     });
     back
 }
 
-/// Fanene for modus. Den valgte har en strek i aksentfargen under. Gir
-/// modusen spilleren trykket på.
-fn tabs(
-    ui: &mut egui::Ui,
-    palette: &Palette,
-    lang: Lang,
-    modes: &[Mode],
-    current: Mode,
-) -> Option<Mode> {
-    let mut picked = None;
-    let size = vec2(ui.available_width(), theme::TOUCH);
-    let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
-    ui.painter().hline(
-        rect.x_range(),
-        rect.bottom() - 0.5,
-        Stroke::new(1.0, palette.card_line),
-    );
-    let tab_width = rect.width() / modes.len().max(1) as f32;
-    for (index, &value) in modes.iter().enumerate() {
-        let label = mode_name(value, lang);
-        let corner = pos2(rect.left() + tab_width * index as f32, rect.top());
-        let tab = Rect::from_min_size(corner, vec2(tab_width, rect.height()));
-        let response = ui.interact(tab, ui.scope_id().with(("tab", index)), Sense::click());
-        if response.clicked() {
-            picked = Some(value);
-        }
-        let selected = current == value;
-        response.widget_info(|| WidgetInfo::selected(Role::Tab, true, selected, label));
-        let color = if selected || crate::hot(ui, &response) {
-            palette.ink
-        } else {
-            palette.ink_soft
-        };
-        ui.painter().text(
-            tab.center(),
-            Align2::CENTER_CENTER,
-            label,
-            FontId::proportional(16.0),
-            color,
-        );
-        if selected {
-            let line = Rect::from_min_max(pos2(tab.left(), tab.bottom() - 3.0), tab.max);
-            ui.painter().rect_filled(line, 0.0, palette.accent);
-        }
-        response.on_hover_cursor(egui::CursorIcon::PointingHand);
-    }
-    picked
-}
-
-/// Ett brett på en temaside. Et trykk starter brettet i den valgte modusen.
-fn board_row(
-    ui: &mut egui::Ui,
-    palette: &Palette,
-    title: &str,
-    note: &str,
-    best: Option<&str>,
-) -> bool {
+/// En rad som åpner arket for et brett. Uten `note` står tittelen alene midt
+/// på raden.
+pub(crate) fn board_row(ui: &mut egui::Ui, palette: &Palette, title: &str, note: &str) -> bool {
     let size = vec2(ui.available_width(), 52.0);
     let (rect, response) = ui.allocate_exact_size(size, Sense::click());
     response.widget_info(|| WidgetInfo::labeled(Role::Button, true, title));
@@ -975,20 +725,14 @@ fn board_row(
         let (painter, rect) = surface(ui, palette, rect, &response);
         let painter = painter.with_clip_rect(rect.shrink(1.0).intersect(ui.clip_rect()));
         let title = text(ui, title, 14.0, palette.ink);
-        let note = match best {
-            Some(_) => format!("{note} · "),
-            None => note.to_string(),
-        };
-        let note = text(ui, &note, 11.5, palette.ink_soft);
+        let note = (!note.is_empty()).then(|| text(ui, note, 11.5, palette.ink_soft));
         let left = rect.left() + 12.0;
-        let top = rect.center().y - (title.size().y + 2.0 + note.size().y) / 2.0;
+        let height = title.size().y + note.as_ref().map_or(0.0, |note| 2.0 + note.size().y);
+        let top = rect.center().y - height / 2.0;
         let below = top + title.size().y + 2.0;
-        let after = left + note.size().x;
         painter.galley(pos2(left, top), title, palette.ink);
-        painter.galley(pos2(left, below), note, palette.ink_soft);
-        if let Some(best) = best {
-            let best = text(ui, best, 11.5, palette.good);
-            painter.galley(pos2(after, below), best, palette.good);
+        if let Some(note) = note {
+            painter.galley(pos2(left, below), note, palette.ink_soft);
         }
         painter.text(
             pos2(rect.right() - 14.0, rect.center().y),
@@ -1003,11 +747,70 @@ fn board_row(
         .clicked()
 }
 
-/// Et brett fra sist, med temaets farge langs venstre kant.
-fn recent_button(ui: &mut egui::Ui, palette: &Palette, title: &str, mode: &str) -> bool {
+/// Modusen et brett ble spilt i. «Europa» sier ikke om det er land eller
+/// flagg, så med et bilde som spørsmål står temaet foran.
+fn played_as(theme: Theme, way: Way, clue: Clue, lang: Lang) -> String {
+    match clue {
+        Clue::Map => way.name(lang).to_string(),
+        Clue::Emblem => format!("{} · {}", theme.title(lang), way.name(lang)),
+    }
+}
+
+/// Den halvferdige runden i full bredde, med en strek langs bunnen som viser
+/// hvor langt den er kommet.
+fn resume_button(ui: &mut egui::Ui, card: &Unfinished) -> bool {
+    let palette = &card.palette;
+    let size = vec2(ui.available_width(), 60.0);
+    let (rect, response) = ui.allocate_exact_size(size, Sense::click());
+    response.widget_info(|| {
+        WidgetInfo::labeled(Role::Button, true, format!("{}, {}", card.title, card.note))
+    });
+    if ui.is_rect_visible(rect) {
+        let (painter, rect) = surface(ui, palette, rect, &response);
+        let inner = painter.with_clip_rect(rect.shrink(1.0).intersect(ui.clip_rect()));
+        let left = rect.left() + 15.0;
+        // Det er plass til pilen etter teksten.
+        let width = rect.right() - 32.0 - left;
+        let title = short_text(ui, &card.title, 16.0, palette.ink, width);
+        let note = short_text(ui, &card.note, 11.5, palette.ink_soft, width);
+        let top = rect.center().y - 2.0 - (title.size().y + 2.0 + note.size().y) / 2.0;
+        let below = top + title.size().y + 2.0;
+        inner.galley(pos2(left, top), title, palette.ink);
+        inner.galley(pos2(left, below), note, palette.ink_soft);
+        // Streken følger kortets runde hjørner.
+        let bar = rect.with_min_y(rect.bottom() - 4.0);
+        for (part, color) in [(1.0, palette.card_line), (card.part, palette.accent)] {
+            let filled = bar.with_max_x(egui::lerp(bar.x_range(), part));
+            let clip = painter.with_clip_rect(filled.intersect(ui.clip_rect()));
+            clip.rect_filled(rect, theme::CARD_RADIUS, color);
+        }
+        painter.text(
+            pos2(rect.right() - 14.0, rect.center().y - 2.0),
+            Align2::RIGHT_CENTER,
+            "›",
+            FontId::proportional(22.0),
+            palette.accent,
+        );
+    }
+    response
+        .on_hover_cursor(egui::CursorIcon::PointingHand)
+        .clicked()
+}
+
+/// Et brett fra sist, med temaets farge langs venstre kant. `live` setter et
+/// sikte etter modusen, for runden bruker posisjonen.
+fn recent_button(
+    ui: &mut egui::Ui,
+    palette: &Palette,
+    title: &str,
+    mode: &str,
+    live: bool,
+) -> bool {
+    const MARK: f32 = 12.0;
     let title_text = text(ui, title, 14.0, palette.ink);
     let mode_text = text(ui, mode, 11.5, palette.ink_soft);
-    let width = title_text.size().x.max(mode_text.size().x) + 27.0;
+    let extra = if live { MARK + 5.0 } else { 0.0 };
+    let width = title_text.size().x.max(mode_text.size().x + extra) + 27.0;
     let (rect, response) = ui.allocate_exact_size(vec2(width, 48.0), Sense::click());
     response.widget_info(|| WidgetInfo::labeled(Role::Button, true, format!("{title}, {mode}")));
     if ui.is_rect_visible(rect) {
@@ -1020,6 +823,14 @@ fn recent_button(ui: &mut egui::Ui, palette: &Palette, title: &str, mode: &str) 
         let top = rect.center().y - (title_text.size().y + 2.0 + mode_text.size().y) / 2.0;
         let below = top + title_text.size().y + 2.0;
         painter.galley(pos2(left, top), title_text, palette.ink);
+        if live {
+            let at = pos2(
+                left + mode_text.size().x + 5.0 + MARK / 2.0,
+                below + mode_text.size().y / 2.0,
+            );
+            let mark = Rect::from_center_size(at, vec2(MARK, MARK));
+            icon::GPS.paint(&painter, mark, palette.accent, palette.accent);
+        }
         painter.galley(pos2(left, below), mode_text, palette.ink_soft);
     }
     response

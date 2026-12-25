@@ -4,6 +4,8 @@
 //! ruller fram nedover skjermen. Den går ut ved å svinne hen på stedet.
 //! Klokkene telles opp bilde for bilde med en øvre grense, så et bilde som
 //! bruker lang tid ikke hopper over bevegelsen.
+//!
+//! Et ark glir opp fra kanten nederst og ned igjen, over en side som står.
 
 use egui::{Painter, Rect, vec2};
 
@@ -103,6 +105,61 @@ impl Entrance {
     }
 }
 
+/// Sekundene et ark bruker på å gli opp.
+const SHEET_IN: f32 = 0.3;
+/// Sekundene et ark bruker på å gli ned igjen.
+const SHEET_OUT: f32 = 0.2;
+
+/// Hvor et ark er på vei opp eller ned.
+#[derive(Clone, Copy, Debug, Default)]
+pub(crate) struct Slide {
+    /// Sekunder siden arket begynte å gli den veien det går nå.
+    clock: f32,
+    /// Hvor mye av arket som var oppe da det begynte å gå ned.
+    leaving: Option<f32>,
+}
+
+impl Slide {
+    pub fn advance(&mut self, dt: f32) {
+        self.clock += dt;
+    }
+
+    /// Arket har ikke begynt å gli ennå.
+    pub fn fresh(&self) -> bool {
+        self.clock == 0.0 && !self.leaving()
+    }
+
+    /// Sender arket ned fra der det står. Er det alt på vei ned, fortsetter
+    /// det.
+    pub fn leave(&mut self) {
+        if self.leaving.is_none() {
+            self.leaving = Some(self.up());
+            self.clock = 0.0;
+        }
+    }
+
+    pub fn leaving(&self) -> bool {
+        self.leaving.is_some()
+    }
+
+    /// Hvor mye av arket som er oppe, fra 0 til 1.
+    pub fn up(&self) -> f32 {
+        match self.leaving {
+            Some(from) => from * (1.0 - smooth(0.0, SHEET_OUT, self.clock)),
+            None => ease_out(self.clock / SHEET_IN),
+        }
+    }
+
+    pub fn moving(&self) -> bool {
+        self.leaving() || self.clock < SHEET_IN
+    }
+
+    /// Arket er nede og kan tas bort.
+    pub fn gone(&self) -> bool {
+        self.leaving() && self.clock >= SHEET_OUT
+    }
+}
+
 /// Innhold som kommer fram etter hvor langt ned på siden det står.
 pub(crate) fn cascade<R>(ui: &mut egui::Ui, add: impl FnOnce(&mut egui::Ui) -> R) -> R {
     let entrance = Entrance::of(ui.ctx());
@@ -160,6 +217,23 @@ mod tests {
         assert_eq!(done.rise(), 0.0);
         // En side som ikke er på vei noe sted, står stille.
         assert!(!Entrance::default().moving());
+    }
+
+    #[test]
+    fn a_sheet_turns_around_where_it_is() {
+        let mut slide = Slide::default();
+        assert_eq!(slide.up(), 0.0);
+        slide.advance(SHEET_IN / 4.0);
+        let before = slide.up();
+        assert!(before > 0.0 && before < 1.0);
+        slide.leave();
+        assert_eq!(slide.up(), before);
+        // Et trykk til begynner ikke på nytt.
+        slide.advance(SHEET_OUT / 2.0);
+        slide.leave();
+        assert!(slide.up() < before && !slide.gone());
+        slide.advance(SHEET_OUT);
+        assert!(slide.gone() && slide.up() == 0.0);
     }
 
     #[test]

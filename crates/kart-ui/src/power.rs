@@ -65,6 +65,15 @@ pub(crate) fn label(least: u32, lang: Lang) -> String {
     trivia::power(least as f32 / 1000.0, lang).unwrap_or_else(|| lang.pick("Alle", "All").into())
 }
 
+/// Grensen etter navnet på en runde: « · fra 10 MW», og ingenting når alle
+/// er med.
+pub(crate) fn from(least: u32, lang: Lang) -> String {
+    match least {
+        0 => String::new(),
+        _ => format!(" · {} {}", lang.pick("fra", "from"), label(least, lang)),
+    }
+}
+
 /// Glidebryteren for grensen, med det valgte over og hvor mange kraftverk
 /// som er med under.
 pub(crate) fn slider(
@@ -108,8 +117,10 @@ pub(crate) fn slider(
             })
             .inner;
         *least = STEPS[step];
-        let megawatts = f64::from(*least) / 1000.0;
-        response.widget_info(|| egui::WidgetInfo::slider(true, megawatts, format!("{name}, MW")));
+        // Verdien er trinnet, for det er trinnene en skjermleser kan flytte
+        // mellom. Grensen står i navnet.
+        let spoken = format!("{name}: {}", label(*least, lang));
+        response.widget_info(|| egui::WidgetInfo::slider(true, step as f64, &spoken));
         ui.painter().text(
             value_at,
             egui::Align2::RIGHT_CENTER,
