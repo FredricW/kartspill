@@ -21,6 +21,10 @@ pub struct Unfinished {
     pub route: Option<(String, String)>,
     /// Spilleren skriver svarene.
     pub typing: bool,
+    /// Den minste effekten på et kraftbrett, i kilowatt. 0 når brettet er
+    /// helt. Spilleren kan ha flyttet grensen siden runden begynte.
+    #[serde(default)]
+    pub least_power: u32,
     /// Sekundene som er spilt.
     pub seconds: f64,
     /// Der nålene ble satt i «Plasser», med koden til stedet.

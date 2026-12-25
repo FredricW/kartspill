@@ -496,6 +496,8 @@ impl Session {
                     &pack.levels[self.level as usize].features[question.feature as usize].names;
                 match matches(&text, names, self.config.strict_spelling) {
                     Match::Exact => self.solve(false),
+                    // Navnet på et annet sted på brettet er ingen skrivefeil.
+                    Match::Almost if self.names_another(pack, &text) => self.miss(None),
                     Match::Almost => self.solve(true),
                     Match::No => self.miss(None),
                 }
@@ -520,6 +522,14 @@ impl Session {
             }
             _ => Vec::new(),
         }
+    }
+
+    /// Om svaret er navnet på en forekomst på brettet.
+    fn names_another(&self, pack: &Pack, text: &str) -> bool {
+        let features = &pack.levels[self.level as usize].features;
+        let mut on_board = pack.boards[self.config.board].features.iter();
+        on_board
+            .any(|&feature| matches(text, &features[feature as usize].names, true) == Match::Exact)
     }
 
     /// Spilleren svarer med et navn, valgt eller skrevet.
@@ -804,6 +814,30 @@ mod tests {
                     almost: false
                 })
         );
+    }
+
+    #[test]
+    fn the_name_of_another_place_is_no_typo() {
+        let mut pack = tiny_pack();
+        let mut session = Session::new(&pack, config(Mode::Name)).unwrap();
+        let asked = session.question().unwrap().feature;
+        let features = &mut pack.levels[session.level as usize].features;
+        for (index, feature) in features.iter_mut().enumerate() {
+            let name = if index as u32 == asked {
+                "Lysebotn II"
+            } else {
+                "Lysebotn I"
+            };
+            feature.names.nb = name.into();
+            feature.names.en = name.into();
+            feature.names.alt.clear();
+        }
+        let mut answer = |text: &str| session.handle(&pack, Action::SubmitText(text.into()));
+        assert!(answer("Lysebotn I").contains(&Effect::Wrong { picked: None }));
+        assert!(answer("Lysebotnn II").contains(&Effect::Correct {
+            feature: asked,
+            almost: true
+        }));
     }
 
     #[test]

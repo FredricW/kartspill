@@ -172,6 +172,7 @@ fn thing(theme: Theme, pack: &Pack, board: usize, lang: Lang) -> &'static str {
     match theme {
         Theme::Stations if lines => lang.pick("en bane", "a line"),
         Theme::Stations => lang.pick("en stasjon", "a station"),
+        Theme::Power => lang.pick("et kraftverk", "a power plant"),
         Theme::Route if !has_places(pack, board) => lang.pick("en kommune", "a municipality"),
         Theme::Counties => lang.pick("et fylke", "a county"),
         Theme::Municipalities => lang.pick("en kommune", "a municipality"),
@@ -310,6 +311,7 @@ impl App {
         let clue = sheet.theme.clue();
         let emblem = self.clue_kind(sheet.theme);
         let events = sheet.theme == Theme::Events;
+        let least = self.least_on(sheet.pack, sheet.board);
         // En hendelse har ikke et navn å skrive.
         let typing = self.settings.typing && !events;
         let ways = ways(&pack, sheet.board, clue, self.device.offered);
@@ -325,13 +327,13 @@ impl App {
             Theme::Route => {
                 let plan = self.planner.as_ref().and_then(|p| p.plan.as_ref());
                 let length = plan.map_or(0.0, |plan| plan.route.meters / 1000.0);
-                let note = self.board_note(sheet.theme, &pack, sheet.board);
+                let note = self.board_note(sheet.theme, sheet.pack, sheet.board);
                 (
                     name.split(": ").next().unwrap_or(name),
                     format!("{length:.0} km · {note}"),
                 )
             }
-            _ => (name, self.board_note(sheet.theme, &pack, sheet.board)),
+            _ => (name, self.board_note(sheet.theme, sheet.pack, sheet.board)),
         };
 
         let screen = ctx.content_rect();
@@ -388,7 +390,7 @@ impl App {
                         Frame::NONE.inner_margin(16).show(ui, |ui| {
                             ui.spacing_mut().item_spacing.y = 8.0;
                             for &way in &ways {
-                                let key = crate::best_key(&pack, sheet.board, way, clue);
+                                let key = crate::best_key(&pack, sheet.board, way, clue, least);
                                 let best = self.settings.best.get(&key).map(|(right, total)| {
                                     format!("{} {right}/{total}", lang.pick("Beste", "Best"))
                                 });

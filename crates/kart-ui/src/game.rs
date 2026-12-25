@@ -230,10 +230,15 @@ pub enum Progress {
         summary: Summary,
         /// Runden fulgte den virkelige posisjonen.
         live: bool,
+        /// Se [`Game::least_power`].
+        least_power: u32,
     },
 }
 
 pub struct Game {
+    /// Den minste effekten i kilowatt når brettet er snevret inn til de store
+    /// kraftverkene, og ellers 0.
+    pub least_power: u32,
     pack_index: usize,
     pack: Arc<Pack>,
     map: Arc<LoadedMap>,
@@ -666,6 +671,7 @@ impl Game {
         };
         let pending_focus = first_focus(&session);
         Some(Self {
+            least_power: 0,
             pack_index,
             map,
             terrain,
@@ -775,6 +781,7 @@ impl Game {
             .collect();
         self.pending_focus = first_focus(&self.session);
         self.played = saved.seconds;
+        self.least_power = saved.least_power;
         Some(self)
     }
 
@@ -787,6 +794,7 @@ impl Game {
             return Some(Progress::Complete {
                 summary: self.summary(lang, now),
                 live: self.is_live(),
+                least_power: self.least_power,
             });
         }
         if self.is_live() {
@@ -801,6 +809,7 @@ impl Game {
             name: board.name.clone(),
             route: None,
             typing: self.typing,
+            least_power: self.least_power,
             seconds: self.seconds(now),
             placed: self
                 .placed

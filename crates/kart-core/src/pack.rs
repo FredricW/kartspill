@@ -10,7 +10,7 @@ use serde::{Deserialize, Serialize};
 use crate::projection::Projection;
 
 pub const MAGIC: &[u8; 8] = b"KARTPACK";
-pub const FORMAT_VERSION: u16 = 10;
+pub const FORMAT_VERSION: u16 = 11;
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Pack {
@@ -99,6 +99,21 @@ pub struct Facts {
     /// ellers er langt mellom stoppene: hvor kjent det er, der mer er bedre
     /// kjent. Se [`crate::waypoints`].
     pub known: Option<u8>,
+    /// Satt når forekomsten er et kraftverk.
+    pub plant: Option<Plant>,
+}
+
+/// Hvor stort et kraftverk er, og når det kom i drift.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Plant {
+    /// Høyeste effekt i megawatt, eller 0 når kilden ikke har den.
+    pub megawatts: f32,
+    /// Hvor mange meter vannet faller, i et vannkraftverk.
+    pub head: Option<u16>,
+    /// Hvor mange turbiner et vindkraftverk har.
+    pub turbines: Option<u16>,
+    /// Året det kom i drift.
+    pub since: Option<u16>,
 }
 
 /// En hendelse som skjedde et sted, eller en severdighet. Navnet til en

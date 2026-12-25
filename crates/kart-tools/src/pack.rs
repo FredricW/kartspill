@@ -4,8 +4,8 @@
 use anyhow::{Context, Result, bail, ensure};
 use kart_core::pack::{
     Arc, Board, Citation, Facts, Feature, Level, LinePart, Lines, Lod, MapGeometry, Names, Pack,
-    PackMeta, Precision, RoadCategory, RoadKind, RoadLink, Roads, Section, Shape, Side, Source,
-    Story, Text, encode_points,
+    PackMeta, Plant, Precision, RoadCategory, RoadKind, RoadLink, Roads, Section, Shape, Side,
+    Source, Story, Text, encode_points,
 };
 use kart_core::projection::Projection;
 use serde_json::Value;
@@ -327,6 +327,10 @@ pub fn build(definition_path: &str, out_path: &str) -> Result<()> {
     // hører sammen.
     let mut themes: BTreeMap<(usize, String), String> = BTreeMap::new();
 
+    // `parent` på et punkt er koden til gruppen det ligger i, som fylket. Da kan
+    // `per_parent` dele punktene som den deler enhetene.
+    let mut point_parents: BTreeMap<(usize, String), u32> = BTreeMap::new();
+
     // Punktnivåer: steder med navn, lagt oppå et flatenivå.
     let mut point_total = 0;
     for point_level in definition["point_levels"].as_array().into_iter().flatten() {
@@ -378,6 +382,12 @@ pub fn build(definition_path: &str, out_path: &str) -> Result<()> {
                 // Et punkt kan ha et `theme`, som hendelsene.
                 if let Some(theme) = properties["theme"].as_str() {
                     themes.insert((levels.len(), code.to_string()), theme.to_string());
+                }
+                if let Some(parent) = properties["parent"].as_str() {
+                    let parent = parent_index
+                        .get(&parent.to_string())
+                        .with_context(|| format!("{code} ligger i ukjent gruppe {parent}"))?;
+                    point_parents.insert((levels.len(), code.to_string()), *parent);
                 }
                 // Skrivemåtene i `alt` på punktnivået kommer foran dem
                 // kilden har. `alt` på datasettet gjelder enhetene, og et
@@ -730,17 +740,21 @@ pub fn build(definition_path: &str, out_path: &str) -> Result<()> {
             // Navnet på hver del på bokmål og engelsk, og forekomstene i den.
             let mut parts: Vec<(String, [String; 2], Vec<u32>)> = Vec::new();
             if per_parent {
+                // Gruppen hver forekomst hører til.
+                let parent_of = |feature: u32| {
+                    let feature = &levels[level].features[feature as usize];
+                    let point = point_parents.get(&(level, feature.code.clone()));
+                    feature.parent.or(point.copied())
+                };
                 ensure!(
-                    level == 0,
-                    "brettet {id} har per_parent, men spør ikke om enheter"
+                    all.iter().all(|&feature| parent_of(feature).is_some()),
+                    "brettet {id} har per_parent, men ikke alt det spør om hører til en gruppe"
                 );
                 for (parent_index, parent) in levels[1].features.iter().enumerate() {
                     let members = all
                         .iter()
                         .copied()
-                        .filter(|&feature| {
-                            levels[0].features[feature as usize].parent == Some(parent_index as u32)
-                        })
+                        .filter(|&feature| parent_of(feature) == Some(parent_index as u32))
                         .collect();
                     let names = [parent.names.nb.clone(), parent.names.en.clone()];
                     parts.push((parent.code.clone(), names, members));
@@ -1120,7 +1134,8 @@ fn facts_of(facts: &Value, level: &str, code: &str) -> Result<Facts> {
                 "height",
                 "length",
                 "capital",
-                "within"
+                "within",
+                "plant"
             ]
             .contains(&key.as_str()),
             "ukjent faktum {key} for {level} {code}"
@@ -1142,7 +1157,32 @@ fn facts_of(facts: &Value, level: &str, code: &str) -> Result<Facts> {
             .collect(),
         story: None,
         known: None,
+        plant: plant_of(&entry["plant"]).with_context(|| format!("{level} {code}"))?,
     })
+}
+
+/// Faktaene om et kraftverk, eller `None` når forekomsten ikke er det.
+fn plant_of(value: &Value) -> Result<Option<Plant>> {
+    if value.is_null() {
+        return Ok(None);
+    }
+    let whole = |key: &str| -> Result<Option<u16>> {
+        let Some(number) = value[key].as_u64() else {
+            ensure!(value[key].is_null(), "{key} er ikke et helt tall");
+            return Ok(None);
+        };
+        Ok(Some(
+            u16::try_from(number).with_context(|| format!("{key} er for stort"))?,
+        ))
+    };
+    let megawatts = value["mw"].as_f64().context("kraftverk uten mw")? as f32;
+    ensure!(megawatts >= 0.0, "kraftverket har negativ effekt");
+    Ok(Some(Plant {
+        megawatts,
+        head: whole("head")?,
+        turbines: whole("turbines")?,
+        since: whole("since")?,
+    }))
 }
 
 /// Nivået severdighetene får id-ene sine fra i registeret.

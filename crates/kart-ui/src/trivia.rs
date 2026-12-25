@@ -1,5 +1,5 @@
 //! Linjen med fakta som vises når svaret er gitt: folketall, areal, høyde,
-//! lengde, plassen på brettet, hvor forekomsten ligger og severdighetene i en
+//! lengde, effekten til et kraftverk, plassen på brettet, hvor forekomsten ligger og severdighetene i en
 //! kommune eller by.
 
 use kart_core::map::LoadedMap;
@@ -28,6 +28,9 @@ pub fn line(
             lang.name(capital)
         ));
     }
+    if let Some(plant) = &facts.plant {
+        parts.extend(power(plant.megawatts, lang));
+    }
     if let Some(height) = facts.height {
         parts.push(format!(
             "{} {}",
@@ -54,6 +57,25 @@ pub fn line(
             lang.pick("nr.", "no."),
             lang.pick("av", "of")
         ));
+    }
+    if let Some(plant) = &facts.plant {
+        if let Some(turbines) = plant.turbines {
+            let what = match turbines {
+                1 => lang.pick("turbin", "turbine"),
+                _ => lang.pick("turbiner", "turbines"),
+            };
+            parts.push(format!("{turbines} {what}"));
+        }
+        if let Some(head) = plant.head {
+            parts.push(format!(
+                "{} m {}",
+                count(head.into(), lang),
+                lang.pick("fallhøyde", "head")
+            ));
+        }
+        if let Some(since) = plant.since {
+            parts.push(format!("{} {since}", lang.pick("i drift fra", "opened")));
+        }
     }
     if let Some((last, first)) = facts.within.split_last() {
         // «Østfold, Vestfold og Akershus».
@@ -225,18 +247,20 @@ const TOWN_LEVEL: &str = "by";
 
 /// Plassen blant forekomstene på brettet, og hvor mange de er.
 /// Fjell rangeres etter høyde. Flater uten folketall rangeres etter areal,
-/// og streker etter lengde.
+/// streker etter lengde, og kraftverk etter effekt.
 fn rank(
     features: &[kart_core::pack::Feature],
     board: &Board,
     facts: &Facts,
 ) -> Option<(usize, usize)> {
     let measure = |facts: &Facts| match (facts.height, facts.population) {
+        _ if facts.plant.is_some() => facts.plant.map(|plant| plant.megawatts),
         (Some(height), _) => Some(f32::from(height)),
         (None, None) => facts.area.or(facts.length),
         (None, Some(_)) => None,
     };
-    let mine = measure(facts)?;
+    // Et kraftverk uten kjent effekt har 0, og ligger etter alle de andre.
+    let mine = measure(facts).filter(|&mine| mine > 0.0 || facts.plant.is_none())?;
     let mut ahead = 0;
     for &other in &board.features {
         // Mangler én målet, sier plassen ingenting.
@@ -286,7 +310,19 @@ fn people(value: u64, lang: Lang) -> String {
     }
 }
 
-/// Et areal i kvadratkilometer, eller en lengde i kilometer. Små tall får
+/// Effekten til et kraftverk, i kilowatt når det er under en megawatt. `None`
+/// når den ikke er kjent.
+pub(crate) fn power(megawatts: f32, lang: Lang) -> Option<String> {
+    let kilowatts = (megawatts * 1000.0).round() as u64;
+    match kilowatts {
+        0 => None,
+        1..1000 => Some(format!("{kilowatts} kW")),
+        _ => Some(format!("{} MW", area(megawatts, lang))),
+    }
+}
+
+/// Et areal i kvadratkilometer, en lengde i kilometer eller en effekt i
+/// megawatt. Små tall får
 /// én desimal.
 fn area(km2: f32, lang: Lang) -> String {
     if km2 < 10.0 {
@@ -310,6 +346,9 @@ mod tests {
         assert_eq!(people(1_400_000_000, Lang::Nb), "1,40 mrd.");
         assert_eq!(area(3.44, Lang::Nb), "3,4");
         assert_eq!(area(385_207.0, Lang::En), "385,207");
+        assert_eq!(power(0.06, Lang::Nb).as_deref(), Some("60 kW"));
+        assert_eq!(power(4.56, Lang::Nb).as_deref(), Some("4,6 MW"));
+        assert_eq!(power(0.0, Lang::Nb), None);
     }
 
     #[test]
@@ -350,6 +389,58 @@ mod tests {
             ..Facts::default()
         };
         assert_eq!(rank(&features, &board, &line), Some((2, 3)));
+    }
+
+    /// Et kraftverk rangeres etter effekten, også når det mangler en høyde.
+    #[test]
+    fn a_power_plant_tells_its_size_and_age() {
+        let path = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../assets/packs/norge-2026.kartpack"
+        );
+        let pack = Pack::decode(&std::fs::read(path).unwrap()).unwrap();
+        let map = LoadedMap::from_pack(&pack, 0).unwrap();
+        let said = |board: &str, name: &str| {
+            let board = pack.boards.iter().find(|b| b.id == board).unwrap();
+            let features = &pack.levels[board.level as usize].features;
+            let feature = *board
+                .features
+                .iter()
+                .find(|&&feature| features[feature as usize].names.nb == name)
+                .unwrap();
+            line(&pack, &map, board, feature, Lang::Nb).unwrap()
+        };
+        let kvilldal = said("vannkraft-storste", "Kvilldal");
+        for part in [
+            "1\u{a0}240 MW",
+            "nr. 1 av 40",
+            "537 m",
+            "1981",
+            "Suldal",
+            "Rogaland",
+        ] {
+            assert!(kvilldal.contains(part), "{part} mangler i {kvilldal}");
+        }
+        // Et brett per fylke har de små også, og alle ligger i fylket.
+        for board in pack
+            .boards
+            .iter()
+            .filter(|b| b.id.starts_with("kraftverk-i-"))
+        {
+            for &feature in &board.features {
+                let at = pack.maps[0].anchors[board.level as usize][feature as usize];
+                let unit = map.unit_at(at).unwrap() as usize;
+                let county = pack.levels[0].features[unit].parent.unwrap() as usize;
+                let county = &pack.levels[1].features[county].names.nb;
+                assert!(
+                    board.name.nb.ends_with(county),
+                    "{} {county}",
+                    board.name.nb
+                );
+            }
+        }
+        let smola = said("vindkraft", "Smøla");
+        assert!(smola.contains("66 turbiner"), "{smola}");
     }
 
     /// Faktalinjen til en kommune eller by nevner severdighetene der.

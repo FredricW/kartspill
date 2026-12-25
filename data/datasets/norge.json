@@ -58,6 +58,18 @@
       "license": "NLOD",
       "attribution": "© Entur",
       "url": "https://developer.entur.org/stops-and-timetable-data"
+    },
+    {
+      "name": "Vannkraft, utbygd og ikke utbygd (vannkraftverkene)",
+      "license": "NLOD 1.0",
+      "attribution": "© NVE",
+      "url": "https://kartkatalog.geonorge.no/metadata/vannkraft-utbygd-og-ikke-utbygd/f587a15a-c72a-4b21-aae9-4132df1bdd27"
+    },
+    {
+      "name": "Vindkraftverk",
+      "license": "NLOD 2.0",
+      "attribution": "© NVE",
+      "url": "https://kartkatalog.geonorge.no/metadata/vindkraftverk/ac249604-cd82-490c-83cc-9cd24fe18088"
     }
   ],
   "unit_level": {
@@ -252,6 +264,47 @@
       }
     },
     {
+      "id": "vannkraft-storste",
+      "name": {
+        "nb": "De største vannkraftverkene",
+        "en": "The largest hydropower plants"
+      },
+      "level": "kraftverk",
+      "theme": "vann",
+      "top": 40
+    },
+    {
+      "id": "vannkraft",
+      "name": {
+        "nb": "Vannkraftverk fra 100 MW",
+        "en": "Hydropower plants from 100 MW"
+      },
+      "level": "kraftverk",
+      "theme": "vann"
+    },
+    {
+      "id": "vindkraft",
+      "name": {
+        "nb": "Vindkraftverk",
+        "en": "Wind farms"
+      },
+      "level": "kraftverk",
+      "theme": "vind"
+    },
+    {
+      "id": "kraftverk-i",
+      "name": {
+        "nb": "Kraftverk i {}",
+        "en": "Power plants in {}"
+      },
+      "level": "kraftverk",
+      "per_parent": true,
+      "group": {
+        "nb": "Alle kraftverk per fylke",
+        "en": "All power plants by county"
+      }
+    },
+    {
       "id": "kommuner-i",
       "name": {
         "nb": "Kommuner i {}",
@@ -336,6 +389,17 @@
       "backdrop": 1,
       "landmarks": {
         "norge": "data/landmarks/norge.json"
+      }
+    },
+    {
+      "id": "kraftverk",
+      "name": {
+        "nb": "Kraftverk",
+        "en": "Power plants"
+      },
+      "backdrop": 1,
+      "points": {
+        "norge": ".cache/work/norge-kraftverk.geojson"
       }
     }
   ],

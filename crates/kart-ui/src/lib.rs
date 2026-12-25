@@ -11,6 +11,7 @@ mod live;
 mod marks;
 mod minimap;
 mod motion;
+mod power;
 mod route;
 mod sheet;
 pub mod text;
@@ -34,6 +35,7 @@ use serde::{Deserialize, Serialize};
 pub use brand::{NAME, app_icon};
 pub use kart_render::MapRenderer;
 use motion::Entrance;
+use power::Filtered;
 pub use route::{PLACE_LEVEL, SUGGESTED, is_town};
 use sheet::Way;
 use text::Lang;
@@ -56,6 +58,8 @@ pub struct Settings {
     pub layers: Layers,
     /// Kodene til stedene den siste ruten gikk mellom.
     pub route: Option<(String, String)>,
+    /// Den minste effekten kraftbrettene spør om, i kilowatt. 0 betyr alle.
+    pub least_power: u32,
     /// Beste resultat per brett og modus: riktige på første forsøk og antall
     /// spørsmål, eller poengene i «Plasser» og det meste de kunne vært.
     pub best: BTreeMap<String, (usize, usize)>,
@@ -109,6 +113,8 @@ pub struct Layers {
     pub roads: Roads,
     /// Jernbanen. Brett som spør om stasjoner viser den uansett.
     pub rails: bool,
+    /// Kraftnettet. Brett som spør om kraftverk viser det uansett.
+    pub power: bool,
 }
 
 impl Default for Layers {
@@ -120,6 +126,7 @@ impl Default for Layers {
             urban: false,
             roads: Roads::default(),
             rails: false,
+            power: false,
         }
     }
 }
@@ -132,22 +139,26 @@ impl Layers {
             || self.urban
             || self.roads != Roads::Off
             || self.rails
+            || self.power
     }
 
     /// Om strekene i en klasse vises: veiene etter [`Roads`], og jernbanen
-    /// for seg.
+    /// og kraftnettet hver for seg.
     pub fn shows(self, class: RoadClass) -> bool {
         match class {
             RoadClass::Rail => self.rails,
+            RoadClass::Power => self.power,
             class => self.roads.shows(class),
         }
     }
 
     /// Lagene et brett tegnes med. Et brett som spør om stasjoner viser
-    /// alltid jernbanen, for stasjonene ligger langs den.
+    /// alltid jernbanen, for stasjonene ligger langs den, og et brett som
+    /// spør om kraftverk viser kraftnettet.
     pub fn on_board(self, pack: &Pack, board: usize) -> Self {
         Self {
-            rails: self.rails || has_stations(pack, board),
+            rails: self.rails || asks_about(pack, board, STATION_LEVEL),
+            power: self.power || asks_about(pack, board, PLANT_LEVEL),
             ..self
         }
     }
@@ -164,10 +175,10 @@ pub enum Roads {
 }
 
 impl Roads {
-    /// Om veiene i en klasse vises. Jernbanen er ingen vei.
+    /// Om veiene i en klasse vises. Jernbanen og kraftnettet er ingen vei.
     pub fn shows(self, class: RoadClass) -> bool {
         match (self, class) {
-            (Self::Off, _) | (_, RoadClass::Rail) => false,
+            (Self::Off, _) | (_, RoadClass::Rail | RoadClass::Power) => false,
             (Self::Main, class) => class == RoadClass::Main,
             (Self::All, _) => true,
         }
@@ -268,6 +279,9 @@ struct Round {
     waited: f32,
     /// Runden er den halvferdige i [`Settings::unfinished`], og ikke en ny.
     resumed: bool,
+    /// Den minste effekten i kilowatt når brettet spilles en gang til. Ellers
+    /// gjelder den spilleren har valgt.
+    least: Option<u32>,
 }
 
 impl Round {
@@ -280,6 +294,7 @@ impl Round {
             live: way == Way::Live,
             waited: 0.0,
             resumed: false,
+            least: None,
         }
     }
 }
@@ -588,10 +603,15 @@ impl App {
                 self.settings.unfinished = Some(*round);
             }
             game::Progress::Live => return,
-            game::Progress::Complete { summary, live } => {
+            game::Progress::Complete {
+                summary,
+                live,
+                least_power,
+            } => {
                 let config = &summary.config;
                 let way = Way::of(config.mode, live);
-                let key = best_key(&self.packs[summary.pack], config.board, way, config.clue);
+                let pack = &self.packs[summary.pack];
+                let key = best_key(pack, config.board, way, config.clue, least_power);
                 let (score, most) = summary.score();
                 let best = self.settings.best.entry(key).or_insert((0, most));
                 if most >= best.1 && score >= best.0 || most > best.1 {
@@ -651,7 +671,8 @@ impl App {
         let route = self.route_for(pack, board);
         let game = game::Game::new(
             pack,
-            self.packs[pack].clone(),
+            // Grensen kan være flyttet siden runden begynte.
+            self.narrowed(pack, board, saved.least_power)?,
             self.terrain_for(&self.packs[pack], board),
             saved.session.config(board),
             saved.typing,
@@ -745,16 +766,24 @@ impl App {
             strict_spelling: false,
         };
         let terrain = self.terrain_for(&self.packs[pack], board);
+        // Filteret snevrer inn brettet i en kopi av pakken. Da gjelder det
+        // prikkene, svarene, utsnittet og plassen på brettet med en gang.
+        let least = round.least.unwrap_or_else(|| self.least_on(pack, board));
+        let Some(played) = self.narrowed(pack, board, least) else {
+            self.screen = self.back();
+            return;
+        };
         self.remember(pack, board, way, clue);
         if let Some(mut game) = game::Game::new(
             pack,
-            self.packs[pack].clone(),
+            played,
             terrain,
             config,
             self.settings.typing,
             &self.gallery,
             game::Along { route, live },
         ) {
+            game.least_power = least;
             if let Some(position) = self.device.last {
                 game.set_position(position.geo);
             }
@@ -764,6 +793,32 @@ impl App {
             // mer å vente på.
             self.screen = self.back();
         }
+    }
+
+    /// Hva filteret for kraftverk gjør med et brett.
+    fn filtered(&self, pack: usize, board: usize) -> Filtered {
+        power::filter(&self.packs[pack], board, self.settings.least_power)
+    }
+
+    /// Grensen som snevrer inn et brett, i kilowatt, eller 0 når brettet er
+    /// helt.
+    fn least_on(&self, pack: usize, board: usize) -> u32 {
+        match self.filtered(pack, board) {
+            Filtered::Whole => 0,
+            Filtered::Part(_) | Filtered::TooFew => self.settings.least_power,
+        }
+    }
+
+    /// Pakken med brettet snevret inn til kraftverkene på minst `least`
+    /// kilowatt. Gir `None` når det er for få av dem til en runde.
+    fn narrowed(&self, pack: usize, board: usize, least: u32) -> Option<Arc<Pack>> {
+        let mut played = self.packs[pack].clone();
+        match power::filter(&played, board, least) {
+            Filtered::Whole => {}
+            Filtered::Part(kept) => Arc::make_mut(&mut played).boards[board].features = kept,
+            Filtered::TooFew => return None,
+        }
+        Some(played)
     }
 
     /// Legger brettet først blant de sist spilte. Veibrettene lages på nytt
@@ -1061,12 +1116,11 @@ impl App {
                     }
                     game::Outcome::Again => {
                         let (pack, config) = game.round();
-                        after_game = Some(Pending::Start(Round::new(
-                            pack,
-                            config.board,
-                            Way::of(config.mode, live),
-                            config.clue,
-                        )));
+                        let way = Way::of(config.mode, live);
+                        after_game = Some(Pending::Start(Round {
+                            least: Some(game.least_power),
+                            ..Round::new(pack, config.board, way, config.clue)
+                        }));
                     }
                     game::Outcome::Home => after_game = Some(Pending::Show(Screen::Home)),
                 }
@@ -1311,6 +1365,17 @@ impl App {
                     switch(ui, palette, name, rails, &[palette.rail]);
                     let about = self.only_in(Terrain::has_rails, lang).unwrap_or_else(|| {
                         lang.pick("Sporene det går tog på", "The tracks trains run on")
+                            .to_string()
+                    });
+                    ui.label(egui::RichText::new(about).small().color(palette.ink_soft));
+                }
+                if self.terrain.iter().any(Terrain::has_power) {
+                    ui.add_space(10.0);
+                    let name = lang.pick("Kraftnett", "Power grid");
+                    let power = &mut self.settings.layers.power;
+                    switch(ui, palette, name, power, &[palette.power]);
+                    let about = self.only_in(Terrain::has_power, lang).unwrap_or_else(|| {
+                        lang.pick("De største kraftledningene", "The largest power lines")
                             .to_string()
                     });
                     ui.label(egui::RichText::new(about).small().color(palette.ink_soft));
@@ -1620,16 +1685,19 @@ fn has_places(pack: &Pack, board: usize) -> bool {
 const STATION_LEVEL: &str = "stasjon";
 const RAILWAY_LEVEL: &str = "bane";
 
+/// Nivået med kraftverkene.
+const PLANT_LEVEL: &str = "kraftverk";
+
 /// Nivået med severdighetene. Linjen med fakta om en kommune eller by nevner
 /// dem som ligger der.
 const LANDMARK_LEVEL: &str = "landemerke";
 
-/// Om brettet spør om jernbanestasjoner.
-fn has_stations(pack: &Pack, board: usize) -> bool {
+/// Om brettet spør om forekomstene på nivået `level`.
+fn asks_about(pack: &Pack, board: usize, level_id: &str) -> bool {
     pack.boards
         .get(board)
         .and_then(|board| pack.levels.get(board.level as usize))
-        .is_some_and(|level| level.id == STATION_LEVEL)
+        .is_some_and(|level| level.id == level_id)
 }
 
 /// Modusen et brett spilles i når spilleren har valgt `mode`. En flate eller
@@ -1648,8 +1716,10 @@ fn playable(pack: &Pack, board: usize, mode: Mode) -> Mode {
     }
 }
 
-/// Navnet et resultat huskes på.
-fn best_key(pack: &Pack, board: usize, way: Way, clue: Clue) -> String {
+/// Navnet et resultat huskes på. Et brett filteret har snevret inn til
+/// kraftverkene på minst `least` kilowatt har sin egen rekord, for det er en
+/// annen oppgave. Et helt brett har 0.
+fn best_key(pack: &Pack, board: usize, way: Way, clue: Clue, least: u32) -> String {
     let mode = match way {
         Way::Find => "find",
         Way::Name => "name",
@@ -1662,8 +1732,12 @@ fn best_key(pack: &Pack, board: usize, way: Way, clue: Clue) -> String {
         Clue::Map => "",
         Clue::Emblem => "/emblem",
     };
+    let least = match least {
+        0 => String::new(),
+        _ => format!("/{least}kW"),
+    };
     format!(
-        "{}@{}/{}/{mode}{clue}",
+        "{}@{}/{}/{mode}{clue}{least}",
         pack.meta.dataset, pack.meta.valid_from, pack.boards[board].id
     )
 }
@@ -1843,7 +1917,7 @@ mod tests {
     }
 
     #[test]
-    fn a_station_board_shows_the_railway_whatever_the_settings_say() {
+    fn a_board_shows_the_lines_its_places_belong_to_whatever_the_settings_say() {
         use crate::emblem::tests::folder;
         let packs = folder("packs", |bytes| Pack::decode(bytes).unwrap());
         let off = Layers {
@@ -1853,23 +1927,27 @@ mod tests {
             ..Layers::default()
         };
         assert!(!off.any());
-        let mut stations = 0;
+        let (mut stations, mut plants) = (0, 0);
         for pack in &packs {
             for board in 0..pack.boards.len() {
                 let shown = off.on_board(pack, board);
-                assert_eq!(shown.rails, has_stations(pack, board));
+                assert_eq!(shown.rails, asks_about(pack, board, STATION_LEVEL));
+                assert_eq!(shown.power, asks_about(pack, board, PLANT_LEVEL));
                 // Ingenting annet slås på.
                 assert_eq!(
                     Layers {
                         rails: false,
+                        power: false,
                         ..shown
                     },
                     off
                 );
                 stations += usize::from(shown.rails);
+                plants += usize::from(shown.power);
             }
         }
         assert!(stations > 0, "ingen brett spør om stasjoner");
+        assert!(plants > 0, "ingen brett spør om kraftverk");
         // Den som har slått jernbanen på, ser den på alle brett.
         let on = Layers { rails: true, ..off };
         assert!(on.on_board(&packs[0], 0).rails);
@@ -2032,6 +2110,65 @@ mod tests {
             let app = App::new(packs, Vec::new(), Vec::new(), Some(r#"{"count":4}"#));
             leave_and_resume(app, Round::new(pack, board, way, Clue::Map));
         }
+    }
+
+    /// Brettet med dette navnet i Norge-pakken.
+    fn in_norway(packs: &[Pack], id: &str) -> (usize, usize) {
+        let mut packs = packs.iter().enumerate();
+        packs
+            .find_map(|(index, pack)| {
+                let board = pack.boards.iter().position(|board| board.id == id)?;
+                Some((index, board))
+            })
+            .unwrap()
+    }
+
+    #[test]
+    fn a_narrowed_round_keeps_its_limit_when_the_slider_is_moved() {
+        let packs = all_packs();
+        let (pack, board) = in_norway(&packs, "kraftverk-i-46");
+        let saved = Some(r#"{"count":4,"least_power":20000}"#);
+        let mut app = App::new(packs, Vec::new(), Vec::new(), saved);
+        let (ctx, mut time) = (egui::Context::default(), 0.0);
+        run(&mut app, &ctx, &mut time, 3.0, Vec::new());
+        app.leaving = Some((
+            Pending::Start(Round::new(pack, board, Way::Name, Clue::Map)),
+            0.0,
+        ));
+        run(&mut app, &ctx, &mut time, 2.0, Vec::new());
+        game(&mut app).give_up(time);
+        run(&mut app, &ctx, &mut time, 0.1, Vec::new());
+        assert_eq!(
+            app.settings.unfinished.as_ref().unwrap().least_power,
+            20_000
+        );
+
+        // Med en høyere grense er noen av kraftverkene i runden for små.
+        app.settings.least_power = 500_000;
+        let mut app = reopen(&app);
+        let (ctx, mut time) = (egui::Context::default(), 0.0);
+        run(&mut app, &ctx, &mut time, 3.0, Vec::new());
+        app.leaving = Some((Pending::Resume, 0.0));
+        run(&mut app, &ctx, &mut time, 2.0, Vec::new());
+        for _ in 0..3 {
+            game(&mut app).give_up(time);
+            run(&mut app, &ctx, &mut time, 0.1, Vec::new());
+        }
+        assert!(app.settings.unfinished.is_none());
+        let key = app.settings.best.keys().next().unwrap();
+        assert!(key.ends_with("/kraftverk-i-46/name/20000kW"), "{key}");
+    }
+
+    #[test]
+    fn a_board_the_limit_leaves_too_small_does_not_start() {
+        let packs = all_packs();
+        let (pack, board) = in_norway(&packs, "kraftverk-i-39");
+        let saved = Some(r#"{"least_power":10000}"#);
+        let mut app = App::new(packs, Vec::new(), Vec::new(), saved);
+        let round = Round::new(pack, board, Way::Find, Clue::Map);
+        app.launch(round, None, None, 0.0);
+        assert!(matches!(app.screen, Screen::Home));
+        assert!(app.settings.recent.is_empty());
     }
 
     #[test]
@@ -2320,7 +2457,7 @@ mod tests {
                 Some((index, board))
             })
             .unwrap();
-        let key = |way| best_key(&packs[pack], board, way, Clue::Map);
+        let key = |way| best_key(&packs[pack], board, way, Clue::Map, 0);
         assert_ne!(key(Way::Journey), key(Way::Live));
         let mut app = App::new(packs.clone(), Vec::new(), Vec::new(), None);
         app.remember(pack, board, Way::Live, Clue::Map);

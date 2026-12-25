@@ -580,6 +580,17 @@ pub(crate) static STATIONS: Icon = Icon::new(
     ],
 );
 
+/// En kraftmast med ledninger ut til sidene.
+pub(crate) static POWER: Icon = Icon::new(
+    BOX,
+    &[
+        Part::Area("M28 8h8l3 14 7 34h-7l-7-13-7 13h-7l7-34z"),
+        Part::Line("M12 22h40M16 34h32M25 22l14 12M39 22L25 34M23 34l9 9 9-9"),
+        Part::Line("M12 22v5M52 22v5M16 34v5M48 34v5"),
+        Part::Mark("M5 29C7 29 10 28.500 12 27M59 29C57 29 54 28.500 52 27"),
+    ],
+);
+
 /// Et kalenderblad med en merket dag.
 pub(crate) static EVENTS: Icon = Icon::new(
     BOX,
@@ -670,7 +681,7 @@ pub(crate) static STATES: Icon = Icon::new(
 mod tests {
     use super::*;
 
-    const ALL: [&Icon; 27] = [
+    const ALL: [&Icon; 28] = [
         &FIND,
         &NAME,
         &PIN,
@@ -693,6 +704,7 @@ mod tests {
         &ROUTE,
         &ROUTE_WIDE,
         &STATIONS,
+        &POWER,
         &LANDMARKS,
         &COUNTRIES,
         &CAPITALS,

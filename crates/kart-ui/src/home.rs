@@ -11,6 +11,7 @@ use kart_core::game::Clue;
 use kart_core::pack::{Board, Pack, Section};
 
 use crate::icon::{self, Icon};
+use crate::power::{self, Filtered};
 use crate::sheet::{self, Sheet, Way};
 use crate::text::Lang;
 use crate::theme::{self, Palette};
@@ -42,6 +43,8 @@ pub(crate) enum Theme {
     Landmarks,
     /// Jernbanestasjonene, med banene tegnet på kartet.
     Stations,
+    /// Vannkraftverk og vindkraftverk, med kraftnettet tegnet på kartet.
+    Power,
     Route,
     Countries,
     Capitals,
@@ -55,7 +58,7 @@ pub(crate) enum Theme {
 }
 
 impl Theme {
-    const NORWAY: [Self; 16] = [
+    const NORWAY: [Self; 17] = [
         Self::Counties,
         Self::Municipalities,
         Self::CountyArms,
@@ -70,6 +73,7 @@ impl Theme {
         Self::Svalbard,
         Self::Landmarks,
         Self::Events,
+        Self::Power,
         // Jernbanen og veien står sammen til slutt.
         Self::Stations,
         Self::Route,
@@ -132,6 +136,7 @@ impl Theme {
             "hendelse" => Self::Events,
             crate::LANDMARK_LEVEL => Self::Landmarks,
             crate::STATION_LEVEL | crate::RAILWAY_LEVEL => Self::Stations,
+            crate::PLANT_LEVEL => Self::Power,
             "land" => Self::Countries,
             "hovedstad" => Self::Capitals,
             "hav" | "verdenshav" => Self::Seas,
@@ -164,6 +169,7 @@ impl Theme {
             Self::Events => lang.pick("Hendelser", "Events"),
             Self::Landmarks => lang.pick("Severdigheter", "Landmarks"),
             Self::Stations => lang.pick("Jernbane", "Railways"),
+            Self::Power => lang.pick("Kraft", "Power"),
             Self::Route => lang.pick("Vei", "Road"),
             Self::Countries => lang.pick("Land", "Countries"),
             Self::Capitals => lang.pick("Hovedsteder", "Capitals"),
@@ -199,6 +205,7 @@ impl Theme {
             Self::Events => &icon::EVENTS,
             Self::Landmarks => &icon::LANDMARKS,
             Self::Stations => &icon::STATIONS,
+            Self::Power => &icon::POWER,
             Self::Route => &icon::ROUTE,
             Self::Countries => &icon::COUNTRIES,
             Self::Capitals => &icon::CAPITALS,
@@ -226,6 +233,7 @@ impl Theme {
             Self::Events => (0xffb86b, 0xa8501c),
             Self::Landmarks => (0xf4a9c0, 0xa1386a),
             Self::Stations => (0xc0caf5, 0x4a5578),
+            Self::Power => (0xf2e750, 0x6f6a00),
             Self::Route => (0xf7768e, 0xc23a50),
             Self::Countries => (0x9ece6a, 0x2f7d3a),
             Self::Capitals => (0xff86d0, 0xb02a86),
@@ -307,22 +315,24 @@ impl App {
             lang.pick("Fra sted til sted", "From place to place")
                 .to_string()
         } else {
-            match self.boards(theme)[..] {
+            // Tallet er det temasiden viser, uten brettene filteret skjuler.
+            let mut boards = self.boards(theme);
+            boards.retain(|&(pack, board)| self.filtered(pack, board) != Filtered::TooFew);
+            match boards[..] {
                 [] => return None,
-                [(pack, board)] => format!(
-                    "{} {}",
-                    self.packs[pack].boards[board].features.len(),
-                    theme.noun(lang).to_lowercase()
-                ),
+                [(pack, board)] => self.board_note(theme, pack, board),
                 ref many => format!("{} {}", many.len(), lang.pick("brett", "boards")),
             }
         };
         Some(Tile { theme, note })
     }
 
-    /// Hvor mange forekomster et brett spør om, som i «30 stasjoner».
-    pub(crate) fn board_note(&self, theme: Theme, pack: &Pack, board: usize) -> String {
+    /// Hvor mange forekomster et brett spør om, som i «30 stasjoner», eller
+    /// «32 av 119 kraftverk» når filteret snevrer det inn.
+    pub(crate) fn board_note(&self, theme: Theme, pack: usize, board: usize) -> String {
         let lang = self.settings.lang;
+        let filtered = self.filtered(pack, board);
+        let pack = &self.packs[pack];
         let board = &pack.boards[board];
         let level = &pack.levels[board.level as usize];
         let what = match theme {
@@ -334,9 +344,15 @@ impl App {
             // stasjonene.
             Theme::Stations if level.lines => lang.pick("baner", "lines"),
             Theme::Stations => lang.pick("stasjoner", "stations"),
+            Theme::Power => lang.pick("kraftverk", "power plants"),
             _ => theme.noun(lang),
         };
-        format!("{} {}", board.features.len(), what.to_lowercase())
+        let all = board.features.len();
+        let count = match filtered {
+            Filtered::Part(kept) => format!("{} {} {all}", kept.len(), lang.pick("av", "of")),
+            Filtered::Whole | Filtered::TooFew => all.to_string(),
+        };
+        format!("{count} {}", what.to_lowercase())
     }
 
     /// Radene på en temaside. Brettene som står alene kommer først, så
@@ -346,19 +362,23 @@ impl App {
         let mut rows: Vec<Row> = self
             .boards(theme)
             .into_iter()
-            .map(|(pack_index, board_index)| {
+            .filter_map(|(pack_index, board_index)| {
+                // Et brett filteret gjør for lite, står ikke på siden.
+                if self.filtered(pack_index, board_index) == Filtered::TooFew {
+                    return None;
+                }
                 let pack = &self.packs[pack_index];
                 let board = &pack.boards[board_index];
-                Row {
+                Some(Row {
                     pack: pack_index,
                     board: board_index,
                     title: lang.name(&board.name).to_string(),
-                    note: self.board_note(theme, pack, board_index),
+                    note: self.board_note(theme, pack_index, board_index),
                     group: board
                         .group
                         .as_ref()
                         .map(|group| lang.name(group).to_string()),
-                }
+                })
             })
             .collect();
         // Gruppene står i alfabetisk rekkefølge, uansett rekkefølgen i pakken.
@@ -391,7 +411,8 @@ impl App {
             (title, tiles.collect())
         })
         .collect();
-        // Brett som ikke finnes lenger, hoppes over.
+        // Brett som ikke finnes lenger, hoppes over, og brett filteret har
+        // gjort for små.
         let recent: Vec<(Theme, &str, Way, Clue, usize, usize)> = self
             .settings
             .recent
@@ -405,6 +426,9 @@ impl App {
                 let board_index = pack.boards.iter().position(|b| b.id == recent.board)?;
                 let board = &pack.boards[board_index];
                 let theme = Theme::played(pack, board, recent.clue)?;
+                if self.filtered(pack_index, board_index) == Filtered::TooFew {
+                    return None;
+                }
                 Some((
                     theme,
                     lang.name(&board.name),
@@ -459,7 +483,9 @@ impl App {
                         ui.horizontal(|ui| {
                             for (theme, title, way, clue, pack, board) in &recent {
                                 let palette = theme.palette(ui.ctx());
-                                let mode_text = played_as(*theme, *way, *clue, lang);
+                                let mut mode_text = played_as(*theme, *way, *clue, lang);
+                                // Filteret for kraftverk gjelder her også.
+                                mode_text += &power::from(self.least_on(*pack, *board), lang);
                                 let live = *way == Way::Live;
                                 if recent_button(ui, &palette, title, &mode_text, live) {
                                     let round = Round::new(*pack, *board, *way, *clue);
@@ -520,8 +546,9 @@ impl App {
             palette: theme.palette(ctx),
             title: lang.name(&round.name).to_string(),
             note: format!(
-                "{} · {done} {} {total}",
+                "{}{} · {done} {} {total}",
                 played_as(theme, way, clue, lang),
+                power::from(round.least_power, lang),
                 lang.pick("av", "of")
             ),
             part: done as f32 / total.max(1) as f32,
@@ -554,6 +581,13 @@ impl App {
                     self.open(Sheet::new(theme, pack, board));
                 }
                 return;
+            }
+            if theme == Theme::Power
+                && let Some(&(pack, _)) = self.boards(theme).first()
+            {
+                let pack = &self.packs[pack];
+                let least = &mut self.settings.least_power;
+                power::slider(ui, &palette, lang, least, |least| power::count(pack, least));
             }
             let rows = self.rows(theme);
             let mut group: Option<&String> = None;

@@ -614,7 +614,14 @@ baner() {
     -o force precision=20 "$work/norge-baner.geojson"
 }
 
-# Terrenglag: høyde, skog, tettbebyggelse, veier og jernbane som tegnes oppå
+# Kraft: vannkraftverkene, vindkraftverkene og transmisjonsnettet fra NVE.
+# Kraftverkene er steder i Norge-pakken, og nettet et terrenglag (se
+# `terreng_norge`). Kjøres etter `norge`, som har flatene til fylkene.
+kraft() {
+  (cd "$root" && tools/pipeline/kraft.py)
+}
+
+# Terrenglag: høyde, skog, tettbebyggelse, veier, jernbane og kraftnett som tegnes oppå
 # kartene. De kjøres etter kartene, fordi lagene klippes mot landet i dem.
 
 # Høydebånd fra en høydemodell, som flater med feltene `lo` og `hi`.
@@ -716,8 +723,19 @@ banelag() {
     -o force precision="$4" "$work/terreng-$1-bane.geojson"
 }
 
-# Norge: høyde fra ETOPO 2022, skog, tettbebyggelse og veier fra N1000, og
-# jernbane fra Bane NOR. Kjøres etter `baner`.
+# Gjør kraftnettet i et utsnitt om til filen `kart-tools terrain` leser, på
+# samme måte som `banelag` gjør med jernbanen.
+#   $1 utsnitt, $2 kilde, $3 forenkling i meter, $4 rutenett i meter
+kraftlag() {
+  "$ms" "$2" \
+    -each 'road = "power"' \
+    -dissolve road \
+    -simplify interval="$3" \
+    -o force precision="$4" "$work/terreng-$1-kraft.geojson"
+}
+
+# Norge: høyde fra ETOPO 2022, skog, tettbebyggelse og veier fra N1000,
+# jernbane fra Bane NOR og kraftnett fra NVE. Kjøres etter `baner` og `kraft`.
 terreng_norge() {
   local gdb level
   gdb="$(ls -d "$src"/*N1000Kartdata*.gdb)"
@@ -766,6 +784,8 @@ terreng_norge() {
   # Jernbanen er sporene i drift, med broer og tunneler som veiene. Den er
   # det stasjonsbrettene handler om, og forenkles halvparten så mye.
   banelag norge "$work/bane-lenker.geojson" 100 20
+  # Kraftledningene går rett fra mast til mast og tåler mer forenkling.
+  kraftlag norge "$work/kraftnett.geojson" 200 20
 }
 
 # Ett bykart: skog, tettbebyggelse og veier fra N250, og høyde fra ETOPO
@@ -972,7 +992,7 @@ fakta() {
 
 case "${1:-alle}" in
   norge) norge ;;
-  europa | afrika | asia | oseania | verden | hovedsteder | byer | bydeler | natur | hav | veier | baner | usa | fakta | terreng | svalbard | polar) "$1" ;;
+  europa | afrika | asia | oseania | verden | hovedsteder | byer | bydeler | natur | hav | veier | baner | kraft | usa | fakta | terreng | svalbard | polar) "$1" ;;
   jan-mayen) jan_mayen ;;
   nord-amerika) nord_amerika ;;
   sor-amerika) sor_amerika ;;
@@ -982,6 +1002,6 @@ case "${1:-alle}" in
   terreng-usa) terreng_usa ;;
   terreng-hav) terreng_hav ;;
   terreng-polar) terreng_polar ;;
-  alle) norge; byer; bydeler; veier; baner; natur; verden; usa; hav; polar; fakta; terreng ;;
-  *) echo "bruk: build.sh [norge|bydeler|baner|natur|verden|<verdensdel>|usa|hav|polar|fakta|terreng|alle]" >&2; exit 1 ;;
+  alle) norge; byer; bydeler; veier; baner; kraft; natur; verden; usa; hav; polar; fakta; terreng ;;
+  *) echo "bruk: build.sh [norge|bydeler|baner|kraft|natur|verden|<verdensdel>|usa|hav|polar|fakta|terreng|alle]" >&2; exit 1 ;;
 esac

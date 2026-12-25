@@ -231,6 +231,7 @@ Oppskrifter finnes bare i pipelinen. Appen leser alltid komplette kartpakker.
 | Eldre inndelinger | Kartverket, «Administrative enheter – historiske versjoner» | CC BY 4.0 | 37 datasett. Samlet per år for 1997–2018, og egne for kommuner og fylker for 2019–2026. |
 | Bydeler | Kartverket, «Statistiske enheter grunnkretser», og SSB Klass, klassifikasjon 103 | CC BY 4.0 og NLOD 2.0 | Lagt til 2026-12-13. 34 enheter i Oslo, Bergen og Stavanger, og brettene spør om 30 av dem. SSB har en tabell over hvilken bydel hver grunnkrets hører til. Kystlinjen er N250. De åtte bydelene Oslo får i 2028, er åtte enheter til, etter koblingstabellen fra Oslo kommune, som ikke oppgir lisens. |
 | Jernbane og stasjoner | Bane NOR, «Jernbane – Banenettverk», og rutedataene til Entur | NLOD | Lagt til 2026-12-13. Banenettverket er utgaven fra 6. mars 2025, med navn på banene og om de er i drift. Rutedataene sier hvilke stasjoner togene stopper på: 336. Togene på Ofotbanen står ikke i dem. Valgene står i `data/datasets/POLICY-baner.md`. |
+| Kraftverk og kraftnett | NVE, «Vannkraft», «Vindkraftverk» og «Nettanlegg utbygd» | NLOD | Lagt til 2026-12-24. Alle 1831 vannkraftverk og vindkraftverk i drift, og transmisjonsnettet. Se `data/datasets/POLICY-kraft.md`. |
 | Svalbard og Jan Mayen | Norsk Polarinstitutt, kartdata (S1000, S250 og J50) og stedsnavn (S0 og J0) | CC BY 4.0 | Lagt til 2026-12-13. Lastes ned som filer fra data.npolar.no. Lisensen står i DataCite for hvert datasett og i lisensfilen som følger med, og den filen skal følge avledede data. 27 øyer, og rundt 470 steder valgt etter målestokken navnet står i. Høyden til fjell slås opp i stedsnavnregisteret på nett. |
 | Kystlinje og hav | Kartverket, N250 og N1000 Kartdata | Åpne data | N1000 har lagene `N1000_Arealdekke_omrade`, `N1000_Arealdekke_grense` og `N1000_AdministrativeOmråder_omrade`. Bare FGDB, GML, PostGIS og SOSI. |
 | Numre, navn og endringer over tid | SSB Klass, klassifikasjon 131 og 104 | SSBs vilkår, bekreftes i Fase 1 | API-et gir alle utgaver med gyldighetsdato og en endringstabell mellom to datoer. |
@@ -383,7 +384,7 @@ Mål for størrelse: høyst 8 MB per kartpakke. Trekantene er den største delen
 
 ### Terrenglag
 
-Høyde, isbreer, skog og tettbebyggelse tegnes oppå flatene som hjelp til å kjenne seg igjen, og veiene og jernbanen som streker oppå dem igjen. De ligger i egne filer i `assets/terrain`, med samme oppbygning som en kartpakke: et hode, og innholdet serialisert med postcard.
+Høyde, isbreer, skog og tettbebyggelse tegnes oppå flatene som hjelp til å kjenne seg igjen, og veiene, jernbanen og kraftnettet som streker oppå dem igjen. De ligger i egne filer i `assets/terrain`, med samme oppbygning som en kartpakke: et hode, og innholdet serialisert med postcard.
 
 ```rust
 pub struct Terrain {
@@ -396,7 +397,7 @@ pub struct Region {
     pub maps: Vec<String>,       // kartene lagene passer til, som `datasett/kart`
     pub unit: f32,
     pub layers: Vec<Layer>,      // i den rekkefølgen de tegnes
-    pub roads: Vec<RoadLayer>,   // de minste veiene først, jernbanen sist
+    pub roads: Vec<RoadLayer>,   // de minste veiene først, så jernbanen og kraftnettet
 }
 
 pub struct Layer {

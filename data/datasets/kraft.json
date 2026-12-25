@@ -1,0 +1,21 @@
+{
+  "hydro_mw": 100,
+  "wind_mw": 10,
+  "merge": {
+    "Sima": ["Sy-Sima", "Lang-Sima"],
+    "Matre": ["Matre H", "Matre M"],
+    "Valsneset": ["Valsneset", "Valsneset vindkraftverk"]
+  },
+  "local": ["Lysebotn I"],
+  "rename": {
+    "Fellesanlegget Kykkelsrud-Fossumfoss": "Kykkelsrud-Fossumfoss",
+    "Svelgen": "Svelgen II/IV",
+    "Hellandsfoss/Hellandsfossen": "Hellandsfoss",
+    "Leirfossene/Øvre Leirfoss": "Leirfossene",
+    "Steindal (Steindal)/Steindal (Støylselva)/Skolten": "Steindal/Skolten"
+  },
+  "alt": {
+    "Kykkelsrud-Fossumfoss": ["Kykkelsrud", "Fossumfoss"],
+    "Skinansfjellet og Gravdal": ["Skinansfjellet", "Gravdal"]
+  }
+}
