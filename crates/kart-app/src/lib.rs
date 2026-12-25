@@ -191,7 +191,7 @@ impl KartApp {
 }
 
 impl eframe::App for KartApp {
-    fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+    fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
         #[cfg(target_arch = "wasm32")]
         {
             self.loader.pump(&mut self.app);
@@ -203,6 +203,14 @@ impl eframe::App for KartApp {
         #[cfg(target_os = "ios")]
         self.gps.pump(&mut self.app, ui.ctx());
         self.app.ui(ui);
+        // eframe lagrer hvert halve minutt. Et svar lagres med en gang, så
+        // runden kan fortsette selv om appen blir lukket rett etterpå.
+        if self.app.take_unsaved()
+            && let Some(storage) = frame.storage_mut()
+        {
+            storage.set_string(SETTINGS_KEY, self.app.save());
+            storage.flush();
+        }
         #[cfg(target_os = "ios")]
         self.awake.pump(self.app.wants_awake());
         #[cfg(target_arch = "wasm32")]

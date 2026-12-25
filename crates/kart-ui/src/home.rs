@@ -252,6 +252,15 @@ struct Tile {
     note: String,
 }
 
+/// Kortet for den halvferdige runden på forsiden.
+struct Unfinished {
+    palette: Palette,
+    title: String,
+    note: String,
+    /// Hvor stor del av runden som er besvart.
+    part: f32,
+}
+
 /// Et brett på en temaside.
 struct Row {
     pack: usize,
@@ -407,6 +416,8 @@ impl App {
             })
             .collect();
 
+        let unfinished = self.unfinished_card(ui.ctx());
+
         Column::new(ui, palette, "home").scroll(ui, |ui| {
             ui.horizontal(|ui| {
                 ui.set_min_height(theme::TOUCH);
@@ -421,10 +432,23 @@ impl App {
                 });
             });
 
-            if !recent.is_empty() {
+            if let Some(card) = &unfinished {
                 motion::cascade(ui, |ui| {
                     ui.label(theme::label(
                         lang.pick("Fortsett der du slapp", "Continue where you left off"),
+                        palette.ink_soft,
+                    ));
+                });
+                if resume_button(ui, card) {
+                    choice = Some(Choice::Resume);
+                }
+                ui.add_space(4.0);
+            }
+
+            if !recent.is_empty() {
+                motion::cascade(ui, |ui| {
+                    ui.label(theme::label(
+                        lang.pick("Sist spilt", "Recently played"),
                         palette.ink_soft,
                     ));
                 });
@@ -435,13 +459,7 @@ impl App {
                         ui.horizontal(|ui| {
                             for (theme, title, way, clue, pack, board) in &recent {
                                 let palette = theme.palette(ui.ctx());
-                                // «Europa» sier ikke om det er land eller flagg.
-                                let mode_text = match clue {
-                                    Clue::Map => way.name(lang).to_string(),
-                                    Clue::Emblem => {
-                                        format!("{} · {}", theme.title(lang), way.name(lang))
-                                    }
-                                };
+                                let mode_text = played_as(*theme, *way, *clue, lang);
                                 let live = *way == Way::Live;
                                 if recent_button(ui, &palette, title, &mode_text, live) {
                                     let round = Round::new(*pack, *board, *way, *clue);
@@ -480,6 +498,34 @@ impl App {
             }
         }
         self.sheet_ui(ui.ctx()).or(choice)
+    }
+
+    /// Kortet for den halvferdige runden, hvis det er en og appen fortsatt har
+    /// kartet til den.
+    fn unfinished_card(&self, ctx: &egui::Context) -> Option<Unfinished> {
+        let lang = self.settings.lang;
+        let round = self.settings.unfinished.as_ref()?;
+        let pack = &self.packs[round.pack(self.packs.iter().map(Arc::as_ref))?];
+        // En reise med den virkelige posisjonen blir aldri lagret.
+        let way = Way::of(round.session.mode, false);
+        let clue = round.session.clue;
+        let theme = match round.route {
+            // Brettet finnes ikke før ruten er lagt.
+            Some(_) => Theme::Route,
+            None => Theme::played(pack, &pack.boards[round.board(pack)?], clue)?,
+        };
+        let done = round.session.outcomes.len();
+        let total = round.session.questions.len();
+        Some(Unfinished {
+            palette: theme.palette(ctx),
+            title: lang.name(&round.name).to_string(),
+            note: format!(
+                "{} · {done} {} {total}",
+                played_as(theme, way, clue, lang),
+                lang.pick("av", "of")
+            ),
+            part: done as f32 / total.max(1) as f32,
+        })
     }
 
     /// Siden for ett tema med brettene. Et trykk på et brett åpner arket med
@@ -541,6 +587,20 @@ impl App {
 pub(crate) fn text(ui: &egui::Ui, text: &str, size: f32, color: Color32) -> Arc<egui::Galley> {
     ui.painter()
         .layout_no_wrap(text.to_owned(), FontId::proportional(size), color)
+}
+
+/// Tekst på én linje som kortes av med «…» når den er bredere enn plassen.
+fn short_text(
+    ui: &egui::Ui,
+    text: &str,
+    size: f32,
+    color: Color32,
+    width: f32,
+) -> Arc<egui::Galley> {
+    let font = FontId::proportional(size);
+    let mut job = egui::text::LayoutJob::simple_singleline(text.to_owned(), font, color);
+    job.wrap = egui::text::TextWrapping::truncate_at_width(width);
+    ui.painter().layout_job(job)
 }
 
 /// Flaten bak noe som kan trykkes: kortfarge, og aksentfarget ramme når
@@ -646,6 +706,56 @@ pub(crate) fn board_row(ui: &mut egui::Ui, palette: &Palette, title: &str, note:
             "›",
             FontId::proportional(18.0),
             palette.ink_soft,
+        );
+    }
+    response
+        .on_hover_cursor(egui::CursorIcon::PointingHand)
+        .clicked()
+}
+
+/// Modusen et brett ble spilt i. «Europa» sier ikke om det er land eller
+/// flagg, så med et bilde som spørsmål står temaet foran.
+fn played_as(theme: Theme, way: Way, clue: Clue, lang: Lang) -> String {
+    match clue {
+        Clue::Map => way.name(lang).to_string(),
+        Clue::Emblem => format!("{} · {}", theme.title(lang), way.name(lang)),
+    }
+}
+
+/// Den halvferdige runden i full bredde, med en strek langs bunnen som viser
+/// hvor langt den er kommet.
+fn resume_button(ui: &mut egui::Ui, card: &Unfinished) -> bool {
+    let palette = &card.palette;
+    let size = vec2(ui.available_width(), 60.0);
+    let (rect, response) = ui.allocate_exact_size(size, Sense::click());
+    response.widget_info(|| {
+        WidgetInfo::labeled(Role::Button, true, format!("{}, {}", card.title, card.note))
+    });
+    if ui.is_rect_visible(rect) {
+        let (painter, rect) = surface(ui, palette, rect, &response);
+        let inner = painter.with_clip_rect(rect.shrink(1.0).intersect(ui.clip_rect()));
+        let left = rect.left() + 15.0;
+        // Det er plass til pilen etter teksten.
+        let width = rect.right() - 32.0 - left;
+        let title = short_text(ui, &card.title, 16.0, palette.ink, width);
+        let note = short_text(ui, &card.note, 11.5, palette.ink_soft, width);
+        let top = rect.center().y - 2.0 - (title.size().y + 2.0 + note.size().y) / 2.0;
+        let below = top + title.size().y + 2.0;
+        inner.galley(pos2(left, top), title, palette.ink);
+        inner.galley(pos2(left, below), note, palette.ink_soft);
+        // Streken følger kortets runde hjørner.
+        let bar = rect.with_min_y(rect.bottom() - 4.0);
+        for (part, color) in [(1.0, palette.card_line), (card.part, palette.accent)] {
+            let filled = bar.with_max_x(egui::lerp(bar.x_range(), part));
+            let clip = painter.with_clip_rect(filled.intersect(ui.clip_rect()));
+            clip.rect_filled(rect, theme::CARD_RADIUS, color);
+        }
+        painter.text(
+            pos2(rect.right() - 14.0, rect.center().y - 2.0),
+            Align2::RIGHT_CENTER,
+            "›",
+            FontId::proportional(22.0),
+            palette.accent,
         );
     }
     response

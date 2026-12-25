@@ -28,6 +28,7 @@ use crate::motion::{self, ease_out, smooth};
 use crate::text::Lang;
 use crate::theme::{self, Palette};
 use crate::touch::Touches;
+use crate::unfinished::Unfinished;
 
 /// Enheter som er mindre enn dette på skjermen får en ring å trykke på.
 const TINY_PX: f32 = 16.0;
@@ -205,15 +206,31 @@ impl Summary {
 
 pub enum Outcome {
     Playing,
-    /// Runden ble ferdig i dette bildet. Kartet blir stående, så spilleren
-    /// kan se over det.
-    Finished(Summary),
     /// Spilleren vil tilbake dit runden ble valgt.
     Quit,
     /// Spilleren vil spille brettet en gang til. Se [`Game::round`].
     Again,
     /// Spilleren vil til forsiden.
     Home,
+}
+
+/// Det som skal huskes når spilleren har svart. Se [`Game::take_progress`].
+pub enum Progress {
+    /// Runden kan fortsette herfra.
+    Unfinished {
+        round: Box<Unfinished>,
+        /// Spilleren har svart på et spørsmål, og ikke bare bommet eller latt
+        /// toget kjøre forbi.
+        answered: bool,
+    },
+    /// Runden kan ikke tas opp igjen, for den følger den virkelige posisjonen.
+    Live,
+    /// Det siste spørsmålet er besvart.
+    Complete {
+        summary: Summary,
+        /// Runden fulgte den virkelige posisjonen.
+        live: bool,
+    },
 }
 
 pub struct Game {
@@ -315,6 +332,12 @@ pub struct Game {
     text: String,
     typing: bool,
     started: Option<f64>,
+    /// Sekundene som var spilt da runden ble tatt opp igjen.
+    played: f64,
+    /// Spilleren har svart siden sist framdriften ble hentet.
+    progressed: bool,
+    /// Spilleren har selv gitt et svar i denne runden.
+    answered: bool,
     needs_upload: bool,
     /// Feltet mellom kortet øverst og kortet nederst i forrige bilde, eller
     /// ned til skjermkanten når svarkortet ikke fyller bredden. Gradtallene i
@@ -641,10 +664,7 @@ impl Game {
             Some(journey) => Session::journey(&pack, config, &journey.features(), &journey.behind)?,
             None => Session::new(&pack, config)?,
         };
-        let pending_focus = match (session.config.mode, session.config.clue) {
-            (Mode::Name, Clue::Map) => session.question().map(|question| question.feature),
-            _ => None,
-        };
+        let pending_focus = first_focus(&session);
         Some(Self {
             pack_index,
             map,
@@ -709,6 +729,9 @@ impl Game {
             typing: typing && !stories,
             told: None,
             started: None,
+            played: 0.0,
+            progressed: false,
+            answered: false,
             needs_upload: true,
             clear: None,
             colors_dirty: true,
@@ -725,6 +748,100 @@ impl Game {
             focus: None,
             minimap: Minimap::new(board_bounds),
         })
+    }
+
+    /// Setter en ny runde dit en halvferdig runde var kommet, med svarene på
+    /// kartet. Runden må være laget med oppsettet til den halvferdige.
+    pub fn resume(mut self, saved: &Unfinished) -> Option<Self> {
+        self.session = self.session.restore(&self.pack, &saved.session)?;
+        for outcome in &self.session.outcomes {
+            self.states[outcome.feature as usize] = match (outcome.solved, outcome.pin) {
+                (true, None) => FeatureState::Solved {
+                    misses: outcome.misses,
+                },
+                (true, Some(_)) => FeatureState::Solved { misses: 0 },
+                (false, _) => FeatureState::Missed,
+            };
+        }
+        let features = &self.pack.levels[self.session.level as usize].features;
+        self.placed = saved
+            .placed
+            .iter()
+            .filter_map(|(code, at)| {
+                let mut answered = self.session.outcomes.iter().map(|outcome| outcome.feature);
+                let feature = answered.find(|&feature| features[feature as usize].code == *code)?;
+                Some((feature, *at))
+            })
+            .collect();
+        self.pending_focus = first_focus(&self.session);
+        self.played = saved.seconds;
+        Some(self)
+    }
+
+    /// Det som skal huskes, hvis spilleren har svart siden sist.
+    pub fn take_progress(&mut self, lang: Lang, now: f64) -> Option<Progress> {
+        if !std::mem::take(&mut self.progressed) {
+            return None;
+        }
+        if self.session.complete() {
+            return Some(Progress::Complete {
+                summary: self.summary(lang, now),
+                live: self.is_live(),
+            });
+        }
+        if self.is_live() {
+            return Some(Progress::Live);
+        }
+        let board = &self.pack.boards[self.session.config.board];
+        let features = &self.pack.levels[self.session.level as usize].features;
+        let round = Box::new(Unfinished {
+            dataset: self.pack.meta.dataset.clone(),
+            valid_from: self.pack.meta.valid_from.clone(),
+            board: board.id.clone(),
+            name: board.name.clone(),
+            route: None,
+            typing: self.typing,
+            seconds: self.seconds(now),
+            placed: self
+                .placed
+                .iter()
+                .map(|&(feature, at)| (features[feature as usize].code.clone(), at))
+                .collect(),
+            session: self.session.save(&self.pack),
+        });
+        Some(Progress::Unfinished {
+            round,
+            answered: self.answered,
+        })
+    }
+
+    /// Om dette er den lagrede runden. Hver runde har sin egen rekkefølge.
+    pub fn is_saved_as(&self, saved: &Unfinished) -> bool {
+        let (meta, config) = (&self.pack.meta, &self.session.config);
+        saved.session.seed == config.seed
+            && saved.dataset == meta.dataset
+            && saved.valid_from == meta.valid_from
+            && saved.board == self.pack.boards[config.board].id
+    }
+
+    /// Viser svaret, og går videre fra det forrige først.
+    #[cfg(test)]
+    pub fn give_up(&mut self, now: f64) {
+        if self.session.phase != Phase::Asking {
+            self.next(Lang::Nb, now);
+        }
+        self.act(Action::Skip, Lang::Nb, now);
+    }
+
+    /// Trykker der det ikke er noe.
+    #[cfg(test)]
+    pub fn tap_nothing(&mut self, now: f64) {
+        self.act(Action::Tap(None), Lang::Nb, now);
+    }
+
+    /// Sekundene som er spilt, også før runden ble tatt opp igjen.
+    pub fn seconds(&self, now: f64) -> f64 {
+        self.started.map_or(self.played, |started| now - started)
     }
 
     /// Kartpakken og oppsettet runden spilles med, så den kan spilles igjen.
@@ -1023,7 +1140,9 @@ impl Game {
     }
 
     fn act(&mut self, action: Action, lang: Lang, now: f64) -> bool {
+        let before = self.session.outcomes.len();
         let effects = self.session.handle(&self.pack, action);
+        self.answered |= self.session.outcomes.len() > before;
         let mut finished = false;
         for effect in effects {
             self.colors_dirty = true;
@@ -1116,7 +1235,7 @@ impl Game {
                     self.pin = None;
                 }
                 Effect::Focus { feature } => self.pending_focus = Some(feature),
-                Effect::SaveProgress => {}
+                Effect::SaveProgress => self.progressed = true,
                 Effect::Finished => finished = true,
             }
         }
@@ -1314,7 +1433,7 @@ impl Game {
             board_name: lang.name(&board.name).to_string(),
             first_try: self.session.first_try_correct(),
             total: self.session.outcomes.len(),
-            seconds: now - self.started.unwrap_or(now),
+            seconds: self.seconds(now),
             points: (self.session.config.mode == Mode::Pin).then(|| self.session.points()),
             mean_meters: {
                 let pins = self
@@ -1331,13 +1450,11 @@ impl Game {
     }
 
     /// Runden er ferdig. Kartet går tilbake til hele brettet og blir stående.
-    fn finish(&mut self, lang: Lang, now: f64) -> Summary {
-        let summary = self.summary(lang, now);
-        self.done = Some(summary.clone());
+    fn finish(&mut self, lang: Lang, now: f64) {
+        self.done = Some(self.summary(lang, now));
         self.previous = None;
         self.before_pair = None;
         self.pending_overview = true;
-        summary
     }
 
     /// Spilleren ser nærmere på en forekomst etter runden, eller på ingen.
@@ -1428,7 +1545,7 @@ impl Game {
         }
         // Tiden går fra spørsmålet kan leses.
         if self.presence >= 0.5 {
-            self.started.get_or_insert(now);
+            self.started.get_or_insert(now - self.played);
         }
         // Det uthevede får streker rundt seg når kartet under er samlet.
         // Etter runden er det forekomsten spilleren ser nærmere på.
@@ -1794,7 +1911,10 @@ impl Game {
                 travel.arrived = true;
                 let late = self.session.phase == Phase::Asking;
                 if late {
+                    // Det var toget som kom, og ikke spilleren som svarte.
+                    let answered = self.answered;
                     finished |= self.act(Action::Skip, lang, now);
+                    self.answered = answered;
                 }
                 let dwell = if self.told.is_some() {
                     STORY_DWELL_SECONDS
@@ -1962,10 +2082,9 @@ impl Game {
         }
 
         if finished && self.done.is_none() {
-            let summary = self.finish(lang, now);
+            self.finish(lang, now);
             self.cheer = Some(0.0);
             ctx.request_repaint();
-            return Outcome::Finished(summary);
         }
         Outcome::Playing
     }
@@ -2933,6 +3052,15 @@ pub(crate) fn board_journey(
 ) -> Option<Journey> {
     let line = route.map(|route| route.points.as_slice());
     Journey::for_board(pack, board, line, map)
+}
+
+/// Forekomsten kameraet går til når runden begynner eller fortsetter: den det
+/// spørres om, når den er uthevet på kartet.
+fn first_focus(session: &Session) -> Option<u32> {
+    match (session.config.mode, session.config.clue) {
+        (Mode::Name, Clue::Map) => session.question().map(|question| question.feature),
+        _ => None,
+    }
 }
 
 /// Et tall med én desimal under ti, og ellers et helt tall.
