@@ -29,17 +29,20 @@
          riktig farge selv når det har startet, se kartSetBackground. */
       html, body { margin: 0; height: 100%; overflow: hidden; background: #f2f0ea; touch-action: none; }
       @media (prefers-color-scheme: dark) { html, body { background: #0e1016; } }
-      /* eframe kjenner ikke trygt område på web, så siden holder lerretet unna hakk og hjemstrek. */
+      /* eframe kjenner ikke trygt område på web, så siden holder lerretet unna
+         hakk og hjemstrek. Skriptet under setter --kart-top og --kart-bottom
+         når iOS gir gale mål etter en rotasjon. */
+      :root { --safe-top: env(safe-area-inset-top, 0px); }
       body {
         box-sizing: border-box;
-        padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+        padding: var(--kart-top, env(safe-area-inset-top)) env(safe-area-inset-right) var(--kart-bottom, env(safe-area-inset-bottom)) env(safe-area-inset-left);
       }
       canvas { display: block; width: 100%; height: 100%; }
       /* Lastesiden ligger oppå lerretet til spillet, på samme plass. */
       #loader {
         position: fixed;
-        top: env(safe-area-inset-top); right: env(safe-area-inset-right);
-        bottom: env(safe-area-inset-bottom); left: env(safe-area-inset-left);
+        top: var(--kart-top, env(safe-area-inset-top)); right: env(safe-area-inset-right);
+        bottom: var(--kart-bottom, env(safe-area-inset-bottom)); left: env(safe-area-inset-left);
         pointer-events: none;
       }
     </style>
@@ -48,6 +51,41 @@
     <canvas id="kart"></canvas>
     <div id="loader"><canvas></canvas></div>
     <script>
+      // Når en app på Hjem-skjermen roteres til liggende og tilbake, kan iOS
+      // gi den et visningsfelt som mangler høyden til statuslinjen, og si at
+      // det trygge området øverst er 0 (WebKit-feil 313800 og 301994). Siden
+      // begynner likevel under statuslinjen. Da brukes marginen den hadde i
+      // stående før. Nederst trengs ingen, for siden slutter over hjemstreken.
+      (() => {
+        const root = document.documentElement;
+        let known = null;
+        const fit = () => {
+          scrollTo(0, 0);
+          const top = parseFloat(getComputedStyle(root).getPropertyValue("--safe-top")) || 0;
+          const width = innerWidth, height = innerHeight;
+          const portrait = height > width;
+          if (portrait && top > 0) known = { top, width, height };
+          const wrong = portrait && top === 0 && known && known.width === width && height < known.height;
+          if (wrong) {
+            root.style.setProperty("--kart-top", `${known.top}px`);
+            root.style.setProperty("--kart-bottom", "0px");
+          } else {
+            root.style.removeProperty("--kart-top");
+            root.style.removeProperty("--kart-bottom");
+          }
+        };
+        // Målene kan endre seg igjen etter at rotasjonen er meldt.
+        const settle = () => {
+          fit();
+          setTimeout(fit, 300);
+          setTimeout(fit, 1000);
+        };
+        settle();
+        addEventListener("resize", settle);
+        addEventListener("orientationchange", settle);
+        addEventListener("pageshow", settle);
+      })();
+
       // Spillet kaller denne med bakgrunnsfargen sin, så feltene nettleseren
       // tegner over og under siden får samme farge som spillet. Fargen huskes
       // til neste besøk, så lastesiden får utseendet spilleren har valgt.

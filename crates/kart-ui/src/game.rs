@@ -2530,9 +2530,11 @@ impl Game {
     /// Én strek per spørsmål: grønn for riktig, rød for feil, lys for det som står for tur.
     fn progress(&self, ui: &mut egui::Ui, palette: &Palette) {
         let total = self.session.questions.len();
-        let gap = 3.0;
-        let width =
-            ((ui.available_width() - gap * total as f32) / total.max(1) as f32).clamp(2.0, 14.0);
+        // Med mange spørsmål krymper både strekene og mellomrommene, så raden
+        // aldri gjør kortet bredere enn skjermen.
+        let step = (ui.available_width() / total.max(1) as f32).min(17.0);
+        let gap = (step * 0.6).min(3.0);
+        let width = step - gap;
         let (rect, _) =
             ui.allocate_exact_size(vec2((width + gap) * total as f32, 4.0), Sense::hover());
         // Streken til det siste svaret vokser et øyeblikk når svaret kommer.
