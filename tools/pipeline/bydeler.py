@@ -3,12 +3,14 @@
 
     bydeler.py    .cache/work/bydeler-kretser.csv med krets, bydel og navn,
                   og det samme for Oslos bydeler fra 2028 i
-                  .cache/work/bydeler-oslo-2028-kretser.csv
+                  .cache/work/bydeler-oslo-2028-kretser.csv, og for områdene
+                  i byer uten bydeler i .cache/work/bydeler-<by>-kretser.csv
 
 Bydelene er SSBs standard for bydelsinndeling (klassifikasjon 103), og
 korrespondansen til grunnkretsene sier hvilke flater hver bydel består av.
 Bydelene Oslo får i 2028, står ikke hos SSB ennå. De kommer fra
-koblingstabellen Oslo kommune har laget for å regne om statistikk.
+koblingstabellen Oslo kommune har laget for å regne om statistikk. Områdene i
+byer uten bydeler er våre egne og står i data/datasets/byomrader.json.
 Svarene fra nettet lagres i .cache/sources, så neste bygg ikke trenger nett.
 Kjøres fra roten av repoet.
 """
@@ -16,6 +18,7 @@ Kjøres fra roten av repoet.
 import csv
 import json
 import re
+import sys
 import urllib.request
 import zipfile
 from pathlib import Path
@@ -23,6 +26,7 @@ from xml.etree import ElementTree
 
 SOURCES = Path(".cache/sources")
 WORK = Path(".cache/work")
+AREAS = Path("data/datasets/byomrader.json")
 AGENT = {"User-Agent": "stedsans-pipeline/1.0", "Accept": "application/json"}
 # «Bydelsinndeling 2020 - Delområde- og grunnkretsinndeling 2026» i SSB Klass.
 # Hver årgang av grunnkretsene har sin egen tabell.
@@ -134,6 +138,24 @@ def oslo_2028():
     print(f"{out}: {len(rows)} grunnkretser i {len({row[1] for row in rows})} bydeler")
 
 
+
+def own_areas():
+    """Områdene i byer som ikke har bydeler hos SSB."""
+    for city, definition in json.loads(AREAS.read_text()).items():
+        rows = sorted(
+            (tract, area["code"], area["name"])
+            for area in definition["areas"]
+            for tract in area["tracts"]
+        )
+        tracts = [row[0] for row in rows]
+        twice = sorted({tract for tract in tracts if tracts.count(tract) > 1})
+        if twice:
+            sys.exit(f"{city}: grunnkretser i flere områder: {twice}")
+        out = write(f"bydeler-{city}-kretser.csv", ["krets", "bydel", "navn"], rows)
+        print(f"{out}: {len(rows)} grunnkretser i {len(definition['areas'])} områder")
+
+
 if __name__ == "__main__":
     today()
     oslo_2028()
+    own_areas()

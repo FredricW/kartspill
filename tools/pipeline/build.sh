@@ -75,6 +75,7 @@ projeksjon() {
     oslo | oslo-2028) laea 59.9 10.8 ;;
     bergen) laea 60.35 5.4 ;;
     stavanger) laea 58.95 5.7 ;;
+    alesund) laea 62.47 6.3 ;;
     # Svalbard og Jan Mayen ligger for langt fra UTM-sone 33 til å stå rett
     # der. Sentrum er midt i øygruppa og midt på øya.
     svalbard) laea 78 20 ;;
@@ -411,22 +412,27 @@ hav() {
 # så nord er opp. I UTM-sone 33 ligger Bergen og Stavanger åtte grader på
 # skrå.
 #   $1 kart, $2 kommunenummer, $3 tabellen med bydelen til hver krets når
-#   kartet har en annen inndeling enn dagens
+#   kartet har en annen inndeling enn dagens, $4 «utvalg» når bare kretsene
+#   i tabellen er enheter og resten av kommunen er bakgrunn som naboene
 bydelskart() {
-  local id="$1" nummer="$2" tabell="${3:-$work/bydeler-kretser.csv}" kretser n250 projeksjon utsnitt
+  local id="$1" nummer="$2" tabell="${3:-$work/bydeler-kretser.csv}" kretser n250 projeksjon utsnitt byen
   kretser="$(ls -d "$src"/grunnkretser/*.gdb)"
   n250="$(ls -d "$src"/n250/*.gdb)"
   projeksjon="$(projeksjon "$id")"
   rm -f "$work/bydeler-$id"-*.geojson
+  byen="kommunenummer = '$nummer'"
+  if [ "${4:-}" = utvalg ]; then
+    byen="grunnkretsnummer IN ($(tail -n +2 "$tabell" | cut -d, -f1 | sed "s/.*/'&'/" | paste -sd, -))"
+  fi
   ogr2ogr -f GeoJSON -t_srs "$projeksjon" "$work/bydeler-$id-kretser.geojson" "$kretser" Grunnkrets \
-    -where "kommunenummer = '$nummer'"
-  # Utsnittet er kommunen med seks kilometer rundt.
+    -where "$byen"
+  # Utsnittet er byen med seks kilometer rundt.
   utsnitt="$(ogrinfo -so -al "$work/bydeler-$id-kretser.geojson" \
     | sed -n 's/^Extent: (\(.*\), \(.*\)) - (\(.*\), \(.*\))$/\1 \2 \3 \4/p' \
     | awk '{ printf "%d %d %d %d", $1 - 6000, $2 - 6000, $3 + 6000, $4 + 6000 }')"
   # shellcheck disable=SC2086
   ogr2ogr -f GeoJSON -t_srs "$projeksjon" "$work/bydeler-$id-naboer.geojson" "$kretser" Grunnkrets \
-    -where "kommunenummer <> '$nummer'" -spat $utsnitt -spat_srs "$projeksjon" -clipdst $utsnitt
+    -where "NOT ($byen)" -spat $utsnitt -spat_srs "$projeksjon" -clipdst $utsnitt
   # shellcheck disable=SC2086
   ogr2ogr -f GeoJSON -t_srs "$projeksjon" "$work/bydeler-$id-hav.geojson" "$n250" N250_Arealdekke_omrade \
     -where "objtype = 'Havflate'" -spat $utsnitt -spat_srs "$projeksjon" -clipdst $utsnitt 2>/dev/null
@@ -472,6 +478,8 @@ bydeler() {
   bydelskart oslo-2028 0301 "$work/bydeler-oslo-2028-kretser.csv"
   bydelskart bergen 4601
   bydelskart stavanger 1103
+  # Ålesund har ingen bydeler, så områdene er våre egne.
+  bydelskart alesund 1508 "$work/bydeler-alesund-kretser.csv" utvalg
   (cd "$root" && tools/pipeline/fakta.py bydeler)
 }
 
@@ -835,6 +843,7 @@ terreng_bydeler() {
   terreng_by oslo
   terreng_by bergen
   terreng_by stavanger
+  terreng_by alesund
 }
 
 # Ett utsnitt av verden: høyde fra ETOPO 2022, tettbebyggelse og veier fra

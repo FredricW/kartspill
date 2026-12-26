@@ -176,6 +176,9 @@ fn thing(theme: Theme, pack: &Pack, board: usize, lang: Lang) -> &'static str {
         Theme::Route if !has_places(pack, board) => lang.pick("en kommune", "a municipality"),
         Theme::Counties => lang.pick("et fylke", "a county"),
         Theme::Municipalities => lang.pick("en kommune", "a municipality"),
+        Theme::Districts if crate::home::own_areas(&pack.boards[board]) => {
+            lang.pick("et område", "an area")
+        }
         Theme::Districts => lang.pick("en bydel", "a district"),
         Theme::Countries => lang.pick("et land", "a country"),
         Theme::States => lang.pick("en delstat", "a state"),

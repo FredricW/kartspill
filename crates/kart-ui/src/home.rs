@@ -345,6 +345,7 @@ impl App {
             Theme::Stations if level.lines => lang.pick("baner", "lines"),
             Theme::Stations => lang.pick("stasjoner", "stations"),
             Theme::Power => lang.pick("kraftverk", "power plants"),
+            Theme::Districts if own_areas(board) => lang.pick("områder", "areas"),
             _ => theme.noun(lang),
         };
         let all = board.features.len();
@@ -717,6 +718,12 @@ pub(crate) fn head(
 
 /// En rad som åpner arket for et brett. Uten `note` står tittelen alene midt
 /// på raden.
+/// Om et brett under «Bydeler» er en by uten bydeler, delt i områder vi har
+/// satt sammen selv.
+pub(crate) fn own_areas(board: &Board) -> bool {
+    board.id.starts_with("omrader-")
+}
+
 pub(crate) fn board_row(ui: &mut egui::Ui, palette: &Palette, title: &str, note: &str) -> bool {
     let size = vec2(ui.available_width(), 52.0);
     let (rect, response) = ui.allocate_exact_size(size, Sense::click());

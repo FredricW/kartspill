@@ -28,9 +28,15 @@
       "topojson": ".cache/work/bydeler-stavanger.topojson",
       "projection": { "laea": [58.95, 5.7] },
       "unit": 1.0
+    },
+    {
+      "id": "alesund",
+      "topojson": ".cache/work/bydeler-alesund.topojson",
+      "projection": { "laea": [62.47, 6.3] },
+      "unit": 1.0
     }
   ],
-  "expect_units": 42,
+  "expect_units": 63,
   "names": "source",
   "sources": [
     {
@@ -70,7 +76,16 @@
     "030102": ["Løkka"],
     "030104": ["Sankt Hanshaugen"],
     "110303": ["Eiganes", "Våland", "Eiganes Våland"],
-    "oslo-2028-06": ["Groruddalen"]
+    "oslo-2028-06": ["Groruddalen"],
+    "alesund-hessa": ["Hessøya"],
+    "alesund-sentrum": ["Ålesund sentrum", "Byen"],
+    "alesund-larsgarden": ["Larsgård"],
+    "alesund-furmyra": ["Furmyr"],
+    "alesund-olsvika": ["Olsvik"],
+    "alesund-breivika": ["Breivik"],
+    "alesund-spjelkavik": ["Spjelkavika"],
+    "alesund-vegsund": ["Vegsundet"],
+    "alesund-ellingsoya": ["Ellingsøy"]
   },
   "boards": [
     {
@@ -117,6 +132,15 @@
       "level": 0,
       "map": "stavanger",
       "codes": ["110301", "110302", "110303", "110304", "110305", "110306", "110307"]
+    },
+    {
+      "id": "omrader-alesund",
+      "name": {
+        "nb": "Områder i Ålesund",
+        "en": "Areas of Ålesund"
+      },
+      "level": 0,
+      "map": "alesund"
     }
   ]
 }
