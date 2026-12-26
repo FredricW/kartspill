@@ -7,7 +7,8 @@ Valgene ligger som data i `norge-bydeler.json`. Denne filen forklarer dem.
 Oslo, Bergen og Stavanger. Bydelene er SSBs standard for bydelsinndeling
 (klassifikasjon 103), som bare har de fire største byene. Trondheim er ikke
 med, fordi byen har fire bydeler, og det er for få til en runde. Andre byer
-har ingen bydeler i en felles kilde.
+har ingen bydeler i en felles kilde. Ålesund er med likevel, med områder vi har
+satt sammen selv. Se «Ålesund» under.
 
 ## Hvilke bydeler det spørres om
 
@@ -69,6 +70,29 @@ Aker, Gamle Oslo, Frysja, Hovin, Øvre Groruddalen, Østensjø og Nordstrand.
   også igjen med nye grenser: Vestre Aker, Gamle Oslo, Østensjø og
   Nordstrand. De er nye enheter og begynner uten fremdrift.
 
+## Ålesund
+
+Ålesund har ingen bydeler hos SSB. Delområdene til SSB er for grove, for Moa
+forsvinner i Spjelkavik og Vegsund i Blindheim, og grunnkretsene er for mange
+og for små. Brettet har derfor 21 områder satt sammen av hele grunnkretser, og
+de står i `byomrader.json`.
+
+- **Inndelingen er vår egen.** Grensene følger grunnkretsene, men hvilke
+  kretser som hører sammen, er et skjønn. Brettet heter «Områder i Ålesund» og
+  ikke «Bydeler», og spillet kaller dem områder. Det gjelder alle brett med
+  en id som begynner på `omrader-`.
+- **Navnene** følger stort sett navnet på kretsen eller stedet i
+  stedsnavnregisteret. Vegsund har med øyene Tørla og Humla, og Ellingsøya har
+  med øyene i Ellingsøyfjorden.
+- **Kartet går fra Hessa til Emblem.** Skodje, Ørskog og Sandøy er med i
+  kommunen, men tegnes som bakgrunn på linje med nabokommunene. Ellers ville
+  byen blitt for liten på kartet.
+- **Kodene er våre egne**, `alesund-` og navnet. Fremdriften til spilleren
+  henger på dem, så de endres ikke når et navn rettes.
+
+En by til legges inn i `byomrader.json`, i `build.sh` (projeksjonen, `bydeler`
+og `terreng_bydeler`) og i `norge-bydeler.json` både her og i `data/terrain`.
+
 ## Tall
 
 Folketallet er SSBs tabell 10826 per 1. januar. Arealet er land og ferskvann,
@@ -78,6 +102,9 @@ Bydelene fra 2028 har folketallet i dagens grunnkretser (SSBs tabell 04317),
 lagt sammen per ny bydel. I de elleve kretsene som deles, fordeles folk med
 andelene i koblingstabellen. Folketallet gjelder derfor bydelen slik den er
 vedtatt, mens arealet er flaten på kartet.
+
+Områdene i Ålesund har folketallet i grunnkretsene sine, fra den samme
+tabellen.
 
 ## Navn
 

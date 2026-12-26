@@ -23,6 +23,8 @@ from pathlib import Path
 SOURCES = Path(".cache/sources")
 WORK = Path(".cache/work")
 AGENT = {"User-Agent": "stedsans-pipeline/1.0", "Content-Type": "application/json"}
+# Byene uten bydeler hos SSB, med områdene vi har satt sammen selv.
+CITY_AREAS = json.loads(Path("data/datasets/byomrader.json").read_text())
 # Året SSB-tallene gjelder for: folketall og areal per 1. januar.
 SSB_YEAR = "2026"
 # Året Census Bureaus anslag for delstatene i USA gjelder for, per 1. juli.
@@ -172,7 +174,7 @@ def natur():
 
 def bydeler():
     area = {}
-    for city in ("oslo", "oslo-2028", "bergen", "stavanger"):
+    for city in ("oslo", "oslo-2028", "bergen", "stavanger", *CITY_AREAS):
         with open(WORK / f"bydeler-{city}-areal.csv", newline="") as file:
             # Kartene er flatetro, så arealet kan måles rett i dem.
             for row in csv.DictReader(file):
@@ -192,11 +194,13 @@ def bydeler():
             is_region=lambda code: True,
         ),
     )
-    coming = oslo_2028()
+    counted = oslo_2028()
+    for city in CITY_AREAS:
+        counted.update(own_areas(city))
     bydel = {}
     for code, km2 in sorted(area.items()):
-        if code in coming:
-            people = coming[code]
+        if code in counted:
+            people = counted[code]
         elif region(code) in population:
             people = population[region(code)]
         else:
@@ -205,19 +209,35 @@ def bydeler():
     write("norge-bydeler", {"bydel": bydel})
 
 
-def oslo_2028():
-    """Folketallet i bydelene Oslo får i 2028: de som bor i hver grunnkrets i
-    dag, lagt i den nye bydelen. I en krets den nye grensen går gjennom,
-    deles de etter andelene Oslo kommune har regnet ut."""
-    per_krets = cached(
-        SOURCES / f"ssb_oslo_grunnkretser_folketall_{SSB_YEAR}.json",
+def tract_population(city, municipality):
+    """Folketallet i hver grunnkrets i kommunen."""
+    return cached(
+        SOURCES / f"ssb_{city}_grunnkretser_folketall_{SSB_YEAR}.json",
         lambda: ssb(
             "04317",
-            [("Grunnkretser", "all", ["0301*"]), ("Tid", "item", [SSB_YEAR])],
+            [("Grunnkretser", "all", [f"{municipality}*"]), ("Tid", "item", [SSB_YEAR])],
             is_region=lambda code: True,
             dimension="Grunnkretser",
         ),
     )
+
+
+def own_areas(city):
+    """Folketallet i områdene i en by uten bydeler, summert fra kretsene."""
+    definition = CITY_AREAS[city]
+    per_krets = tract_population(city, definition["municipality"])
+    # SSB har ingen rad for en krets der ingen bor.
+    return {
+        area["code"]: sum(per_krets.get(tract, 0) for tract in area["tracts"])
+        for area in definition["areas"]
+    }
+
+
+def oslo_2028():
+    """Folketallet i bydelene Oslo får i 2028: de som bor i hver grunnkrets i
+    dag, lagt i den nye bydelen. I en krets den nye grensen går gjennom,
+    deles de etter andelene Oslo kommune har regnet ut."""
+    per_krets = tract_population("oslo", "0301")
     with open(WORK / "bydeler-oslo-2028-kretser.csv", newline="") as file:
         whole = {row["krets"]: row["bydel"] for row in csv.DictReader(file)}
     people = {}
