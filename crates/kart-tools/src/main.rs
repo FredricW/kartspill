@@ -195,6 +195,10 @@ fn main() -> Result<()> {
                         let seconds = value.parse().context("wait skal være et tall")?;
                         options.steps.push(screen::Step::Wait(seconds));
                     }
+                    "days" => {
+                        let days = value.parse().context("days skal være et helt tall")?;
+                        options.steps.push(screen::Step::Days(days));
+                    }
                     "settle" => {
                         let seconds = value.parse().context("settle skal være et tall")?;
                         options.steps.push(screen::Step::Settle(seconds));
@@ -239,7 +243,7 @@ fn main() -> Result<()> {
              [--zoom <tall>] [--at <x,y>] [--globe on|off]\n      \
              kart-tools screen <ut.png> [bredde høyde] [--theme light|dark] [--lang nb|en]\n          \
              [--scale <tall>] [--tap <x,y>] [--drag <x1,y1,x2,y2>] [--scroll <punkter>]\n          \
-             [--wait <sekunder>] [--settle <sekunder>] [--film <sekunder>]"
+             [--wait <sekunder>] [--settle <sekunder>] [--days <dager>] [--film <sekunder>]"
         ),
     }
 }

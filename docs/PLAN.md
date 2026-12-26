@@ -467,7 +467,7 @@ Valgene i dataene står i `data/emblems/POLICY-emblemer.md`.
 | Plasser | Et navn | Setter en nål så nær stedet du kan | Nål, og poeng etter avstand |
 | Reise | Stoppet du står på langs en bane eller vei | Sier hvilket stopp som kommer etter, før toget er der | Fire valg, eller fritekst |
 | Underveis | Stoppet du er på vei fra, med den virkelige posisjonen | Sier hvilket stopp som kommer etter, før du er der | Fire valg, eller fritekst |
-| Øving | En blanding styrt av hva du kan | Som over | Som over |
+| Øving | Det som skal repeteres i dag, på brettene det hører til | Som over | Som over |
 
 Temaene Flagg, Fylkesvåpen og Kommunevåpen bruker de samme brettene og modusene som Land, Fylker og Kommuner, men spør med et bilde (`Clue::Emblem`). I «Finn på kartet» får du flagget eller våpenet i stedet for navnet. I «Hva heter dette?» får du bildet i stedet for det uthevede området, og kartet viser først hvor det hører hjemme når svaret er gitt. Beste resultat lagres for seg.
 
@@ -518,7 +518,11 @@ impl Session {
 
 - **En halvferdig runde kan fortsette.** Appen husker én runde: spørsmålene, svarene, nålene og tiden (`SavedSession` i kjernen og `kart-ui::unfinished`). Forsiden viser den øverst. Den lagres ved hvert svar og hvert gale forsøk, og et uferdig spørsmål stilles på nytt med forsøkene som er brukt. En ny runde tar plassen når det første svaret er gitt. Forekomstene lagres med koden sin, og runden fortsetter bare på utgaven den begynte på. En runde på et veibrett husker også endene av ruten, så ruten kan legges på nytt. En reise som følger den virkelige posisjonen, lagres ikke.
 - **Fremdrift lagres per enhet og retning.** Å finne Tsjad på kartet og å kjenne igjen omrisset er to ferdigheter.
-- **Øving bruker fem bokser** med økende mellomrom: 1, 3, 7, 21 og 60 dager. Riktig svar flytter enheten opp, feil svar flytter den til start.
+- **Øving bruker fem bokser** med økende mellomrom: 1, 3, 7, 21 og 60 dager. Riktig svar på første forsøk flytter enheten opp, alt annet flytter den til start. Den flyttes bare opp når den skulle spørres om, så det samme brettet flere ganger på en dag ikke teller som repetisjon. Er det aller første svaret riktig, begynner enheten i boks to.
+- **Svarene lagres når de gis**, for hver modus og ledetråd, også i en runde som avbrytes. «Reise» er ikke med, for den spør om rekkefølgen langs en strekning.
+- **Forvekslinger huskes.** Stedet spilleren tok svaret for, er alltid blant alternativene neste gang det øves på.
+- **Øvingssiden** deler det som skal repeteres i dag i runder, på brettene som dekker mest. En ferdig runde går rett videre til den neste. Etter en vanlig runde kan spilleren øve på det som ble feil med en gang.
+- **En øvingsrunde er ikke et resultat.** Den endrer ikke beste resultat og står ikke blant de sist spilte brettene. Den tar heller ikke plassen til den halvferdige runden, for det som er igjen, står på øvingssiden.
 - **Kunnskapskartet** fargelegger hvert område etter hvor godt du kan det. Det bruker samme renderer som spillet.
 - **Lagringen er versjonert** og har en migrering per skjemaendring.
 
