@@ -35,6 +35,12 @@
       "unit": 5.0,
       "layers": ".cache/work/terreng-bydeler-stavanger.geojson",
       "roads": ".cache/work/terreng-bydeler-stavanger-veier.geojson"
+    },
+    {
+      "maps": ["norge-bydeler/alesund"],
+      "unit": 5.0,
+      "layers": ".cache/work/terreng-bydeler-alesund.geojson",
+      "roads": ".cache/work/terreng-bydeler-alesund-veier.geojson"
     }
   ]
 }

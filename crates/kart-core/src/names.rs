@@ -51,11 +51,20 @@ pub fn matches(answer: &str, names: &Names, strict: bool) -> Match {
         if candidate == answer {
             return Match::Exact;
         }
-        if !strict && candidate.chars().count() >= 6 && edit_distance(&answer, &candidate) <= 1 {
+        if !strict
+            && candidate.chars().count() >= 6
+            // «Aurland 1» er et annet kraftverk enn «Aurland 3».
+            && digits(&answer).eq(digits(&candidate))
+            && edit_distance(&answer, &candidate) <= 1
+        {
             best = Match::Almost;
         }
     }
     best
+}
+
+fn digits(text: &str) -> impl Iterator<Item = char> {
+    text.chars().filter(char::is_ascii_digit)
 }
 
 fn edit_distance(a: &str, b: &str) -> usize {
@@ -117,6 +126,14 @@ mod tests {
             matches("Oslo", &names("Oslo - Oslove", &[]), true),
             Match::Exact
         );
+    }
+
+    #[test]
+    fn a_wrong_number_is_no_typo() {
+        let names = names("Aurland 3", &[]);
+        assert_eq!(matches("Aurland 1", &names, false), Match::No);
+        assert_eq!(matches("Aurland", &names, false), Match::No);
+        assert_eq!(matches("Aurlnd 3", &names, false), Match::Almost);
     }
 
     #[test]

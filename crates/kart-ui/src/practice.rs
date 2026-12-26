@@ -5,6 +5,7 @@ use kart_core::pack::Pack;
 use kart_core::practice::Set;
 
 use crate::emblem::Gallery;
+use crate::sheet::Way;
 use crate::text::Lang;
 use crate::{App, Choice, Column, home, motion, playable, theme};
 
@@ -93,7 +94,7 @@ impl App {
         {
             parts.push(theme.title(lang).to_string());
         }
-        parts.push(home::mode_name(set.mode, lang).to_string());
+        parts.push(Way::of(set.mode, false).name(lang).to_string());
         parts.push(places(set.drill.features.len(), lang));
         parts.join(" · ")
     }
@@ -108,8 +109,7 @@ impl App {
         let mut column = Column::new(ui, palette, "practice");
         column.head(ui, |ui| {
             let title = lang.pick("Øving", "Practice");
-            let count = Some(&mut self.settings.count);
-            if home::head(ui, palette, lang, None, title, count) {
+            if home::head(ui, palette, lang, None, title) {
                 choice = Some(Choice::Back);
             }
         });
@@ -135,7 +135,7 @@ impl App {
             let button = egui::Button::new(start)
                 .fill(palette.accent)
                 .min_size(egui::vec2(ui.available_width(), theme::TOUCH + 4.0));
-            if ui.add(button).clicked() {
+            if ui.vertical_centered(|ui| ui.add(button)).inner.clicked() {
                 choice = Some(Choice::Practice(0));
             }
             ui.add_space(8.0);
@@ -145,7 +145,7 @@ impl App {
             ui.spacing_mut().item_spacing.y = 6.0;
             for (index, set) in self.sets.iter().enumerate() {
                 let title = lang.name(&self.packs[set.pack].boards[set.board].name);
-                if home::board_row(ui, palette, title, &self.set_note(set, lang), None) {
+                if home::board_row(ui, palette, title, &self.set_note(set, lang)) {
                     choice = Some(Choice::Practice(index));
                 }
             }

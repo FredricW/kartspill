@@ -125,7 +125,7 @@ pub enum Effect {
 }
 
 /// Hvor nær en nål kom stedet det ble spurt om.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Pin {
     /// Avstanden på kloden, i meter.
     pub meters: u32,
@@ -165,6 +165,60 @@ pub struct Outcome {
     pub pin: Option<Pin>,
     /// Den første forekomsten spilleren tok den for.
     pub mistaken: Option<u32>,
+}
+
+/// En halvferdig runde slik den lagres. Forekomstene står med koden sin, for
+/// indeksene kan endre seg når kartpakken bygges på nytt. Brettet står ikke
+/// her, for det er kartpakken som vet hva det heter.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct SavedSession {
+    pub mode: Mode,
+    pub clue: Clue,
+    pub count: Option<usize>,
+    pub seed: u64,
+    pub choices: usize,
+    pub strict_spelling: bool,
+    pub questions: Vec<SavedQuestion>,
+    /// Svarene så langt, i samme rekkefølge som spørsmålene.
+    pub outcomes: Vec<SavedOutcome>,
+    /// Gale forsøk på spørsmålet som står for tur.
+    pub misses: u8,
+    /// Koden til stedet spilleren tok svaret for i et av dem.
+    #[serde(default)]
+    pub mistaken: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct SavedQuestion {
+    pub feature: String,
+    pub options: Vec<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct SavedOutcome {
+    pub misses: u8,
+    pub solved: bool,
+    pub pin: Option<Pin>,
+    /// Koden til stedet spilleren tok svaret for.
+    #[serde(default)]
+    pub mistaken: Option<String>,
+}
+
+impl SavedSession {
+    /// Oppsettet runden ble spilt med, på brettet med denne indeksen.
+    pub fn config(&self, board: usize) -> SessionConfig {
+        SessionConfig {
+            board,
+            mode: self.mode,
+            clue: self.clue,
+            count: self.count,
+            seed: self.seed,
+            choices: self.choices,
+            strict_spelling: self.strict_spelling,
+            // En øving lagres ikke halvferdig.
+            drill: None,
+        }
+    }
 }
 
 pub struct Session {
@@ -310,6 +364,109 @@ impl Session {
         })
     }
 
+    /// Runden slik den lagres, så den kan fortsette med [`Self::restore`].
+    pub fn save(&self, pack: &Pack) -> SavedSession {
+        let features = &pack.levels[self.level as usize].features;
+        let code = |&feature: &u32| features[feature as usize].code.clone();
+        SavedSession {
+            mode: self.config.mode,
+            clue: self.config.clue,
+            count: self.config.count,
+            seed: self.config.seed,
+            choices: self.config.choices,
+            strict_spelling: self.config.strict_spelling,
+            questions: self
+                .questions
+                .iter()
+                .map(|question| SavedQuestion {
+                    feature: code(&question.feature),
+                    options: question.options.iter().map(code).collect(),
+                })
+                .collect(),
+            outcomes: self
+                .outcomes
+                .iter()
+                .map(|outcome| SavedOutcome {
+                    misses: outcome.misses,
+                    solved: outcome.solved,
+                    pin: outcome.pin,
+                    mistaken: outcome.mistaken.as_ref().map(code),
+                })
+                .collect(),
+            // Når svaret er gitt, er det neste spørsmål som står for tur.
+            misses: match self.phase {
+                Phase::Asking => self.misses,
+                _ => 0,
+            },
+            mistaken: match self.phase {
+                Phase::Asking => self.mistaken.as_ref().map(code),
+                _ => None,
+            },
+        }
+    }
+
+    /// Setter en ny runde, laget med [`SavedSession::config`], dit en lagret
+    /// runde var kommet: til det første spørsmålet uten svar. Gir `None` når
+    /// den lagrede runden ikke passer til brettet lenger, eller er ferdig.
+    pub fn restore(mut self, pack: &Pack, saved: &SavedSession) -> Option<Self> {
+        // En reise som ikke lot seg lage, er blitt til en annen modus.
+        if self.config.mode != saved.mode
+            || saved.outcomes.len() >= saved.questions.len()
+            || saved.misses >= MAX_MISSES
+        {
+            return None;
+        }
+        let board = pack.boards.get(self.config.board)?;
+        let features = &pack.levels.get(self.level as usize)?.features;
+        let find = |code: &String| {
+            let mut on_board = board.features.iter().copied();
+            on_board.find(|&feature| features[feature as usize].code == *code)
+        };
+        let questions = saved
+            .questions
+            .iter()
+            .map(|question| {
+                Some(Question {
+                    feature: find(&question.feature)?,
+                    options: question.options.iter().map(find).collect::<Option<_>>()?,
+                })
+            })
+            .collect::<Option<Vec<_>>>()?;
+        let answerable = |question: &Question| question.options.contains(&question.feature);
+        if self.naming() && !questions.iter().all(answerable) {
+            return None;
+        }
+        // Stoppene på en reise følger av streken, så de må være de samme.
+        let asked = |questions: &[Question]| -> Vec<u32> {
+            questions.iter().map(|question| question.feature).collect()
+        };
+        if self.config.mode == Mode::Journey && asked(&questions) != asked(&self.questions) {
+            return None;
+        }
+        self.outcomes = questions
+            .iter()
+            .zip(&saved.outcomes)
+            .map(|(question, outcome)| Outcome {
+                feature: question.feature,
+                misses: outcome.misses,
+                solved: outcome.solved,
+                pin: outcome.pin,
+                mistaken: outcome.mistaken.as_ref().and_then(find),
+            })
+            .collect();
+        self.current = self.outcomes.len();
+        self.questions = questions;
+        self.misses = saved.misses;
+        self.mistaken = saved.mistaken.as_ref().and_then(find);
+        self.phase = Phase::Asking;
+        Some(self)
+    }
+
+    /// Alle spørsmålene er besvart.
+    pub fn complete(&self) -> bool {
+        self.outcomes.len() == self.questions.len()
+    }
+
     pub fn question(&self) -> Option<&Question> {
         self.questions.get(self.current)
     }
@@ -381,6 +538,8 @@ impl Session {
                     &pack.levels[self.level as usize].features[question.feature as usize].names;
                 match matches(&text, names, self.config.strict_spelling) {
                     Match::Exact => self.solve(false),
+                    // Navnet på et annet sted på brettet er ingen skrivefeil.
+                    Match::Almost if self.names_another(pack, &text) => self.miss(None),
                     Match::Almost => self.solve(true),
                     Match::No => self.miss(None),
                 }
@@ -406,6 +565,14 @@ impl Session {
             }
             _ => Vec::new(),
         }
+    }
+
+    /// Om svaret er navnet på en forekomst på brettet.
+    fn names_another(&self, pack: &Pack, text: &str) -> bool {
+        let features = &pack.levels[self.level as usize].features;
+        let mut on_board = pack.boards[self.config.board].features.iter();
+        on_board
+            .any(|&feature| matches(text, &features[feature as usize].names, true) == Match::Exact)
     }
 
     /// Spilleren svarer med et navn, valgt eller skrevet.
@@ -439,7 +606,7 @@ impl Session {
         if self.misses >= MAX_MISSES {
             self.fail(picked)
         } else {
-            vec![Effect::Wrong { picked }]
+            vec![Effect::Wrong { picked }, Effect::SaveProgress]
         }
     }
 
@@ -553,9 +720,12 @@ mod tests {
         let other = 1 - first;
         assert_eq!(
             session.handle(&pack, Action::Tap(Some(other))),
-            vec![Effect::Wrong {
-                picked: Some(other)
-            }]
+            vec![
+                Effect::Wrong {
+                    picked: Some(other)
+                },
+                Effect::SaveProgress
+            ]
         );
         assert!(
             session
@@ -578,6 +748,40 @@ mod tests {
         assert_eq!(session.phase, Phase::Finished);
         assert_eq!(session.first_try_correct(), 1);
         assert_eq!(session.outcomes.len(), 2);
+    }
+
+    #[test]
+    fn a_saved_round_goes_on_where_it_was() {
+        let pack = tiny_pack();
+        let fresh = |saved: &SavedSession| Session::new(&pack, saved.config(0)).unwrap();
+        let mut session = Session::new(&pack, config(Mode::Find)).unwrap();
+        let first = session.question().unwrap().feature;
+        session.handle(&pack, Action::Tap(None));
+
+        // Midt i et spørsmål huskes de gale forsøkene.
+        let saved = session.save(&pack);
+        let resumed = fresh(&saved).restore(&pack, &saved).unwrap();
+        assert_eq!((resumed.current, resumed.misses), (0, 1));
+
+        // Når svaret er gitt, fortsetter runden på neste spørsmål.
+        session.handle(&pack, Action::Tap(Some(first)));
+        let saved = session.save(&pack);
+        let mut resumed = fresh(&saved).restore(&pack, &saved).unwrap();
+        assert_eq!((resumed.current, resumed.misses), (1, 0));
+        assert_eq!(resumed.phase, Phase::Asking);
+        assert_eq!(resumed.questions, session.questions);
+        assert_eq!(resumed.outcomes, session.outcomes);
+        let second = resumed.question().unwrap().feature;
+        resumed.handle(&pack, Action::Tap(Some(second)));
+        assert!(resumed.complete());
+
+        // En ferdig runde har ingenting å fortsette på.
+        let done = resumed.save(&pack);
+        assert!(fresh(&done).restore(&pack, &done).is_none());
+        // Det har heller ikke en runde om noe som ikke er på brettet.
+        let mut unknown = saved.clone();
+        unknown.questions[1].feature = "finnes ikke".into();
+        assert!(fresh(&unknown).restore(&pack, &unknown).is_none());
     }
 
     #[test]
@@ -701,6 +905,30 @@ mod tests {
                     almost: false
                 })
         );
+    }
+
+    #[test]
+    fn the_name_of_another_place_is_no_typo() {
+        let mut pack = tiny_pack();
+        let mut session = Session::new(&pack, config(Mode::Name)).unwrap();
+        let asked = session.question().unwrap().feature;
+        let features = &mut pack.levels[session.level as usize].features;
+        for (index, feature) in features.iter_mut().enumerate() {
+            let name = if index as u32 == asked {
+                "Lysebotn II"
+            } else {
+                "Lysebotn I"
+            };
+            feature.names.nb = name.into();
+            feature.names.en = name.into();
+            feature.names.alt.clear();
+        }
+        let mut answer = |text: &str| session.handle(&pack, Action::SubmitText(text.into()));
+        assert!(answer("Lysebotn I").contains(&Effect::Wrong { picked: None }));
+        assert!(answer("Lysebotnn II").contains(&Effect::Correct {
+            feature: asked,
+            almost: true
+        }));
     }
 
     #[test]

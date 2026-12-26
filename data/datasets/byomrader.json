@@ -1,0 +1,28 @@
+{
+  "alesund": {
+    "municipality": "1508",
+    "areas": [
+      { "code": "alesund-hessa", "name": "Hessa", "tracts": ["15080101", "15080102", "15080103", "15080104"] },
+      { "code": "alesund-aspoya", "name": "Aspøya", "tracts": ["15080201", "15080202", "15080203", "15080204", "15080205", "15080206"] },
+      { "code": "alesund-sentrum", "name": "Sentrum", "tracts": ["15080301", "15080302", "15080303", "15080304", "15080305"] },
+      { "code": "alesund-volsdalen", "name": "Volsdalen", "tracts": ["15080306", "15080307", "15080308", "15080309"] },
+      { "code": "alesund-norve", "name": "Nørve", "tracts": ["15080401", "15080402", "15080403"] },
+      { "code": "alesund-larsgarden", "name": "Larsgården", "tracts": ["15080404", "15080405"] },
+      { "code": "alesund-gaseid", "name": "Gåseid", "tracts": ["15080501", "15080502"] },
+      { "code": "alesund-hatlane", "name": "Hatlane", "tracts": ["15080504", "15080505", "15080506"] },
+      { "code": "alesund-lerstad", "name": "Lerstad", "tracts": ["15080503", "15080601", "15080602"] },
+      { "code": "alesund-ase", "name": "Åse", "tracts": ["15080507", "15080603", "15080604", "15080605", "15080606"] },
+      { "code": "alesund-furmyra", "name": "Furmyra", "tracts": ["15080607"] },
+      { "code": "alesund-breivika", "name": "Breivika", "tracts": ["15080701"] },
+      { "code": "alesund-olsvika", "name": "Olsvika", "tracts": ["15080702"] },
+      { "code": "alesund-moa", "name": "Moa", "tracts": ["15080703"] },
+      { "code": "alesund-spjelkavik", "name": "Spjelkavik", "tracts": ["15080704", "15080705", "15080706"] },
+      { "code": "alesund-vegsund", "name": "Vegsund", "tracts": ["15080801", "15080802"] },
+      { "code": "alesund-blindheim", "name": "Blindheim", "tracts": ["15080803"] },
+      { "code": "alesund-myrland", "name": "Myrland", "tracts": ["15080804"] },
+      { "code": "alesund-hatlehol", "name": "Hatlehol", "tracts": ["15080805"] },
+      { "code": "alesund-emblem", "name": "Emblem", "tracts": ["15080901"] },
+      { "code": "alesund-ellingsoya", "name": "Ellingsøya", "tracts": ["15081001", "15081002", "15081003", "15081004", "15081005", "15081006", "15081007"] }
+    ]
+  }
+}

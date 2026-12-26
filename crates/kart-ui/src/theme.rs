@@ -52,6 +52,8 @@ pub struct Palette {
     pub grid_text: Color32,
     pub card: Color32,
     pub card_line: Color32,
+    /// Feltet med innstillinger i arket, som skal skille seg fra kortene.
+    pub band: Color32,
     pub button_line: Color32,
     pub hover: Color32,
     pub ink: Color32,
@@ -97,6 +99,9 @@ pub struct Palette {
     /// Jernbanen. Den skiller seg fra veiene og grensene, for på brettene
     /// med stasjoner er det den spilleren ser etter.
     pub rail: [u8; 4],
+    /// Kraftnettet. Streken er stiplet, og fargen er ikke brukt av noe annet
+    /// på kartet.
+    pub power: [u8; 4],
 }
 
 const fn rgb(hex: u32) -> Color32 {
@@ -119,6 +124,7 @@ pub static DARK: Palette = Palette {
     grid_text: rgb(0x4a5378),
     card: rgb(0x12151d),
     card_line: rgb(0x2f354d),
+    band: rgb(0x1c2233),
     button_line: rgb(0x3b4261),
     hover: rgb(0x1b2030),
     ink: rgb(0xc8d3f5),
@@ -147,6 +153,7 @@ pub static DARK: Palette = Palette {
     road: map(0xa88c62),
     road_minor: map(0x6e6557),
     rail: map(0xe8e4d8),
+    power: map(0xd2a8ff),
 };
 
 pub static LIGHT: Palette = Palette {
@@ -156,6 +163,7 @@ pub static LIGHT: Palette = Palette {
     grid_text: rgb(0xa29d8e),
     card: rgb(0xf8f6f1),
     card_line: rgb(0x9aa3b8),
+    band: rgb(0xe9e5da),
     button_line: rgb(0x1f2a44),
     hover: rgb(0xe6e9f2),
     ink: rgb(0x1f2a44),
@@ -184,6 +192,7 @@ pub static LIGHT: Palette = Palette {
     road: map(0xab6a47),
     road_minor: map(0xc4a48c),
     rail: map(0x2b2f3a),
+    power: map(0x7b2fb5),
 };
 
 /// Fargen til en strek i gradnettet på nivået [`kart_core::graticule`] gir
@@ -349,7 +358,7 @@ pub fn terrain_colors(palette: &Palette, shown: Layers, terrain: &LoadedTerrain)
         .collect()
 }
 
-/// Hvordan veiene i en klasse eller jernbanen tegnes på nært hold, eller
+/// Hvordan veiene i en klasse, jernbanen eller kraftnettet tegnes på nært hold, eller
 /// `None` når lagene som er slått på, skjuler dem.
 pub fn road_style(palette: &Palette, shown: Layers, class: RoadClass) -> Option<LineStyle> {
     shown.shows(class).then_some(match class {
@@ -365,15 +374,21 @@ pub fn road_style(palette: &Palette, shown: Layers, class: RoadClass) -> Option<
             width: 1.6,
             color: palette.rail,
         },
+        RoadClass::Power => LineStyle {
+            width: 1.4,
+            color: palette.power,
+        },
     })
 }
 
 /// Svillene på jernbanen. De er det som skiller sporet fra veiene for den som
-/// ikke ser forskjell på fargene.
+/// ikke ser forskjell på fargene. Kraftnettet har hull der jernbanen har
+/// sviller.
 pub const RAIL_TIES: Ties = Ties {
     every: 10.0,
     thick: 1.0,
     reach: 4.0,
+    gap: 2.0,
 };
 
 /// Så mange skjermpunkter bredt er hele kartet når veiene får full bredde.
@@ -436,6 +451,7 @@ mod tests {
             urban: true,
             roads: Roads::Off,
             rails: false,
+            power: false,
         };
         let colors = terrain_colors(&LIGHT, shown, &terrain());
         assert_eq!(colors[2], [0; 4]);
@@ -499,6 +515,23 @@ mod tests {
     }
 
     #[test]
+    fn the_power_grid_has_its_own_switch_and_is_dashed() {
+        for palette in [&LIGHT, &DARK] {
+            let on = Layers {
+                power: true,
+                ..Layers::default()
+            };
+            assert!(road_style(palette, Layers::default(), RoadClass::Power).is_none());
+            assert!(road_style(palette, on, RoadClass::Rail).is_none());
+            let power = road_style(palette, on, RoadClass::Power).unwrap();
+            assert_eq!(power.color[3], 255);
+            assert!(![palette.road, palette.road_minor, palette.rail].contains(&power.color));
+        }
+        // Hullene synes, og det er mer strek enn hull.
+        const { assert!(RAIL_TIES.gap >= 2.0 && RAIL_TIES.every > 4.0 * RAIL_TIES.gap) };
+    }
+
+    #[test]
     fn alpha_is_multiplied_into_the_color() {
         let all = Layers {
             elevation: true,
@@ -507,6 +540,7 @@ mod tests {
             urban: true,
             roads: Roads::Off,
             rails: false,
+            power: false,
         };
         for palette in [&LIGHT, &DARK] {
             for color in terrain_colors(palette, all, &terrain()) {

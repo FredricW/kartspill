@@ -54,6 +54,14 @@ pub struct Plan {
     pub codes: [String; 2],
 }
 
+/// Hva som skjedde i [`Planner::ui`].
+pub struct Outcome {
+    /// Ruten er endret, og brettene må lages på nytt.
+    pub changed: bool,
+    /// Spilleren vil velge modus for ruten.
+    pub play: bool,
+}
+
 impl Planner {
     /// Finner pakken med veinett. `saved` er kodene til sist valgte steder.
     pub fn new(packs: &[Arc<Pack>], saved: Option<&(String, String)>) -> Option<Self> {
@@ -74,15 +82,20 @@ impl Planner {
             ends: Default::default(),
             plan: None,
         };
-        if let Some((from, to)) = saved {
-            let places = &pack.levels[level as usize].features;
-            let find = |code: &String| places.iter().position(|place| &place.code == code);
-            if let (Some(from), Some(to)) = (find(from), find(to)) {
-                planner.choose(pack, 0, from as u32);
-                planner.choose(pack, 1, to as u32);
-            }
+        if let Some(codes) = saved {
+            planner.choose_codes(pack, codes);
         }
         Some(planner)
+    }
+
+    /// Legger ruten mellom stedene med disse kodene, hvis de finnes.
+    pub fn choose_codes(&mut self, pack: &Pack, (from, to): &(String, String)) {
+        let places = &pack.levels[self.level as usize].features;
+        let find = |code: &String| places.iter().position(|place| &place.code == code);
+        if let (Some(from), Some(to)) = (find(from), find(to)) {
+            self.choose(pack, 0, from as u32);
+            self.choose(pack, 1, to as u32);
+        }
     }
 
     fn anchor(&self, pack: &Pack, place: u32) -> [f32; 2] {
@@ -192,8 +205,13 @@ impl Planner {
         boards
     }
 
-    /// Feltene for fra og til. Gir `true` når ruten er endret.
-    pub fn ui(&mut self, ui: &mut egui::Ui, pack: &Pack, lang: Lang, palette: &Palette) -> bool {
+    /// Feltene for fra og til, og forslagene under. Et trykk på et forslag
+    /// velger ruten og går rett til modusene.
+    pub fn ui(&mut self, ui: &mut egui::Ui, pack: &Pack, lang: Lang, palette: &Palette) -> Outcome {
+        // Brettene for ruten ligger i pakken. En rute kan være for kort til
+        // å ha noen.
+        let playable = pack.boards.iter().any(|b| b.section == Section::Route);
+        let mut play = false;
         let mut pick: Option<(usize, u32)> = None;
         let mut swap = false;
         theme::card(palette).show(ui, |ui| {
@@ -232,7 +250,7 @@ impl Planner {
                             ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Extend);
                             ui.spacing_mut().button_padding = egui::vec2(10.0, 6.0);
                             for place in matches {
-                                if pill(ui, palette, false, &self.label(pack, lang, place)) {
+                                if pill(ui, palette, &self.label(pack, lang, place)) {
                                     pick = Some((end, place));
                                 }
                             }
@@ -260,6 +278,40 @@ impl Planner {
                     .map(ToString::to_string)
                     .collect();
                 ui.label(theme::label(&roads.join(" → "), palette.ink_soft));
+                ui.add_space(6.0);
+                if playable {
+                    let text = lang.pick("VELG MODUS", "CHOOSE A MODE");
+                    let size = egui::vec2(ui.available_width(), theme::TOUCH);
+                    let (rect, response) = ui.allocate_exact_size(size, egui::Sense::click());
+                    response
+                        .widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, text));
+                    ui.painter()
+                        .rect_filled(rect, theme::BUTTON_RADIUS, palette.accent);
+                    if crate::hot(ui, &response) {
+                        ui.painter().rect_stroke(
+                            rect,
+                            theme::BUTTON_RADIUS,
+                            egui::Stroke::new(2.0, palette.ink),
+                            egui::StrokeKind::Inside,
+                        );
+                    }
+                    ui.painter().text(
+                        rect.center(),
+                        egui::Align2::CENTER_CENTER,
+                        text,
+                        egui::FontId::proportional(14.0),
+                        palette.on_accent,
+                    );
+                    play = response
+                        .on_hover_cursor(egui::CursorIcon::PointingHand)
+                        .clicked();
+                } else {
+                    let text = lang.pick(
+                        "Ruten går forbi for få steder til en runde",
+                        "The route passes too few places for a round",
+                    );
+                    ui.label(theme::label(text, palette.ink_soft));
+                }
             } else if self.ends.iter().all(|end| end.chosen.is_some()) {
                 ui.label(theme::label(
                     lang.pick(
@@ -272,25 +324,19 @@ impl Planner {
         });
 
         let mut suggested: Option<(u32, u32)> = None;
-        ui.horizontal_wrapped(|ui| {
-            ui.spacing_mut().item_spacing = egui::vec2(4.0, 4.0);
-            // Teksten i en knapp skal ikke brytes. Raden brytes mellom knappene.
-            ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Extend);
-            ui.spacing_mut().button_padding = egui::vec2(10.0, 6.0);
-            ui.label(theme::label(
-                lang.pick("Forslag", "Ideas"),
-                palette.ink_soft,
-            ));
-            for (from, to) in SUGGESTED {
-                let (Some(a), Some(b)) = (self.exact(pack, from), self.exact(pack, to)) else {
-                    continue;
-                };
-                let selected = self.ends[0].chosen == Some(a) && self.ends[1].chosen == Some(b);
-                if pill(ui, palette, selected, &format!("{from}–{to}")) {
-                    suggested = Some((a, b));
-                }
-            }
+        ui.add_space(4.0);
+        crate::motion::cascade(ui, |ui| {
+            ui.label(egui::RichText::new(lang.pick("Forslag", "Ideas")).size(15.0));
         });
+        ui.spacing_mut().item_spacing.y = 6.0;
+        for (from, to) in SUGGESTED {
+            let (Some(a), Some(b)) = (self.exact(pack, from), self.exact(pack, to)) else {
+                continue;
+            };
+            if crate::home::board_row(ui, palette, &format!("{from}–{to}"), "") {
+                suggested = Some((a, b));
+            }
+        }
 
         let before = self.plan.as_ref().map(|plan| plan.codes.clone());
         if swap {
@@ -302,12 +348,16 @@ impl Planner {
         if let Some((from, to)) = suggested {
             self.choose(pack, 0, from);
             self.choose(pack, 1, to);
+            play = true;
         }
         let cleared = self.plan.is_some() && self.ends.iter().any(|end| end.chosen.is_none());
         if cleared {
             self.plan = None;
         }
-        before != self.plan.as_ref().map(|plan| plan.codes.clone())
+        Outcome {
+            changed: before != self.plan.as_ref().map(|plan| plan.codes.clone()),
+            play,
+        }
     }
 
     fn exact(&self, pack: &Pack, name: &str) -> Option<u32> {
@@ -356,15 +406,10 @@ pub fn is_town(place: &Feature) -> bool {
 
 /// Et valg i en rad som brytes. [`crate::chip`] lager sitt eget område og
 /// blir derfor aldri flyttet til neste linje.
-fn pill(ui: &mut egui::Ui, palette: &Palette, selected: bool, text: &str) -> bool {
-    let (fill, ink, line) = if selected {
-        (palette.accent, palette.on_accent, palette.accent)
-    } else {
-        (egui::Color32::TRANSPARENT, palette.ink, palette.card_line)
-    };
-    let button = egui::Button::new(theme::label(text, ink))
-        .fill(fill)
-        .stroke(egui::Stroke::new(1.0, line))
+fn pill(ui: &mut egui::Ui, palette: &Palette, text: &str) -> bool {
+    let button = egui::Button::new(theme::label(text, palette.ink))
+        .fill(egui::Color32::TRANSPARENT)
+        .stroke(egui::Stroke::new(1.0, palette.card_line))
         .corner_radius(6)
         .min_size(egui::vec2(34.0, 30.0));
     ui.add(button).clicked()

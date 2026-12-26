@@ -75,6 +75,7 @@ projeksjon() {
     oslo | oslo-2028) laea 59.9 10.8 ;;
     bergen) laea 60.35 5.4 ;;
     stavanger) laea 58.95 5.7 ;;
+    alesund) laea 62.47 6.3 ;;
     # Svalbard og Jan Mayen ligger for langt fra UTM-sone 33 til å stå rett
     # der. Sentrum er midt i øygruppa og midt på øya.
     svalbard) laea 78 20 ;;
@@ -411,22 +412,27 @@ hav() {
 # så nord er opp. I UTM-sone 33 ligger Bergen og Stavanger åtte grader på
 # skrå.
 #   $1 kart, $2 kommunenummer, $3 tabellen med bydelen til hver krets når
-#   kartet har en annen inndeling enn dagens
+#   kartet har en annen inndeling enn dagens, $4 «utvalg» når bare kretsene
+#   i tabellen er enheter og resten av kommunen er bakgrunn som naboene
 bydelskart() {
-  local id="$1" nummer="$2" tabell="${3:-$work/bydeler-kretser.csv}" kretser n250 projeksjon utsnitt
+  local id="$1" nummer="$2" tabell="${3:-$work/bydeler-kretser.csv}" kretser n250 projeksjon utsnitt byen
   kretser="$(ls -d "$src"/grunnkretser/*.gdb)"
   n250="$(ls -d "$src"/n250/*.gdb)"
   projeksjon="$(projeksjon "$id")"
   rm -f "$work/bydeler-$id"-*.geojson
+  byen="kommunenummer = '$nummer'"
+  if [ "${4:-}" = utvalg ]; then
+    byen="grunnkretsnummer IN ($(tail -n +2 "$tabell" | cut -d, -f1 | sed "s/.*/'&'/" | paste -sd, -))"
+  fi
   ogr2ogr -f GeoJSON -t_srs "$projeksjon" "$work/bydeler-$id-kretser.geojson" "$kretser" Grunnkrets \
-    -where "kommunenummer = '$nummer'"
-  # Utsnittet er kommunen med seks kilometer rundt.
+    -where "$byen"
+  # Utsnittet er byen med seks kilometer rundt.
   utsnitt="$(ogrinfo -so -al "$work/bydeler-$id-kretser.geojson" \
     | sed -n 's/^Extent: (\(.*\), \(.*\)) - (\(.*\), \(.*\))$/\1 \2 \3 \4/p' \
     | awk '{ printf "%d %d %d %d", $1 - 6000, $2 - 6000, $3 + 6000, $4 + 6000 }')"
   # shellcheck disable=SC2086
   ogr2ogr -f GeoJSON -t_srs "$projeksjon" "$work/bydeler-$id-naboer.geojson" "$kretser" Grunnkrets \
-    -where "kommunenummer <> '$nummer'" -spat $utsnitt -spat_srs "$projeksjon" -clipdst $utsnitt
+    -where "NOT ($byen)" -spat $utsnitt -spat_srs "$projeksjon" -clipdst $utsnitt
   # shellcheck disable=SC2086
   ogr2ogr -f GeoJSON -t_srs "$projeksjon" "$work/bydeler-$id-hav.geojson" "$n250" N250_Arealdekke_omrade \
     -where "objtype = 'Havflate'" -spat $utsnitt -spat_srs "$projeksjon" -clipdst $utsnitt 2>/dev/null
@@ -472,6 +478,8 @@ bydeler() {
   bydelskart oslo-2028 0301 "$work/bydeler-oslo-2028-kretser.csv"
   bydelskart bergen 4601
   bydelskart stavanger 1103
+  # Ålesund har ingen bydeler, så områdene er våre egne.
+  bydelskart alesund 1508 "$work/bydeler-alesund-kretser.csv" utvalg
   (cd "$root" && tools/pipeline/fakta.py bydeler)
 }
 
@@ -614,7 +622,14 @@ baner() {
     -o force precision=20 "$work/norge-baner.geojson"
 }
 
-# Terrenglag: høyde, skog, tettbebyggelse, veier og jernbane som tegnes oppå
+# Kraft: vannkraftverkene, vindkraftverkene og transmisjonsnettet fra NVE.
+# Kraftverkene er steder i Norge-pakken, og nettet et terrenglag (se
+# `terreng_norge`). Kjøres etter `norge`, som har flatene til fylkene.
+kraft() {
+  (cd "$root" && tools/pipeline/kraft.py)
+}
+
+# Terrenglag: høyde, skog, tettbebyggelse, veier, jernbane og kraftnett som tegnes oppå
 # kartene. De kjøres etter kartene, fordi lagene klippes mot landet i dem.
 
 # Høydebånd fra en høydemodell, som flater med feltene `lo` og `hi`.
@@ -716,8 +731,19 @@ banelag() {
     -o force precision="$4" "$work/terreng-$1-bane.geojson"
 }
 
-# Norge: høyde fra ETOPO 2022, skog, tettbebyggelse og veier fra N1000, og
-# jernbane fra Bane NOR. Kjøres etter `baner`.
+# Gjør kraftnettet i et utsnitt om til filen `kart-tools terrain` leser, på
+# samme måte som `banelag` gjør med jernbanen.
+#   $1 utsnitt, $2 kilde, $3 forenkling i meter, $4 rutenett i meter
+kraftlag() {
+  "$ms" "$2" \
+    -each 'road = "power"' \
+    -dissolve road \
+    -simplify interval="$3" \
+    -o force precision="$4" "$work/terreng-$1-kraft.geojson"
+}
+
+# Norge: høyde fra ETOPO 2022, skog, tettbebyggelse og veier fra N1000,
+# jernbane fra Bane NOR og kraftnett fra NVE. Kjøres etter `baner` og `kraft`.
 terreng_norge() {
   local gdb level
   gdb="$(ls -d "$src"/*N1000Kartdata*.gdb)"
@@ -766,6 +792,8 @@ terreng_norge() {
   # Jernbanen er sporene i drift, med broer og tunneler som veiene. Den er
   # det stasjonsbrettene handler om, og forenkles halvparten så mye.
   banelag norge "$work/bane-lenker.geojson" 100 20
+  # Kraftledningene går rett fra mast til mast og tåler mer forenkling.
+  kraftlag norge "$work/kraftnett.geojson" 200 20
 }
 
 # Ett bykart: skog, tettbebyggelse og veier fra N250, og høyde fra ETOPO
@@ -815,6 +843,7 @@ terreng_bydeler() {
   terreng_by oslo
   terreng_by bergen
   terreng_by stavanger
+  terreng_by alesund
 }
 
 # Ett utsnitt av verden: høyde fra ETOPO 2022, tettbebyggelse og veier fra
@@ -972,7 +1001,7 @@ fakta() {
 
 case "${1:-alle}" in
   norge) norge ;;
-  europa | afrika | asia | oseania | verden | hovedsteder | byer | bydeler | natur | hav | veier | baner | usa | fakta | terreng | svalbard | polar) "$1" ;;
+  europa | afrika | asia | oseania | verden | hovedsteder | byer | bydeler | natur | hav | veier | baner | kraft | usa | fakta | terreng | svalbard | polar) "$1" ;;
   jan-mayen) jan_mayen ;;
   nord-amerika) nord_amerika ;;
   sor-amerika) sor_amerika ;;
@@ -982,6 +1011,6 @@ case "${1:-alle}" in
   terreng-usa) terreng_usa ;;
   terreng-hav) terreng_hav ;;
   terreng-polar) terreng_polar ;;
-  alle) norge; byer; bydeler; veier; baner; natur; verden; usa; hav; polar; fakta; terreng ;;
-  *) echo "bruk: build.sh [norge|bydeler|baner|natur|verden|<verdensdel>|usa|hav|polar|fakta|terreng|alle]" >&2; exit 1 ;;
+  alle) norge; byer; bydeler; veier; baner; kraft; natur; verden; usa; hav; polar; fakta; terreng ;;
+  *) echo "bruk: build.sh [norge|bydeler|baner|kraft|natur|verden|<verdensdel>|usa|hav|polar|fakta|terreng|alle]" >&2; exit 1 ;;
 esac

@@ -57,6 +57,7 @@ fn main() -> Result<()> {
                     urban: true,
                     roads: kart_ui::Roads::Main,
                     rails: false,
+                    power: false,
                 },
                 zoom: 1.0,
                 at: [0.5, 0.5],
@@ -74,7 +75,7 @@ fn main() -> Result<()> {
                     }
                     "terrain" => options.terrain.push(value.to_string()),
                     "layers" => {
-                        const LAYERS: [&str; 7] = [
+                        const LAYERS: [&str; 8] = [
                             "elevation",
                             "ice",
                             "forest",
@@ -82,6 +83,7 @@ fn main() -> Result<()> {
                             "roads",
                             "all-roads",
                             "rails",
+                            "power",
                         ];
                         for layer in value.split(',') {
                             ensure!(
@@ -104,6 +106,7 @@ fn main() -> Result<()> {
                                 kart_ui::Roads::Off
                             },
                             rails: has("rails"),
+                            power: has("power"),
                         };
                         picked_layers = true;
                     }
@@ -236,7 +239,7 @@ fn main() -> Result<()> {
              kart-tools emblems <data/emblems/x.json> <ut.kartemblem> [ark.png]\n      \
              kart-tools icons <mappe>\n      \
              kart-tools preview <kartpakke> <brett> <ut.png> [bredde høyde]\n          \
-             [--theme light|dark] [--layers elevation,ice,forest,urban,roads|all-roads,rails] [--terrain <terrengfil>]\n          \
+             [--theme light|dark] [--layers elevation,ice,forest,urban,roads|all-roads,rails,power] [--terrain <terrengfil>]\n          \
              [--zoom <tall>] [--at <x,y>] [--globe on|off]\n      \
              kart-tools screen <ut.png> [bredde høyde] [--theme light|dark] [--lang nb|en]\n          \
              [--scale <tall>] [--tap <x,y>] [--drag <x1,y1,x2,y2>] [--scroll <punkter>]\n          \

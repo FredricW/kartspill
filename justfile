@@ -60,13 +60,17 @@ icons:
 # Rutedataene fra Entur er 110 MB og pakkes ut til 1 GB.
 [doc("Henter kildedataene til .cache/sources. Trengs bare når kartdata skal bygges.")]
 data-fetch:
-    mkdir -p .cache/sources/ne .cache/sources/ne_admin1_lakes .cache/sources/census .cache/sources/ne_places .cache/sources/ne_urban .cache/sources/ne_roads .cache/sources/ne_marine .cache/sources/stedsnavn .cache/sources/fjordkatalogen .cache/sources/etopo .cache/sources/grunnkretser .cache/sources/n250 .cache/sources/banenettverk .cache/sources/entur .cache/sources/npolar
+    mkdir -p .cache/sources/ne .cache/sources/ne_admin1_lakes .cache/sources/census .cache/sources/ne_places .cache/sources/ne_urban .cache/sources/ne_roads .cache/sources/ne_marine .cache/sources/stedsnavn .cache/sources/fjordkatalogen .cache/sources/etopo .cache/sources/grunnkretser .cache/sources/n250 .cache/sources/banenettverk .cache/sources/entur .cache/sources/npolar .cache/sources/nve
     cd .cache/sources && curl -sSf -o n1000.zip https://nedlasting.geonorge.no/geonorge/Basisdata/N1000Kartdata/FGDB/Basisdata_0000_Norge_25833_N1000Kartdata_FGDB.zip && unzip -o -q n1000.zip
     cd .cache/sources && curl -sSf -o stedsnavn.zip https://nedlasting.geonorge.no/geonorge/Basisdata/Stedsnavn/FGDB/Basisdata_0000_Norge_25833_Stedsnavn_FGDB.zip && unzip -o -q stedsnavn.zip -d stedsnavn
     cd .cache/sources && curl -sSf -o grunnkretser.zip https://nedlasting.geonorge.no/geonorge/Basisdata/Grunnkretser/FGDB/Basisdata_0000_Norge_25833_Grunnkretser_FGDB.zip && unzip -o -q grunnkretser.zip -d grunnkretser
     cd .cache/sources && curl -sSf -o n250.zip https://nedlasting.geonorge.no/geonorge/Basisdata/N250Kartdata/FGDB/Basisdata_0000_Norge_25833_N250Kartdata_FGDB.zip && unzip -o -q n250.zip -d n250
     cd .cache/sources && curl -sSf -o banenettverk.zip https://nedlasting.geonorge.no/geonorge/Samferdsel/Banenettverk/FGDB/Samferdsel_0000_Norge_25833_Banenettverk_FGDB.zip && unzip -o -q banenettverk.zip -d banenettverk
     cd .cache/sources && curl -sSf -o entur_gtfs.zip https://storage.googleapis.com/marduk-production/outbound/gtfs/rb_norway-aggregated-gtfs-basic.zip && unzip -o -q entur_gtfs.zip -d entur
+    cd .cache/sources/nve && curl -sSf -o vannkraft.json 'https://kart.nve.no/enterprise/rest/services/Vannkraft1/MapServer/0/query?where=1%3D1&outFields=*&outSR=25833&orderByFields=objectid&f=json'
+    cd .cache/sources/nve && curl -sSf -o vindkraft.json 'https://kart.nve.no/enterprise/rest/services/Vindkraft2/MapServer/0/query?where=1%3D1&outFields=*&outSR=25833&orderByFields=objectid&f=json'
+    cd .cache/sources/nve && curl -sSf -o transmisjonsnett.json 'https://kart.nve.no/enterprise/rest/services/Nettanlegg5/MapServer/0/query?where=1%3D1&outFields=*&outSR=25833&orderByFields=objectid&f=json'
+    cd .cache/sources/nve && curl -sSf -o sjokabler.json 'https://kart.nve.no/enterprise/rest/services/Nettanlegg5/MapServer/2/query?where=1%3D1&outFields=*&outSR=25833&orderByFields=objectid&f=json'
     cd .cache/sources/npolar && curl -sSf -o NP_S1000_SHP.zip https://api.npolar.no/dataset/63730e2e-b7a6-4d14-b341-c661ccdc5254/attachment/776d4f50-ce52-43fa-89bc-a6477c773205/_blob && unzip -o -q NP_S1000_SHP.zip -d NP_S1000_SHP
     cd .cache/sources/npolar && curl -sSf -o S250_SHP.zip https://api.npolar.no/dataset/a23acc28-288b-49ba-ac6d-025d1fdee246/attachment/663eeae6-67ae-4c7f-a4ff-3d1fc8930efb/_blob && unzip -o -q S250_SHP.zip 'S250_SHP/S250_Hoydepunkt_p.*' 'S250_SHP/S250_TekniskSituasjon_l.*' -d S250_SHP
     cd .cache/sources/npolar && curl -sSf -o J50_SHP.zip https://api.npolar.no/dataset/3d1b17f3-a22e-478e-8e5d-4a1118a1e8b0/attachment/e7722be4-0734-4a1d-95f1-064d99d8dbf9/_blob && unzip -o -q J50_SHP.zip -d J50_SHP

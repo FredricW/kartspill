@@ -21,6 +21,12 @@
       "license": "NLOD 1.0",
       "attribution": "© Bane NOR",
       "url": "https://kartkatalog.geonorge.no/metadata/jernbane-banenettverk/c3da3591-cded-4584-a4b1-bc61b7d1f4f2"
+    },
+    {
+      "name": "Nettanlegg utbygd (kraftnett)",
+      "license": "NLOD 1.0",
+      "attribution": "© NVE",
+      "url": "https://kartkatalog.geonorge.no/metadata/nettanlegg-utbygd/9f71a24b-9997-409f-8e42-ce6f0c62e073"
     }
   ],
   "regions": [
@@ -29,7 +35,8 @@
       "unit": 20.0,
       "layers": ".cache/work/terreng-norge.geojson",
       "roads": ".cache/work/terreng-norge-veier.geojson",
-      "rails": ".cache/work/terreng-norge-bane.geojson"
+      "rails": ".cache/work/terreng-norge-bane.geojson",
+      "power": ".cache/work/terreng-norge-kraft.geojson"
     }
   ]
 }
