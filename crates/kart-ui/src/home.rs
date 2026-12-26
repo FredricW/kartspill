@@ -101,7 +101,7 @@ impl Theme {
     }
 
     /// Temaet til et brett spilt med `clue`.
-    fn played(pack: &Pack, board: &Board, clue: Clue) -> Option<Self> {
+    pub(crate) fn played(pack: &Pack, board: &Board, clue: Clue) -> Option<Self> {
         let base = Self::of(pack, board)?;
         match clue {
             Clue::Map => Some(base),
@@ -145,7 +145,7 @@ impl Theme {
         })
     }
 
-    fn title(self, lang: Lang) -> &'static str {
+    pub(crate) fn title(self, lang: Lang) -> &'static str {
         match self {
             Self::Counties => lang.pick("Fylker", "Counties"),
             Self::Municipalities => lang.pick("Kommuner", "Municipalities"),
@@ -367,6 +367,7 @@ impl App {
                     seed: 0,
                     choices: 4,
                     strict_spelling: false,
+                    drill: None,
                 };
                 let best = self.settings.best.get(&best_key(pack, &config));
                 Row {
@@ -452,6 +453,15 @@ impl App {
                     }
                 });
             });
+
+            // Det er ingenting å øve på før noe er spilt.
+            if !self.settings.progress.is_empty() {
+                let title = lang.pick("Øving", "Practice");
+                if board_row(ui, palette, title, &self.practice_note(lang), None) {
+                    choice = Some(Choice::OpenPractice);
+                }
+                ui.add_space(4.0);
+            }
 
             if !recent.is_empty() {
                 motion::cascade(ui, |ui| {
@@ -738,7 +748,7 @@ impl App {
     }
 }
 
-fn mode_name(mode: Mode, lang: Lang) -> &'static str {
+pub(crate) fn mode_name(mode: Mode, lang: Lang) -> &'static str {
     match mode {
         Mode::Find => lang.pick("Finn", "Find"),
         Mode::Name => lang.pick("Navngi", "Name"),
@@ -925,7 +935,7 @@ fn tabs(
 }
 
 /// Ett brett på en temaside. Et trykk starter brettet i den valgte modusen.
-fn board_row(
+pub(crate) fn board_row(
     ui: &mut egui::Ui,
     palette: &Palette,
     title: &str,

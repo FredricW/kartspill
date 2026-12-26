@@ -37,6 +37,7 @@ preview pack board out="target/preview.png" *flags:
 # `--tap 103,170` og `--scroll 300` spilles av i rekkefølge før bildet tas,
 # `--theme light|dark` velger utseende og `--lang nb|en` språk. `--settle 0`
 # og `--wait 0.5` tar bildet midt i en bevegelse, og `--film 2` lager en film.
+# `--days 1` lar en dag gå, så det som skal øves på kommer.
 [doc("Tegner en skjerm i spillet til bilde uten skjerm.")]
 screen out="target/screen.png" *flags:
     cargo run --release -p kart-tools -- screen {{out}} {{flags}}

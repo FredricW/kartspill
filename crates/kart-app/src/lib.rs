@@ -202,6 +202,7 @@ impl eframe::App for KartApp {
         }
         #[cfg(target_os = "ios")]
         self.gps.pump(&mut self.app, ui.ctx());
+        self.app.set_day(today());
         self.app.ui(ui);
         #[cfg(target_os = "ios")]
         self.awake.pump(self.app.wants_awake());
@@ -222,6 +223,18 @@ impl eframe::App for KartApp {
     fn clear_color(&self, visuals: &egui::Visuals) -> [f32; 4] {
         self.app.clear_color(visuals.dark_mode)
     }
+}
+
+/// Dagene siden 1970. Dagen skifter ved midnatt i UTC, som er klokken ett
+/// eller to om natten i Norge, så en sen kveld er fortsatt samme dag.
+fn today() -> u32 {
+    #[cfg(target_arch = "wasm32")]
+    let seconds = js_sys::Date::now() / 1000.0;
+    #[cfg(not(target_arch = "wasm32"))]
+    let seconds = std::time::SystemTime::UNIX_EPOCH
+        .elapsed()
+        .map_or(0.0, |since| since.as_secs_f64());
+    (seconds / 86_400.0) as u32
 }
 
 /// Ber bare om det rendereren trenger. Standardgrensene i wgpu er høyere enn

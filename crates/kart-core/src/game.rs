@@ -1,10 +1,13 @@
 //! Spillmotoren: en tilstandsmaskin som tar imot handlinger og gir tilbake
 //! effekter. Den gjør aldri effektene selv, så en hel runde kan spilles i en test.
 
+use std::sync::Arc;
+
 use serde::{Deserialize, Serialize};
 
 use crate::names::{Match, matches};
 use crate::pack::Pack;
+use crate::practice::Drill;
 
 /// Antall feil før riktig svar vises i «Finn på kartet».
 pub const MAX_MISSES: u8 = 3;
@@ -60,6 +63,8 @@ pub struct SessionConfig {
     pub choices: usize,
     /// Slår av toleransen for skrivefeil.
     pub strict_spelling: bool,
+    /// Spør bare om disse på brettet. `None` spør om alle.
+    pub drill: Option<Arc<Drill>>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -158,6 +163,8 @@ pub struct Outcome {
     /// Hvor nær nålen kom i [`Mode::Pin`]. `None` når svaret ble vist uten
     /// at nålen var satt.
     pub pin: Option<Pin>,
+    /// Den første forekomsten spilleren tok den for.
+    pub mistaken: Option<u32>,
 }
 
 pub struct Session {
@@ -167,6 +174,8 @@ pub struct Session {
     pub current: usize,
     pub phase: Phase,
     pub misses: u8,
+    /// Det første gale svaret på spørsmålet, når det var en forekomst.
+    mistaken: Option<u32>,
     pub outcomes: Vec<Outcome>,
     /// Hvor langt brettet strekker seg på kloden, i meter. Poengene i
     /// [`Mode::Pin`] måles mot det, så et brett over en by og et over en
@@ -208,6 +217,9 @@ impl Session {
         let mut rng = Rng::new(config.seed);
 
         let mut order = board.features.clone();
+        if let Some(drill) = &config.drill {
+            order.retain(|feature| drill.features.contains(feature));
+        }
         rng.shuffle(&mut order);
         order.truncate(config.count.unwrap_or(usize::MAX).max(1));
 
@@ -217,7 +229,19 @@ impl Session {
                 let options = match config.mode {
                     Mode::Find | Mode::Pin | Mode::Journey => Vec::new(),
                     Mode::Name => {
-                        options(&board.features, anchors, feature, config.choices, &mut rng)
+                        let drill = config.drill.as_deref();
+                        let rival = drill.and_then(|drill| {
+                            let mut rivals = drill.rivals.iter();
+                            rivals.find(|(of, _)| *of == feature)
+                        });
+                        options(
+                            &board.features,
+                            anchors,
+                            feature,
+                            rival.map(|(_, rival)| *rival),
+                            config.choices,
+                            &mut rng,
+                        )
                     }
                 };
                 Question { feature, options }
@@ -235,6 +259,7 @@ impl Session {
             current: 0,
             phase,
             misses: 0,
+            mistaken: None,
             outcomes: Vec::new(),
             reach,
         })
@@ -268,7 +293,7 @@ impl Session {
                     .collect();
                 Question {
                     feature: stops[next],
-                    options: options(&pool, anchors, stops[next], config.choices, &mut rng),
+                    options: options(&pool, anchors, stops[next], None, config.choices, &mut rng),
                 }
             })
             .collect();
@@ -279,6 +304,7 @@ impl Session {
             current: 0,
             phase: Phase::Asking,
             misses: 0,
+            mistaken: None,
             outcomes: Vec::new(),
             reach: 0.0,
         })
@@ -330,6 +356,7 @@ impl Session {
                     misses: u8::from(!pin.close()),
                     solved: pin.close(),
                     pin: Some(pin),
+                    mistaken: None,
                 });
                 self.phase = Phase::Answered {
                     correct: pin.close(),
@@ -362,6 +389,7 @@ impl Session {
             (Phase::Answered { .. }, Action::Next) => {
                 self.current += 1;
                 self.misses = 0;
+                self.mistaken = None;
                 match self.question().map(|next| next.feature) {
                     Some(feature) => {
                         self.phase = Phase::Asking;
@@ -392,6 +420,7 @@ impl Session {
             misses: self.misses,
             solved: true,
             pin: None,
+            mistaken: self.mistaken,
         });
         self.phase = Phase::Answered { correct: true };
         let mut effects = vec![Effect::Correct { feature, almost }];
@@ -406,6 +435,7 @@ impl Session {
     /// Et galt forsøk. Etter [`MAX_MISSES`] vises svaret.
     fn miss(&mut self, picked: Option<u32>) -> Vec<Effect> {
         self.misses += 1;
+        self.mistaken = self.mistaken.or(picked);
         if self.misses >= MAX_MISSES {
             self.fail(picked)
         } else {
@@ -415,12 +445,14 @@ impl Session {
 
     /// Spørsmålet er tapt: vis svaret.
     fn fail(&mut self, picked: Option<u32>) -> Vec<Effect> {
+        self.mistaken = self.mistaken.or(picked);
         let feature = self.questions[self.current].feature;
         self.outcomes.push(Outcome {
             feature,
             misses: self.misses.max(1),
             solved: false,
             pin: None,
+            mistaken: self.mistaken,
         });
         self.phase = Phase::Answered { correct: false };
         let mut effects = vec![Effect::Wrong { picked }, Effect::Reveal { feature }];
@@ -433,11 +465,13 @@ impl Session {
     }
 }
 
-/// Riktig svar og gale alternativer som ligger nær det på kartet, så de er troverdige.
+/// Riktig svar og gale alternativer som ligger nær det på kartet, så de er
+/// troverdige. `rival` er alltid med når det er plass til gale alternativer.
 fn options(
     pool: &[u32],
     anchors: &[[f32; 2]],
     correct: u32,
+    rival: Option<u32>,
     count: usize,
     rng: &mut Rng,
 ) -> Vec<u32> {
@@ -453,6 +487,12 @@ fn options(
     others.truncate((count * 2).max(6));
     rng.shuffle(&mut others);
     others.truncate(count.saturating_sub(1));
+    if let Some(rival) = rival.filter(|rival| *rival != correct && pool.contains(rival))
+        && !others.contains(&rival)
+        && let Some(last) = others.last_mut()
+    {
+        *last = rival;
+    }
     others.push(correct);
     rng.shuffle(&mut others);
     others
@@ -499,6 +539,7 @@ mod tests {
             seed: 7,
             choices: 2,
             strict_spelling: false,
+            drill: None,
         }
     }
 
@@ -556,8 +597,43 @@ mod tests {
                 misses: 3,
                 solved: false,
                 pin: None,
+                mistaken: None,
             }
         );
+    }
+
+    #[test]
+    fn a_drill_asks_only_for_its_own_and_offers_the_old_mistake() {
+        let pack = tiny_pack();
+        let drill = Drill {
+            features: vec![1],
+            rivals: vec![(1, 0)],
+        };
+        let mut session = Session::new(
+            &pack,
+            SessionConfig {
+                drill: Some(Arc::new(drill)),
+                ..config(Mode::Name)
+            },
+        )
+        .unwrap();
+        assert_eq!(session.questions.len(), 1);
+        let question = session.question().unwrap().clone();
+        assert_eq!(question.feature, 1);
+        let wrong = question.options.iter().position(|&o| o == 0).unwrap();
+        session.handle(&pack, Action::Choose(wrong));
+        assert_eq!(session.outcomes[0].mistaken, Some(0));
+    }
+
+    #[test]
+    fn a_rival_far_away_takes_the_place_of_a_neighbour() {
+        let anchors: Vec<[f32; 2]> = (0..40).map(|x| [x as f32, 0.0]).collect();
+        let pool: Vec<u32> = (0..40).collect();
+        for seed in 0..20 {
+            let options = options(&pool, &anchors, 0, Some(39), 4, &mut Rng::new(seed));
+            assert_eq!(options.len(), 4);
+            assert!(options.contains(&0) && options.contains(&39));
+        }
     }
 
     #[test]

@@ -14,6 +14,7 @@ use kart_core::journey::{Journey, OFF_ROUTE};
 use kart_core::map::{LoadedLines, LoadedMap};
 use kart_core::outline::{self, Ring};
 use kart_core::pack::{Pack, Precision, Section, Side, Story};
+use kart_core::practice::{Drill, Progress};
 use kart_core::route::Route;
 use kart_core::terrain::LoadedTerrain;
 use kart_render::{FLOODS, Flood, Gathering, Glint, MapRenderer, OutlineStyle};
@@ -212,6 +213,10 @@ pub enum Outcome {
     Quit,
     /// Spilleren vil spille brettet en gang til. Se [`Game::round`].
     Again,
+    /// Spilleren vil øve på det som ble feil.
+    Retry(Drill),
+    /// Spilleren vil ta neste øvingsrunde.
+    More,
     /// Spilleren vil til forsiden.
     Home,
 }
@@ -257,6 +262,10 @@ pub struct Game {
     /// Runden er ferdig, og kartet står igjen med svarene på. Dette er
     /// tallene fra den.
     done: Option<Summary>,
+    /// Det er mer å øve på i dag, etter denne runden.
+    more: bool,
+    /// Svarene som er notert i fremdriften.
+    recorded: usize,
     /// Sekundene siden runden ble ferdig, mens brettet feirer det.
     cheer: Option<f32>,
     /// Forekomsten spilleren ser nærmere på etter runden.
@@ -700,6 +709,8 @@ impl Game {
             trivia: None,
             previous: None,
             done: None,
+            more: false,
+            recorded: 0,
             cheer: None,
             inspected: None,
             placed: Vec::new(),
@@ -730,6 +741,51 @@ impl Game {
     /// Kartpakken og oppsettet runden spilles med, så den kan spilles igjen.
     pub fn round(&self) -> (usize, &SessionConfig) {
         (self.pack_index, &self.session.config)
+    }
+
+    /// Noterer svarene som er gitt siden sist.
+    pub fn record(&mut self, progress: &mut Progress, today: u32) {
+        let how = (self.session.config.mode, self.session.config.clue);
+        let features = &self.pack.levels[self.session.level as usize].features;
+        let entity = |feature: u32| features[feature as usize].entity.as_str();
+        for outcome in &self.session.outcomes[self.recorded..] {
+            let right = outcome.solved && outcome.misses == 0;
+            let mistaken = outcome.mistaken.map(entity);
+            progress.record(entity(outcome.feature), how, right, mistaken, today);
+        }
+        self.recorded = self.session.outcomes.len();
+    }
+
+    /// Lar spilleren gå rett til neste øvingsrunde når denne er ferdig.
+    pub fn offer_more(&mut self) {
+        self.more = true;
+    }
+
+    /// Det spilleren ikke fikk til på første forsøk. En reise går i
+    /// rekkefølge, og kan ikke spørre om noen stopp for seg.
+    fn mistakes(&self) -> Option<Drill> {
+        let missed = |outcome: &&kart_core::game::Outcome| !outcome.solved || outcome.misses > 0;
+        let missed: Vec<_> = self.session.outcomes.iter().filter(missed).collect();
+        if missed.is_empty() || self.session.config.mode == Mode::Journey {
+            return None;
+        }
+        Some(Drill {
+            features: missed.iter().map(|outcome| outcome.feature).collect(),
+            rivals: missed
+                .iter()
+                .filter_map(|outcome| Some((outcome.feature, outcome.mistaken?)))
+                .collect(),
+        })
+    }
+
+    /// Det en ferdig runde helst går videre til. Enter gjør det samme som
+    /// knappen i aksentfargen.
+    fn onward(&self) -> Outcome {
+        match self.mistakes() {
+            Some(drill) => Outcome::Retry(drill),
+            None if self.more => Outcome::More,
+            None => Outcome::Again,
+        }
     }
 
     /// Ruten som tegnes på kartet. I «Plasser» ligger stedene langs den, så
@@ -1311,7 +1367,14 @@ impl Game {
         Summary {
             pack: self.pack_index,
             config: self.session.config.clone(),
-            board_name: lang.name(&board.name).to_string(),
+            board_name: match self.session.config.drill {
+                Some(_) => format!(
+                    "{}: {}",
+                    lang.pick("Øving", "Practice"),
+                    lang.name(&board.name)
+                ),
+                None => lang.name(&board.name).to_string(),
+            },
             first_try: self.session.first_try_correct(),
             total: self.session.outcomes.len(),
             seconds: now - self.started.unwrap_or(now),
@@ -1709,7 +1772,7 @@ impl Game {
             && enter
             && ctx.memory(|memory| memory.focused().is_none())
         {
-            self.leaving = Some(Outcome::Again);
+            self.leaving = Some(self.onward());
         }
         if asking
             && self.session.config.mode == Mode::Find
@@ -2887,6 +2950,32 @@ impl Game {
                         }
                         Phase::Finished => {
                             ui.add_space(2.0);
+                            let accented = |text: &str| {
+                                egui::Button::new(
+                                    egui::RichText::new(text).color(palette.on_accent),
+                                )
+                                .fill(palette.accent)
+                            };
+                            let mistakes = self.mistakes().map(|drill| drill.features.len());
+                            if let Some(count) = mistakes {
+                                let text = match count {
+                                    1 => lang
+                                        .pick(
+                                            "ØV PÅ DEN DU BOMMET PÅ",
+                                            "PRACTICE THE ONE YOU MISSED",
+                                        )
+                                        .to_string(),
+                                    _ => format!(
+                                        "{} {count} {}",
+                                        lang.pick("ØV PÅ DE", "PRACTICE THE"),
+                                        lang.pick("DU BOMMET PÅ", "YOU MISSED")
+                                    ),
+                                };
+                                let size = vec2(width - 28.0, theme::TOUCH);
+                                if ui.add(accented(&text).min_size(size)).clicked() {
+                                    leave = Some(self.onward());
+                                }
+                            }
                             ui.horizontal(|ui| {
                                 let gap = ui.spacing().item_spacing.x;
                                 let size = vec2((width - 28.0 - gap) / 2.0, theme::TOUCH);
@@ -2894,13 +2983,19 @@ impl Game {
                                 if ui.add(home.min_size(size)).clicked() {
                                     leave = Some(Outcome::Home);
                                 }
-                                let again = egui::Button::new(
-                                    egui::RichText::new(lang.pick("SPILL IGJEN", "PLAY AGAIN"))
-                                        .color(palette.on_accent),
-                                )
-                                .fill(palette.accent);
-                                if ui.add(again.min_size(size)).clicked() {
-                                    leave = Some(Outcome::Again);
+                                let text = match self.more {
+                                    true => lang.pick("ØV VIDERE", "KEEP PRACTICING"),
+                                    false => lang.pick("SPILL IGJEN", "PLAY AGAIN"),
+                                };
+                                let button = match mistakes {
+                                    Some(_) => egui::Button::new(text),
+                                    None => accented(text),
+                                };
+                                if ui.add(button.min_size(size)).clicked() {
+                                    leave = Some(match self.more {
+                                        true => Outcome::More,
+                                        false => Outcome::Again,
+                                    });
                                 }
                             });
                         }
@@ -3182,6 +3277,7 @@ mod tests {
             seed: 1,
             choices: 4,
             strict_spelling: false,
+            drill: None,
         };
         Game::new(
             0,
