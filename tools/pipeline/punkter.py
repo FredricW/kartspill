@@ -3,8 +3,9 @@
 
     punkter.py hovedsteder   Natural Earth-steder + navn fra Wikidata
     punkter.py byer          byene i N1000 + steder fra Kartverkets stedsnavn
-    punkter.py steder        byene og tettstedene i N1000 og mindre steder fra
-                             Kartverkets stedsnavn, til veimodusen
+    punkter.py steder        byene og tettstedene i N1000, til brettene per
+                             fylke og veimodusen, og mindre steder fra
+                             Kartverkets stedsnavn, bare til veimodusen
 
 Svar fra nettet lagres i .cache/sources, så neste bygg ikke trenger nett.
 Kjøres fra roten av repoet, etter at build.sh har skrevet råfilene.
@@ -17,6 +18,8 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
+from kraft import inside
+
 SOURCES = Path(".cache/sources")
 WORK = Path(".cache/work")
 # Hvor kjent et mindre sted er, er antall Wikipedia-artikler og andre
@@ -26,6 +29,9 @@ MOST_ARTICLES = 20
 KNOWN_TOWN = 5
 KNOWN_N1000 = 5
 AGENT = {"User-Agent": "stedsans-pipeline/1.0"}
+# Slaget til byene og tettstedene, som brettene per fylke spør om. De mindre
+# stedene har ikke noe slag.
+TOWN = "tettsted"
 
 
 def fetch_json(url):
@@ -225,11 +231,50 @@ def steder():
                 "rank": place["size"] + (10 if place["town"] else 0),
             }
         )
+    in_counties(points)
     if missing:
         print(f"uten sted i stedsnavnregisteret: {missing}", file=sys.stderr)
     small = smaller_places(located, kinds, set(places))
     print(f"{len(points)} byer og tettsteder, {len(small)} mindre steder")
     write_points(WORK / "norge-steder.geojson", points + small)
+
+
+def in_counties(points):
+    """Gir byene og tettstedene fylket de ligger i.
+
+    Heter to steder i et fylke det samme, får begge kommunen i navnet, for
+    ellers kan ikke spilleren vite hvilket det spørres om."""
+    areas = []
+    for unit in json.loads((WORK / "n1000_admin.geojson").read_text())["features"]:
+        shape = unit["geometry"]
+        polygons = [shape["coordinates"]] if shape["type"] == "Polygon" else shape["coordinates"]
+        for polygon in polygons:
+            xs, ys = zip(*(at[:2] for at in polygon[0]))
+            box = (min(xs), min(ys), max(xs), max(ys))
+            areas.append((box, polygon, unit["properties"]))
+
+    named = {}
+    for point in points:
+        x, y = point["at"]
+        for (west, south, east, north), polygon, unit in areas:
+            # Kommuneflatene går ut i sjøen, så et sted i fjæra er også inni.
+            if west <= x <= east and south <= y <= north and inside(point["at"], polygon):
+                point["theme"] = TOWN
+                point["parent"] = unit["fylkesnummer"]
+                same = named.setdefault((point["parent"], point["name_nb"].lower()), [])
+                same.append((point, unit["kommunenavn"]))
+                break
+        else:
+            sys.exit(f"{point['name_nb']} ligger ikke i noe fylke")
+    for same in named.values():
+        if len(same) == 1:
+            continue
+        if len({municipality for _, municipality in same}) < len(same):
+            sys.exit(f"to steder i samme kommune heter {same[0][0]['name_nb']}")
+        for point, municipality in same:
+            name = point["name_nb"]
+            point["alt"] = "|".join(filter(None, [name, point["alt"]]))
+            point["name_nb"] = point["name_en"] = f"{name} ({municipality})"
 
 
 def smaller_places(located, kinds, taken):

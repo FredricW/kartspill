@@ -26,6 +26,7 @@ pub(crate) enum Theme {
     CountyArms,
     /// Kommunene, spurt etter med våpenet.
     MunicipalityArms,
+    /// Byene i hele landet, og byene og tettstedene i hvert fylke.
     Towns,
     /// Bydelene i de største byene, med ett kart per by.
     Districts,
@@ -130,7 +131,7 @@ impl Theme {
         Some(match pack.levels.get(board.level as usize)?.id.as_str() {
             "fylke" => Self::Counties,
             "kommune" => Self::Municipalities,
-            "by" => Self::Towns,
+            "by" | crate::PLACE_LEVEL => Self::Towns,
             "bydel" => Self::Districts,
             "fjell" => Self::Mountains,
             "hendelse" => Self::Events,
@@ -158,7 +159,7 @@ impl Theme {
             Self::CountyArms => lang.pick("Fylkesvåpen", "County arms"),
             Self::MunicipalityArms => lang.pick("Kommunevåpen", "Municipal arms"),
             Self::Flags => lang.pick("Flagg", "Flags"),
-            Self::Towns => lang.pick("Byer", "Towns"),
+            Self::Towns => lang.pick("Byer og steder", "Towns and places"),
             Self::Districts => lang.pick("Bydeler", "Districts"),
             Self::Mountains => lang.pick("Fjell", "Mountains"),
             Self::Fjords => lang.pick("Fjorder", "Fjords"),
@@ -346,6 +347,9 @@ impl App {
             Theme::Stations => lang.pick("stasjoner", "stations"),
             Theme::Power => lang.pick("kraftverk", "power plants"),
             Theme::Districts if own_areas(board) => lang.pick("områder", "areas"),
+            // Brettene per fylke har tettstedene også.
+            Theme::Towns if level.id == crate::PLACE_LEVEL => lang.pick("steder", "places"),
+            Theme::Towns => lang.pick("byer", "towns"),
             _ => theme.noun(lang),
         };
         let all = board.features.len();
@@ -980,6 +984,36 @@ mod tests {
             }
         }
         assert_eq!(boards, 3);
+    }
+
+    /// Hvert fylke har et brett med byene og tettstedene, uten de mindre
+    /// stedene og severdighetene som bare er stopp langs veiene. Oslo har
+    /// bare én by. Navnene er ulike, så det går fram hvilket sted det
+    /// spørres om.
+    #[test]
+    fn every_county_but_oslo_has_a_board_of_places() {
+        let path = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../assets/packs/norge-2026.kartpack"
+        );
+        let pack = Pack::decode(&std::fs::read(path).unwrap()).unwrap();
+        let mut boards = 0;
+        for board in &pack.boards {
+            let level = &pack.levels[board.level as usize];
+            if level.id != crate::PLACE_LEVEL {
+                continue;
+            }
+            boards += 1;
+            assert_eq!(Theme::of(&pack, board), Some(Theme::Towns));
+            assert!(board.features.len() >= 20, "{} er for lite", board.id);
+            let places = board.features.iter().map(|&i| &level.features[i as usize]);
+            assert!(places.clone().all(crate::is_town), "{}", board.id);
+            let mut names: Vec<_> = places.map(|place| &place.names.nb).collect();
+            names.sort();
+            names.dedup();
+            assert_eq!(names.len(), board.features.len(), "{}", board.id);
+        }
+        assert_eq!(boards, 14);
     }
 
     /// Brettet med delstatene spør om de 50. Washington D.C. tegnes, men er

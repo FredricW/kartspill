@@ -560,7 +560,9 @@ polar() {
 # Veinettet i N1000: europa-, riks- og fylkesveier med bilferjer. Sammen
 # henger de i ett nett, så appen kan regne ut ruter selv. Stedene er byene og
 # tettstedene i N1000, som rutene går mellom og forbi, og mindre steder fra
-# stedsnavnregisteret, som fyller lange strekninger uten tettsteder.
+# stedsnavnregisteret, som fyller lange strekninger uten tettsteder. Brettene
+# per fylke spør om byene og tettstedene. Kjøres etter `norge`, som har
+# flatene til kommunene.
 veier() {
   local gdb ssr kind
   gdb="$(ls -d "$src"/*N1000Kartdata*.gdb)"

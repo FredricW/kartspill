@@ -103,12 +103,13 @@ impl Planner {
     }
 
     /// Stedsnavnet med kommunen i parentes, siden flere steder heter det samme.
+    /// Noen steder har kommunen i navnet fra før.
     fn label(&self, pack: &Pack, lang: Lang, place: u32) -> String {
         let name = lang.name(&pack.levels[self.level as usize].features[place as usize].names);
         match self.loaded.unit_at(self.anchor(pack, place)) {
             Some(unit) => {
                 let unit = lang.name(&pack.levels[0].features[unit as usize].names);
-                if unit == name {
+                if unit == name || name.ends_with(&format!("({unit})")) {
                     name.to_string()
                 } else {
                     format!("{name} ({unit})")

@@ -154,6 +154,20 @@
       "level": "by"
     },
     {
+      "id": "steder-i",
+      "name": {
+        "nb": "Byer og steder i {}",
+        "en": "Towns and places in {}"
+      },
+      "level": "sted",
+      "theme": "tettsted",
+      "per_parent": true,
+      "group": {
+        "nb": "Byer og steder per fylke",
+        "en": "Towns and places by county"
+      }
+    },
+    {
       "id": "fjell-hoyeste",
       "name": {
         "nb": "Høye fjell",
