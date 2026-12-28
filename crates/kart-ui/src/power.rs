@@ -2,6 +2,7 @@
 //! spørres om det.
 
 use kart_core::pack::Pack;
+use kart_core::practice::Drill;
 
 use crate::text::Lang;
 use crate::theme::{self, Palette};
@@ -53,6 +54,22 @@ pub(crate) fn filter(pack: &Pack, board: usize, least: u32) -> Filtered {
         Filtered::TooFew
     } else {
         Filtered::Part(kept)
+    }
+}
+
+/// Grensen `least`, senket så den ikke fjerner noe av det som skal øves på,
+/// eller det er forvekslet med.
+pub(crate) fn reaching(pack: &Pack, board: usize, least: u32, drill: &Drill) -> u32 {
+    let features = &pack.levels[pack.boards[board].level as usize].features;
+    let rivals = drill.rivals.iter().map(|&(_, rival)| rival);
+    let needed = drill.features.iter().copied().chain(rivals);
+    let least = needed.fold(least, |least, feature| {
+        let plant = features[feature as usize].facts.plant;
+        least.min(plant.map_or(0, |plant| kilowatts(plant.megawatts)))
+    });
+    match filter(pack, board, least) {
+        Filtered::TooFew => 0,
+        _ => least,
     }
 }
 

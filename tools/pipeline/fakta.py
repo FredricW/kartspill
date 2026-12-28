@@ -3,7 +3,8 @@
 en forekomst når svaret er gitt.
 
     fakta.py norge    folketall og areal per kommune (SSB), høyden til fjell,
-                      banene hver stasjon ligger på
+                      banene hver stasjon ligger på, folketall i byer og
+                      steder (SSBs tettsteder)
     fakta.py natur    arealet til innsjøer, øyer og isbreer, og fylket de ligger i
     fakta.py bydeler  folketall (SSB) og areal per bydel
     fakta.py verden   folketall, areal og hovedstad per land
@@ -19,6 +20,8 @@ import json
 import sys
 import urllib.request
 from pathlib import Path
+
+import tettsteder
 
 SOURCES = Path(".cache/sources")
 WORK = Path(".cache/work")
@@ -77,6 +80,33 @@ def ssb(table, query, is_region=lambda code: len(code) == 4, dimension="Region")
     return totals
 
 
+def ssb_settlements(municipalities):
+    """Bosatte i den delen av hvert tettsted som ligger i hver kommune, som
+    `{"kommune tettsted": antall}`."""
+    body = {
+        "query": [
+            {"code": "Region", "selection": {"filter": "item", "values": municipalities}},
+            {"code": "TettSted", "selection": {"filter": "all", "values": ["*"]}},
+            {"code": "ContentsCode", "selection": {"filter": "item", "values": ["Bosatte"]}},
+            {"code": "Tid", "selection": {"filter": "item", "values": [SSB_YEAR]}},
+        ],
+        "response": {"format": "json-stat2"},
+    }
+    request = urllib.request.Request(
+        "https://data.ssb.no/api/v0/no/table/14216",
+        data=json.dumps(body).encode(),
+        headers=AGENT,
+    )
+    with urllib.request.urlopen(request, timeout=120) as response:
+        data = json.load(response)
+    regions, settlements = (
+        sorted(index, key=index.get)
+        for index in (data["dimension"][name]["category"]["index"] for name in data["id"][:2])
+    )
+    pairs = (f"{region} {settlement}" for region in regions for settlement in settlements)
+    return {pair: count for pair, count in zip(pairs, data["value"]) if count}
+
+
 def round_to(value, digits):
     """Runder til `digits` gjeldende sifre."""
     if value == 0:
@@ -126,10 +156,27 @@ def norge():
     kraftverk = {
         plant["properties"]["code"]: {"plant": plant["properties"]["plant"]} for plant in plants
     }
+    # Byene står på to nivåer, med samme kode.
+    settlements = cached(
+        SOURCES / f"ssb_tettsteder_folketall_{SSB_YEAR}.json",
+        lambda: ssb_settlements(sorted(kommuner)),
+    )
+    people = tettsteder.populations(
+        {tuple(pair.split()): count for pair, count in settlements.items()}
+    )
+    steder = {code: {"population": count} for code, count in people.items()}
+    towns = json.loads((WORK / "norge-byer.geojson").read_text())["features"]
+    byer = {
+        code: steder[code]
+        for code in (town["properties"]["code"] for town in towns)
+        if code in steder
+    }
     write(
         "norge",
         {
             "kommune": kommuner,
+            "by": byer,
+            "sted": steder,
             "fjell": fjell,
             "stasjon": stasjoner,
             "bane": baner,

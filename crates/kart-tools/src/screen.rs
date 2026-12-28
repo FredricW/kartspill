@@ -54,6 +54,8 @@ pub enum Step {
     /// Enheten flytter seg i rett linje hit på så mange sekunder, med en ny
     /// posisjon hvert sekund, mens tiden går.
     Travel([f64; 2], f32),
+    /// Så mange dager går, så det som skal øves på kommer.
+    Days(u32),
 }
 
 /// Der enheten er på vei, mens tiden går.
@@ -153,11 +155,13 @@ pub fn screen(out_path: &str, options: &Options) -> Result<()> {
     ];
     let ctx = egui::Context::default();
     let clock = std::cell::Cell::new(0.0f64);
+    let day = std::cell::Cell::new(0u32);
     // Hvert bilde flytter tiden, så bevegelser og dobbelttrykk oppfører seg
     // som i appen.
     let mut frame = |seconds: f32, events: Vec<Event>, renderer: &mut egui_wgpu::Renderer| {
         clock.set(clock.get() + f64::from(seconds));
         let time = clock.get();
+        app.set_day(day.get());
         if let Some(gps) = gps.borrow_mut().as_mut()
             && time - gps.fixed >= FIX_EVERY
         {
@@ -264,6 +268,10 @@ pub fn screen(out_path: &str, options: &Options) -> Result<()> {
             }
             Step::Wait(seconds) => last = pass(&mut frame, *seconds, &mut renderer).unwrap_or(last),
             Step::Settle(seconds) => settle = *seconds,
+            Step::Days(days) => {
+                day.set(day.get() + days);
+                last = frame(TICK, Vec::new(), &mut renderer);
+            }
             Step::Position(at) => {
                 *gps.borrow_mut() = Some(Gps {
                     from: *at,
