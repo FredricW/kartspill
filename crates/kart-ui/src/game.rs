@@ -1,5 +1,6 @@
 //! Spillskjermen: kartet, spørsmålet og svarene.
 
+use std::collections::BTreeSet;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -579,6 +580,18 @@ impl Game {
             // Norge. Da hører alle flatene til brettet. Det gjør de også
             // bak streker.
             area_in_board.fill(true);
+        } else if points && board.section != Section::Route {
+            // Kommuner uten et sted, eller med stedet i fjæra, hører også til
+            // brettet over fylket.
+            let units = &pack.levels.get(area_level as usize)?.features;
+            let whole: BTreeSet<u32> = units
+                .iter()
+                .zip(&area_in_board)
+                .filter_map(|(unit, &on)| unit.parent.filter(|_| on))
+                .collect();
+            for (unit, on) in units.iter().zip(&mut area_in_board) {
+                *on |= unit.parent.is_some_and(|parent| whole.contains(&parent));
+            }
         }
         if let Some(journey) = &journey {
             // Brettet er reisen, ikke stoppene utenfor den.
@@ -3332,6 +3345,38 @@ mod tests {
             Along::default(),
         )
         .unwrap()
+    }
+
+    /// Hele fylket har farge på brettet med stedene i det, og ingen andre
+    /// kommuner har det.
+    #[test]
+    fn a_board_of_places_colors_every_municipality_in_the_county() {
+        use crate::emblem::tests::folder;
+        let packs = folder("packs", |bytes| Pack::decode(bytes).unwrap());
+        let find = |pack: &Pack| pack.boards.iter().position(|b| b.id == "steder-i-15");
+        let (board, pack) = packs
+            .into_iter()
+            .find_map(|pack| Some((find(&pack)?, pack)))
+            .unwrap();
+        let config = SessionConfig {
+            board,
+            mode: Mode::Find,
+            clue: Clue::Map,
+            count: None,
+            seed: 1,
+            choices: 4,
+            strict_spelling: false,
+        };
+        let gallery = Gallery::new(vec![]);
+        let along = Along::default();
+        let game = Game::new(0, Arc::new(pack), None, config, false, &gallery, along).unwrap();
+        for (unit, &on) in game.pack.levels[0]
+            .features
+            .iter()
+            .zip(game.area_in_board.iter())
+        {
+            assert_eq!(on, unit.code.starts_with("15"), "{}", unit.names.nb);
+        }
     }
 
     #[test]

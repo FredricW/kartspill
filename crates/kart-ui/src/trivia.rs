@@ -3,7 +3,7 @@
 //! kommune eller by.
 
 use kart_core::map::LoadedMap;
-use kart_core::pack::{Board, Facts, Pack};
+use kart_core::pack::{Board, Facts, Pack, Section};
 
 use crate::text::Lang;
 
@@ -205,7 +205,10 @@ fn sights(pack: &Pack, map: &LoadedMap, board: &Board, feature: u32) -> Vec<(usi
     // Kommunen severdighetene må ligge i, og byen de skal ligge nær.
     let (unit, near) = if board.level == 0 && level.backdrop.is_none() {
         (feature, None)
-    } else if level.id == TOWN_LEVEL {
+    } else if level.id == TOWN_LEVEL
+        // Langs en vei kan severdigheten være neste stopp.
+        || (level.id == crate::PLACE_LEVEL && board.section != Section::Route)
+    {
         let Some(&at) = anchors
             .get(board.level as usize)
             .and_then(|anchors| anchors.get(feature as usize))
@@ -478,6 +481,26 @@ mod tests {
         let bergen = named(&towns, "Bergen");
         let said = line(&pack, &map, &towns, bergen, Lang::En).unwrap();
         assert!(said.contains("Bryggen"), "{said}");
+
+        // Et tettsted på brettet til fylket nevner dem også, men ikke når det
+        // er et stopp langs en vei.
+        let mut places = board_on(crate::PLACE_LEVEL);
+        let geiranger = named(&places, "Geiranger");
+        assert!(!sights(&pack, &map, &places, geiranger).is_empty());
+        let said = |name: &str| {
+            line(&pack, &map, &places, named(&places, name), Lang::Nb).unwrap_or_default()
+        };
+        assert!(
+            said("Hellesylt").starts_with("243 innb."),
+            "{}",
+            said("Hellesylt")
+        );
+        // Tettstedet er delt mellom kommunene, og hver by får sin del.
+        assert!(said("Stavanger").starts_with("140\u{a0}797 innb."));
+        // Lillestrøm er vokst sammen med Oslo og har ikke noe eget tall.
+        assert!(!said("Lillestrøm").contains("innb."));
+        places.section = Section::Route;
+        assert!(sights(&pack, &map, &places, geiranger).is_empty());
 
         // Et fjell nevner ikke severdighetene rundt seg.
         let mountains = board_on("fjell");
