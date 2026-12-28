@@ -24,7 +24,7 @@ use crate::Layers;
 use crate::emblem::{self, Gallery, Picture, Slot};
 use crate::flood::Recolor;
 use crate::glide::Glide;
-use crate::marks::{Marks, Pace, Verdict};
+use crate::marks::{Emphasis, Marks, Pace, Verdict};
 use crate::minimap::{self, Minimap};
 use crate::motion::{self, ease_out, smooth};
 use crate::text::Lang;
@@ -2152,6 +2152,7 @@ impl Game {
         }
 
         // Minikartet får fargene uten spørsmål og svar, så det ikke røper noe.
+        // Prikken viser bare det som alt er markert på hovedkartet.
         let scene = minimap::Scene {
             safe,
             prompt,
@@ -2162,6 +2163,14 @@ impl Game {
                 .as_ref()
                 .filter(|_| self.session.config.mode != Mode::Pin)
                 .map(|route| route.points.as_slice()),
+            marked: self.marks.marked().map(|(feature, emphasis)| {
+                let color = match emphasis {
+                    Emphasis::Asked => palette.spot,
+                    Emphasis::Solved => palette.good,
+                    Emphasis::Revealed => palette.bad,
+                };
+                (self.anchor(feature), color)
+            }),
             camera: &view,
             // Minikartet følger ikke med ut.
             zoom: if leaving {

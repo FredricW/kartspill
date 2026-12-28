@@ -282,6 +282,16 @@ impl Marks {
         from + (to - from) * ease_out(t)
     }
 
+    /// Forekomsten som er markert på kartet, og hvorfor. Et riktig svar står
+    /// til neste spørsmål. `None` så lenge spilleren leter etter den, så det
+    /// som tegnes etter dette, røper ikke svaret.
+    pub fn marked(&self) -> Option<(u32, Emphasis)> {
+        let because = |mark: Option<(u32, f32)>, emphasis| mark.map(|(at, _)| (at, emphasis));
+        because(self.asked, Emphasis::Asked)
+            .or(because(self.revealed, Emphasis::Revealed))
+            .or(because(self.solved, Emphasis::Solved))
+    }
+
     /// Om `feature` skal ligge øverst, så ingen prikk ved siden av dekker
     /// den.
     pub fn on_top(&self, feature: u32) -> bool {
@@ -578,6 +588,24 @@ mod tests {
         assert_eq!(marks.grown(6), 0.0);
         marks.advance(TRACE);
         assert_eq!(marks.grown(6), 1.0);
+    }
+
+    #[test]
+    fn a_place_is_marked_only_when_asked_about_or_answered() {
+        let mut marks = Marks::default();
+        // Et galt trykk røper ikke hvor stedet er.
+        marks.wrong(Some(1));
+        assert_eq!(marks.marked(), None);
+        marks.solve(2);
+        marks.advance(PULSE * 2.0);
+        assert_eq!(marks.marked(), Some((2, Emphasis::Solved)));
+        marks.next();
+        assert_eq!(marks.marked(), None);
+        marks.ask(Some(3));
+        assert_eq!(marks.marked(), Some((3, Emphasis::Asked)));
+        marks.reveal(3);
+        marks.ask(None);
+        assert_eq!(marks.marked(), Some((3, Emphasis::Revealed)));
     }
 
     #[test]

@@ -34,6 +34,9 @@ const MIN_SIDE: f32 = 44.0;
 const BOARD_SHARE: f32 = 0.8;
 /// Utsnittet tegnes aldri mindre enn dette, så det synes ved kraftig zoom.
 const MIN_VIEW: f32 = 7.0;
+/// Prikken på stedet som er markert på hovedkartet, og kanten rundt den.
+const DOT_RADIUS: f32 = 2.5;
+const DOT_EDGE: f32 = 1.0;
 
 /// Det minikartet trenger fra spillskjermen for å tegne seg.
 pub struct Scene<'a> {
@@ -45,6 +48,9 @@ pub struct Scene<'a> {
     pub map: &'a LoadedMap,
     /// Ruten på et veibrett, i kartenheter.
     pub route: Option<&'a [[f32; 2]]>,
+    /// Stedet som er markert på hovedkartet, og fargen på prikken der. Et
+    /// sted spilleren leter etter, skal ikke være med.
+    pub marked: Option<([f32; 2], Color32)>,
     pub camera: &'a Camera,
     /// Zoom i forhold til kameraet som viser hele brettet.
     pub zoom: f32,
@@ -174,6 +180,15 @@ impl Minimap {
                     Stroke::new(1.5, palette.accent),
                     egui::StrokeKind::Inside,
                 );
+
+                if let Some((at, color)) = scene.marked {
+                    painter.circle(
+                        to_screen(at),
+                        DOT_RADIUS,
+                        color,
+                        Stroke::new(DOT_EDGE, palette.card),
+                    );
+                }
 
                 if (response.is_pointer_button_down_on() || response.clicked())
                     && let Some(pos) = response.interact_pointer_pos()
