@@ -40,6 +40,8 @@ const ISLAND_REACH: f32 = 0.04;
 const RING_RADIUS: f32 = 11.0;
 const RING_HIT: f32 = 24.0;
 const DOT_RADIUS: f32 = 4.5;
+/// Ringen rundt en uthevet prikk. Prikken er større da, så ringen er det også.
+const DOT_RING_RADIUS: f32 = 15.0;
 /// En severdighet langs en vei er en rute på spissen, så langt fra midten
 /// til hjørnene.
 const DIAMOND_RADIUS: f32 = 7.0;
@@ -2343,7 +2345,12 @@ impl Game {
                 4.0,
             ));
         }
-        for &feature in &board.features {
+        // Det uthevede tegnes til slutt, så nabopunktene ikke dekker det.
+        let (above, below): (Vec<u32>, Vec<u32>) = board
+            .features
+            .iter()
+            .partition(|&&feature| self.marks.on_top(feature));
+        for feature in below.into_iter().chain(above) {
             // Stedene som ikke er besvart, vises ikke. Da ville nålen bare
             // vært et valg mellom prikker.
             if self.hidden(feature) {
@@ -2367,15 +2374,18 @@ impl Game {
             if self.points {
                 let color = match state {
                     _ if flashing == Some(feature) => palette.bad,
-                    _ if asked == Some(feature) => palette.accent,
+                    _ if asked == Some(feature) => palette.spot,
                     FeatureState::Open => palette.ink,
                     _ => state_color,
                 };
                 ringed = self
                     .marks
-                    .ring(&painter, feature, mark, RING_RADIUS, palette);
+                    .ring(&painter, feature, mark, DOT_RING_RADIUS, true, palette);
                 // Kanten i kortfargen skiller prikken fra flaten under.
-                let radius = DOT_RADIUS * self.marks.swell(feature) * self.cheer_swell(feature);
+                let radius = DOT_RADIUS
+                    * self.marks.grown(feature)
+                    * self.marks.swell(feature)
+                    * self.cheer_swell(feature);
                 let edge = Stroke::new(1.5, palette.card);
                 if self.waypoint(feature) {
                     let reach = radius * DIAMOND_RADIUS / DOT_RADIUS;
@@ -2397,7 +2407,10 @@ impl Game {
                 };
                 let radius = RING_RADIUS
                     * (0.75 + 0.25 * self.marks.swell(feature) * self.cheer_swell(feature));
-                if !self.marks.ring(&painter, feature, mark, radius, palette) {
+                if !self
+                    .marks
+                    .ring(&painter, feature, mark, radius, false, palette)
+                {
                     painter.circle_stroke(mark, radius, Stroke::new(1.8, color));
                 }
             }
@@ -2409,7 +2422,9 @@ impl Game {
                 // hvilken farge flaten under har.
                 let below = if self.points && !ringed {
                     vec2(0.0, DOT_RADIUS + 13.0)
-                } else if self.points || size < TINY_PX {
+                } else if self.points {
+                    vec2(0.0, DOT_RING_RADIUS + 13.0)
+                } else if size < TINY_PX {
                     vec2(0.0, RING_RADIUS + 12.0)
                 } else if self.lines.is_some() {
                     // Under streken, så den ikke dekkes av sitt eget navn.
