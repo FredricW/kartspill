@@ -41,15 +41,14 @@ const ASKED_SPEED: f32 = 0.8;
 /// i sekundet.
 const RING_DASHES: usize = 8;
 const RING_SPEED: f32 = 0.22;
-/// Bredden på strekene i ringen, og på kanten i kortfargen på hver side av
-/// dem. Kanten skiller ringen fra grensene og prikkene den går over.
-const RING_WIDTH: f32 = 3.0;
+/// Bredden på strekene i ringen når kartet er zoomet ut og inn, og på kanten
+/// i kortfargen på hver side av dem. Kanten skiller ringen fra grensene og
+/// prikkene den går over.
+const RING_WIDTH: [f32; 2] = [2.0, 3.0];
 const RING_CASING: f32 = 1.5;
 /// Hvor mye av kartet innenfor ringen som dekkes, så prikken står fram også
-/// når andre prikker ligger tett inntil.
+/// når andre prikker ligger tett inntil. Det gjelder når kartet er zoomet inn.
 const RING_COVER: f32 = 0.6;
-/// Hvor mye større prikken er når den er uthevet.
-const GROWN: f32 = 1.7;
 /// Sekundene mellom ringene som brer seg fra svaret spilleren ikke fant og
 /// fra stedet det spørres om, og hvor lenge hver av dem varer.
 const SONAR_EVERY: f32 = 1.7;
@@ -115,7 +114,7 @@ pub(crate) struct Marks {
     revealed: Option<(u32, f32)>,
     /// Forekomsten spilleren skal si navnet på.
     asked: Option<(u32, f32)>,
-    /// Hvor stor prikken til det siste svaret var da svaret kom. Den kan ha
+    /// Hvor mye prikken til det siste svaret var vokst da svaret kom. Den kan ha
     /// vært uthevet som spørsmål, og skal ikke hoppe i størrelse.
     answered_from: f32,
     /// Det siste svaret, som kortet med svarene rører seg etter.
@@ -263,22 +262,22 @@ impl Marks {
         }
     }
 
-    /// Hvor mye større prikken til `feature` er fordi den er uthevet. Den
-    /// vokser når den blir spurt om eller vist fram, og går tilbake når
-    /// spilleren har funnet den.
+    /// Hvor mye prikken til `feature` er vokst fordi den er uthevet, der 1 er
+    /// helt. Den vokser når den blir spurt om eller vist fram, og går tilbake
+    /// når spilleren har funnet den.
     pub fn grown(&self, feature: u32) -> f32 {
         let of = |mark: Option<(u32, f32)>| {
             mark.filter(|(marked, _)| *marked == feature)
                 .map(|(_, age)| age)
         };
         let (from, to, t) = if let Some(age) = of(self.solved) {
-            (self.answered_from, 1.0, age / POP)
+            (self.answered_from, 0.0, age / POP)
         } else if let Some(age) = of(self.revealed) {
-            (self.answered_from, GROWN, age / TRACE)
+            (self.answered_from, 1.0, age / TRACE)
         } else if let Some(age) = of(self.asked) {
-            (1.0, GROWN, age / TRACE)
+            (0.0, 1.0, age / TRACE)
         } else {
-            return 1.0;
+            return 0.0;
         };
         from + (to - from) * ease_out(t)
     }
@@ -414,17 +413,17 @@ impl Marks {
     }
 
     /// Ringen som går rundt prikken til `feature` når den er uthevet, og
-    /// ringene som brer seg fra den. Med `cover` dempes kartet innenfor
-    /// ringen. Det passer til en prikk, men ikke til en liten flate, som selv
-    /// ligger der. Gir `false` når forekomsten ikke er uthevet og skal ha
-    /// ringen sin som før.
+    /// ringene som brer seg fra den. `near` er hvor langt kartet er zoomet
+    /// inn, fra 0 til 1: da er ringen tykkere, og kartet innenfor den dempes.
+    /// En liten flate ligger selv innenfor ringen, og har alltid 0. Gir
+    /// `false` når forekomsten ikke er uthevet og skal ha ringen sin som før.
     pub fn ring(
         &self,
         painter: &Painter,
         feature: u32,
         center: Pos2,
         radius: f32,
-        cover: bool,
+        near: f32,
         palette: &Palette,
     ) -> bool {
         let (emphasis, age) = match (self.revealed, self.asked) {
@@ -437,11 +436,11 @@ impl Marks {
             _ => (palette.spot, ASKED_SONAR_EVERY),
         };
         let shown = ease_out(age / TRACE);
-        if cover {
+        if near > 0.0 {
             painter.circle_filled(
                 center,
                 radius,
-                palette.card.gamma_multiply(RING_COVER * shown),
+                palette.card.gamma_multiply(RING_COVER * near * shown),
             );
         }
         let t = (age % every) / SONAR;
@@ -455,7 +454,8 @@ impl Marks {
         // Ringen kommer utenfra og legger seg rundt prikken.
         let radius = radius + 9.0 * (1.0 - shown);
         // egui legger streken utenfor radien.
-        let casing = RING_WIDTH + 2.0 * RING_CASING;
+        let width = egui::lerp(RING_WIDTH[0]..=RING_WIDTH[1], near);
+        let casing = width + 2.0 * RING_CASING;
         painter.circle_stroke(
             center,
             radius - casing / 2.0,
@@ -465,7 +465,7 @@ impl Marks {
             painter,
             center,
             radius,
-            Stroke::new(RING_WIDTH, color),
+            Stroke::new(width, color),
             age * RING_SPEED,
         );
         true
@@ -561,23 +561,23 @@ mod tests {
     #[test]
     fn a_marked_dot_is_larger_and_lies_on_top() {
         let mut marks = Marks::default();
-        assert_eq!((marks.grown(5), marks.on_top(5)), (1.0, false));
+        assert_eq!((marks.grown(5), marks.on_top(5)), (0.0, false));
         marks.ask(Some(5));
         marks.advance(TRACE);
-        assert_eq!((marks.grown(5), marks.on_top(5)), (GROWN, true));
-        assert_eq!((marks.grown(6), marks.on_top(6)), (1.0, false));
+        assert_eq!((marks.grown(5), marks.on_top(5)), (1.0, true));
+        assert_eq!((marks.grown(6), marks.on_top(6)), (0.0, false));
         // Svaret begynner der spørsmålet slapp, og prikken går rolig tilbake.
         marks.solve(5);
         marks.ask(None);
-        assert_eq!(marks.grown(5), GROWN);
+        assert_eq!(marks.grown(5), 1.0);
         marks.advance(POP);
-        assert_eq!((marks.grown(5), marks.on_top(5)), (1.0, true));
+        assert_eq!((marks.grown(5), marks.on_top(5)), (0.0, true));
         marks.next();
         // Et sted som ikke var uthevet, vokser når det vises fram.
         marks.reveal(6);
-        assert_eq!(marks.grown(6), 1.0);
+        assert_eq!(marks.grown(6), 0.0);
         marks.advance(TRACE);
-        assert_eq!(marks.grown(6), GROWN);
+        assert_eq!(marks.grown(6), 1.0);
     }
 
     #[test]

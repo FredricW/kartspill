@@ -40,8 +40,14 @@ const ISLAND_REACH: f32 = 0.04;
 const RING_RADIUS: f32 = 11.0;
 const RING_HIT: f32 = 24.0;
 const DOT_RADIUS: f32 = 4.5;
-/// Ringen rundt en uthevet prikk. Prikken er større da, så ringen er det også.
-const DOT_RING_RADIUS: f32 = 15.0;
+/// En uthevet prikk er så mange ganger større, og har en ring rundt seg. Når
+/// kartet er zoomet ut, dekker en punktstørrelse mye av det, så da er prikken
+/// som de andre og ringen liten. Tallene er ute og inne.
+const DOT_GROWN: [f32; 2] = [1.0, 1.7];
+const DOT_RING_RADIUS: [f32; 2] = [9.0, 15.0];
+/// Hvor langt kartet er zoomet, målt mot hele brettet, når det regnes som
+/// helt ute og helt inne.
+const DOT_ZOOM: [f32; 2] = [0.8, 3.0];
 /// En severdighet langs en vei er en rute på spissen, så langt fra midten
 /// til hjørnene.
 const DIAMOND_RADIUS: f32 = 7.0;
@@ -2350,6 +2356,10 @@ impl Game {
             .features
             .iter()
             .partition(|&&feature| self.marks.on_top(feature));
+        let zoomed = camera.scale / self.board_camera([rect.width(), rect.height()]).scale;
+        let near = smooth(DOT_ZOOM[0], DOT_ZOOM[1], zoomed);
+        let dot_ring = egui::lerp(DOT_RING_RADIUS[0]..=DOT_RING_RADIUS[1], near);
+        let dot_grown = egui::lerp(DOT_GROWN[0]..=DOT_GROWN[1], near);
         for feature in below.into_iter().chain(above) {
             // Stedene som ikke er besvart, vises ikke. Da ville nålen bare
             // vært et valg mellom prikker.
@@ -2380,10 +2390,10 @@ impl Game {
                 };
                 ringed = self
                     .marks
-                    .ring(&painter, feature, mark, DOT_RING_RADIUS, true, palette);
+                    .ring(&painter, feature, mark, dot_ring, near, palette);
                 // Kanten i kortfargen skiller prikken fra flaten under.
                 let radius = DOT_RADIUS
-                    * self.marks.grown(feature)
+                    * egui::lerp(1.0..=dot_grown, self.marks.grown(feature))
                     * self.marks.swell(feature)
                     * self.cheer_swell(feature);
                 let edge = Stroke::new(1.5, palette.card);
@@ -2409,7 +2419,7 @@ impl Game {
                     * (0.75 + 0.25 * self.marks.swell(feature) * self.cheer_swell(feature));
                 if !self
                     .marks
-                    .ring(&painter, feature, mark, radius, false, palette)
+                    .ring(&painter, feature, mark, radius, 0.0, palette)
                 {
                     painter.circle_stroke(mark, radius, Stroke::new(1.8, color));
                 }
@@ -2423,7 +2433,7 @@ impl Game {
                 let below = if self.points && !ringed {
                     vec2(0.0, DOT_RADIUS + 13.0)
                 } else if self.points {
-                    vec2(0.0, DOT_RING_RADIUS + 13.0)
+                    vec2(0.0, dot_ring + 13.0)
                 } else if size < TINY_PX {
                     vec2(0.0, RING_RADIUS + 12.0)
                 } else if self.lines.is_some() {

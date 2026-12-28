@@ -197,6 +197,10 @@ fn main() -> Result<()> {
                         let down = value.parse().context("scroll skal være et tall")?;
                         options.steps.push(screen::Step::Scroll(down));
                     }
+                    "zoom" => {
+                        let factor = value.parse().context("zoom skal være et tall")?;
+                        options.steps.push(screen::Step::Zoom(factor));
+                    }
                     "wait" => {
                         let seconds = value.parse().context("wait skal være et tall")?;
                         options.steps.push(screen::Step::Wait(seconds));
@@ -248,7 +252,7 @@ fn main() -> Result<()> {
              [--theme light|dark] [--layers elevation,ice,forest,urban,lakes,rivers,roads|all-roads,rails,power] [--terrain <terrengfil>]\n          \
              [--zoom <tall>] [--at <x,y>] [--globe on|off]\n      \
              kart-tools screen <ut.png> [bredde høyde] [--theme light|dark] [--lang nb|en]\n          \
-             [--scale <tall>] [--tap <x,y>] [--drag <x1,y1,x2,y2>] [--scroll <punkter>]\n          \
+             [--scale <tall>] [--tap <x,y>] [--drag <x1,y1,x2,y2>] [--scroll <punkter>] [--zoom <ganger>]\n          \
              [--wait <sekunder>] [--settle <sekunder>] [--days <dager>] [--film <sekunder>]"
         ),
     }

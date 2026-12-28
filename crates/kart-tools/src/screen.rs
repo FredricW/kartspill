@@ -44,6 +44,8 @@ pub enum Step {
     Drag(Pos2, Pos2),
     /// Ruller innholdet under pekeren så mange punkter nedover.
     Scroll(f32),
+    /// Zoomer kartet så mange ganger rundt midten av skjermen.
+    Zoom(f32),
     /// Lar så mange sekunder gå.
     Wait(f32),
     /// Setter hvor lenge skjermen får falle til ro etter trinnene som følger.
@@ -262,6 +264,15 @@ pub fn screen(out_path: &str, options: &Options) -> Result<()> {
                 last = frame(
                     TICK,
                     vec![Event::PointerMoved(pointer), wheel],
+                    &mut renderer,
+                );
+                last = pass(&mut frame, settle, &mut renderer).unwrap_or(last);
+            }
+            Step::Zoom(factor) => {
+                pointer = Pos2::new(options.width as f32, options.height as f32) / 2.0;
+                last = frame(
+                    TICK,
+                    vec![Event::PointerMoved(pointer), Event::Zoom(*factor)],
                     &mut renderer,
                 );
                 last = pass(&mut frame, settle, &mut renderer).unwrap_or(last);
