@@ -631,8 +631,8 @@ kraft() {
   (cd "$root" && tools/pipeline/kraft.py)
 }
 
-# Terrenglag: høyde, skog, tettbebyggelse, veier, jernbane og kraftnett som tegnes oppå
-# kartene. De kjøres etter kartene, fordi lagene klippes mot landet i dem.
+# Terrenglag: høyde, skog, tettbebyggelse, innsjøer, elver, veier, jernbane og
+# kraftnett som tegnes oppå kartene. De kjøres etter kartene, fordi lagene klippes mot landet i dem.
 
 # Høydebånd fra en høydemodell, som flater med feltene `lo` og `hi`.
 #   $1 utsnitt, $2 høydemodell, $3 projeksjon, $4 utsnittet som
@@ -672,9 +672,10 @@ hoydelag() {
 # data/terrain), og flatene ryddes der. Uten det kan en smal tunge krysse seg
 # selv når punktene rundes av.
 #   $1 utsnitt, $2 lag, $3 forenkling i meter, $4 minste flate og hull i
-#   kvadratmeter, $5 rutenett i meter, $6 uttrykk som gir laget egenskapene
+#   kvadratmeter, $5 rutenett i meter, $6 uttrykk som gir laget egenskapene,
+#   $7 landet laget klippes mot når det ikke er landet til utsnittet
 terrenglag() {
-  local base="$work/terreng-$1-$2"
+  local base="$work/terreng-$1-$2" land="${7:-$work/terreng-$1-land.geojson}"
   rm -f "$base-enkel.geojson" "$base-klippet.geojson" "$base.geojson"
   # Et lag kan være tomt i et utsnitt, som land over 4000 meter i Europa. Da
   # skriver mapshaper en fil uten flater, eller ingen fil.
@@ -686,7 +687,7 @@ terrenglag() {
     -o "$base-enkel.geojson"
   [ -s "$base-enkel.geojson" ] || return 0
   "$ms" "$base-enkel.geojson" \
-    -clip "$work/terreng-$1-land.geojson" remove-slivers \
+    -clip "$land" remove-slivers \
     -o precision="$5" "$base-klippet.geojson"
   [ -s "$base-klippet.geojson" ] || return 0
   "$ms" "$base-klippet.geojson" \
@@ -744,8 +745,43 @@ kraftlag() {
     -o force precision="$4" "$work/terreng-$1-kraft.geojson"
 }
 
-# Norge: høyde fra ETOPO 2022, skog, tettbebyggelse og veier fra N1000,
-# jernbane fra Bane NOR og kraftnett fra NVE. Kjøres etter `baner` og `kraft`.
+# Gjør elvene i et utsnitt om til filen `kart-tools terrain` leser, på samme
+# måte som `veilag` gjør med veiene.
+#   $1 utsnitt, $2 kilde, $3 forenkling i meter, $4 rutenett i meter
+elvelag() {
+  "$ms" "$2" \
+    -each 'road = "river"' \
+    -dissolve road \
+    -simplify interval="$3" \
+    -o force precision="$4" "$work/terreng-$1-elver.geojson"
+}
+
+# Innsjøer som alt er skåret ut av flatene på kartet, som hull. De legges til
+# laget med innsjøer slik de er, så de fyller hullene helt.
+#   $1 utsnitt, $2 kartet, $3 minste hull i kvadratmeter, $4 rutenett i meter
+innsjohull() {
+  local base="$work/terreng-$1-innsjo" file files=()
+  rm -f "$base-hull.geojson"
+  # Hver ring i landet blir en flate, og det som ikke er land, er hullene.
+  "$ms" "$2" -dissolve -o force "$base-land.geojson"
+  "$ms" "$base-land.geojson" \
+    -lines \
+    -polygons \
+    -erase "$base-land.geojson" \
+    -explode \
+    -filter "this.area >= $3" remove-empty \
+    -dissolve \
+    -each 'layer = "lake"' \
+    -o precision="$4" "$base-hull.geojson"
+  for file in "$base.geojson" "$base-hull.geojson"; do
+    [ -s "$file" ] && files+=("$file")
+  done
+  "$ms" -i "${files[@]}" combine-files -merge-layers force -o force "$base.geojson"
+}
+
+# Norge: høyde fra ETOPO 2022, innsjøer, skog, tettbebyggelse og veier fra
+# N1000, jernbane fra Bane NOR, og elver og kraftnett fra NVE. Kjøres etter
+# `baner` og `kraft`.
 terreng_norge() {
   local gdb level
   gdb="$(ls -d "$src"/*N1000Kartdata*.gdb)"
@@ -779,7 +815,41 @@ terreng_norge() {
   terrenglag norge skog 600 4000000 20 'layer="forest"'
   "$ms" "$work/n1000-tettsted.geojson" -dissolve -o force "$work/terreng-norge-tettsted-full.geojson"
   terrenglag norge tettsted 80 0 20 'layer="urban"'
-  terrengfil norge 300 600 1200 1800 skog tettsted
+
+  # Innsjøene med navn er holdt utenfor landet over, så de får flaten de har
+  # på naturkartet og fyller hullene i de andre lagene. Resten er fra N1000.
+  rm -f "$work/n1000-innsjo.geojson"
+  ogr2ogr -f GeoJSON "$work/n1000-innsjo.geojson" "$gdb" N1000_Arealdekke_omrade \
+    -where "objtype='Innsjø'" -select objtype 2>/dev/null
+  "$ms" "$work/natur-land.topojson" -filter 'theme=="innsjo"' \
+    -dissolve -o force "$work/terreng-norge-innsjo-navn.geojson"
+  "$ms" "$work/n1000-innsjo.geojson" \
+    -erase "$work/terreng-norge-innsjo-navn.geojson" remove-slivers \
+    -o force "$work/terreng-norge-innsjo-resten.geojson"
+  "$ms" -i "$work/terreng-norge-innsjo-navn.geojson" "$work/terreng-norge-innsjo-resten.geojson" combine-files \
+    -merge-layers force -dissolve \
+    -o force "$work/terreng-norge-innsjo-full.geojson"
+  "$ms" "$work/norge.topojson" -filter 'kind=="unit"' -dissolve \
+    -o force "$work/terreng-norge-kommuner.geojson"
+  terrenglag norge innsjo 150 500000 20 'layer="lake"' "$work/terreng-norge-kommuner.geojson"
+  terrengfil norge 300 600 1200 1800 skog tettsted innsjo
+
+  # Elvene med et nedbørfelt på minst 500 km². En elv langs riksgrensen
+  # svinger fram og tilbake over den, så elvene følges halvannen kilometer
+  # inn i nabolandet. De går gjennom innsjøene, unntatt dem med navn, som er
+  # flater det spørres om på naturkartet.
+  rm -f "$work/nve-hovedelver.geojson"
+  ogr2ogr -f GeoJSON "$work/nve-hovedelver.geojson" "$src/nve/hovedelver.json"
+  "$ms" "$work/terreng-norge-kommuner.geojson" -buffer 1500 \
+    -o force "$work/terreng-norge-kommuner-rundt.geojson"
+  "$ms" "$work/norge.topojson" -dissolve -o force "$work/terreng-norge-alt-land.geojson"
+  "$ms" "$work/nve-hovedelver.geojson" \
+    -filter 'arealelverute_km2 >= 500' \
+    -clip "$work/terreng-norge-kommuner-rundt.geojson" \
+    -clip "$work/terreng-norge-alt-land.geojson" \
+    -erase "$work/terreng-norge-innsjo-navn.geojson" \
+    -o force "$work/terreng-norge-elver-full.geojson"
+  elvelag norge "$work/terreng-norge-elver-full.geojson" 200 20
 
   # Europa- og riksveiene er hovedveier, og fylkesveiene er resten. Ferjene
   # er ikke med, så en vei slutter ved kaia. Broer og tunneler er veier, så
@@ -798,8 +868,9 @@ terreng_norge() {
   kraftlag norge "$work/kraftnett.geojson" 200 20
 }
 
-# Ett bykart: skog, tettbebyggelse og veier fra N250, og høyde fra ETOPO
-# 2022. Lagene dekker kommunen, og veiene hele kartet.
+# Ett bykart: innsjøer, skog, tettbebyggelse og veier fra N250, elver fra NVE
+# og høyde fra ETOPO 2022. Lagene dekker kommunen, og vannet og veiene hele
+# kartet.
 #   $1 kart
 terreng_by() {
   local name="bydeler-$1" n250 projeksjon utsnitt level
@@ -815,7 +886,7 @@ terreng_by() {
     hoydelag "$name" "$level"
     terrenglag "$name" "$level" 80 250000 5 "layer=\"elevation\", min=$level"
   done
-  rm -f "$work/terreng-$name"-{skog,tettsted,veier}-full.geojson
+  rm -f "$work/terreng-$name"-{skog,tettsted,innsjo,veier,elver}-full.geojson
   # shellcheck disable=SC2086
   ogr2ogr -f GeoJSON -t_srs "$projeksjon" "$work/terreng-$name-skog-full.geojson" "$n250" N250_Arealdekke_omrade \
     -where "objtype = 'Skog'" -select objtype \
@@ -826,7 +897,21 @@ terreng_by() {
     -where "objtype IN ('Tettbebyggelse','BymessigBebyggelse','Industriområde')" -select objtype \
     -spat ${utsnitt//,/ } -spat_srs "$projeksjon" -clipdst ${utsnitt//,/ } 2>/dev/null
   terrenglag "$name" tettsted 30 0 5 'layer="urban"'
-  terrengfil "$name" 100 200 300 500 skog tettsted
+  "$ms" "$work/$name.topojson" -dissolve -o force "$work/terreng-$name-alt-land.geojson"
+  # shellcheck disable=SC2086
+  ogr2ogr -f GeoJSON -t_srs "$projeksjon" "$work/terreng-$name-innsjo-full.geojson" "$n250" N250_Arealdekke_omrade \
+    -where "objtype IN ('Innsjø','InnsjøRegulert')" -select objtype \
+    -spat ${utsnitt//,/ } -spat_srs "$projeksjon" -clipdst ${utsnitt//,/ } 2>/dev/null
+  terrenglag "$name" innsjo 20 20000 5 'layer="lake"' "$work/terreng-$name-alt-land.geojson"
+  terrengfil "$name" 100 200 300 500 skog tettsted innsjo
+
+  # Alle elvene NVE regner som hovedelver. Det er dem folk i byen kjenner,
+  # som Akerselva, og ikke hver bekk.
+  ogr2ogr -f GeoJSON -t_srs "$projeksjon" "$work/terreng-$name-elver-full.geojson" "$src/nve/byelver.json"
+  "$ms" "$work/terreng-$name-elver-full.geojson" \
+    -clip "$work/terreng-$name-alt-land.geojson" \
+    -o force "$work/terreng-$name-elver-klippet.geojson"
+  elvelag "$name" "$work/terreng-$name-elver-klippet.geojson" 20 5
 
   # Veiene deles som i Norge: europa- og riksveier er hovedveier, og
   # fylkesveiene er resten.
@@ -848,15 +933,16 @@ terreng_bydeler() {
   terreng_by alesund
 }
 
-# Ett utsnitt av verden: høyde fra ETOPO 2022, tettbebyggelse og veier fra
-# Natural Earth.
+# Ett utsnitt av verden: høyde fra ETOPO 2022, og innsjøer, elver,
+# tettbebyggelse og veier fra Natural Earth.
 #   $1 utsnitt, $2 kartet lagene klippes mot, $3 uttrykket som velger
 #   landet på det, $4 rangen hovedveiene har, $5 laveste rang en vei kan ha,
-#   $6 rutestørrelse i høydemodellen i meter, som styrer hvor grovt lagene
-#   tegnes, $7 rutenett i meter, deretter nivåene i høydelagene
+#   $6 laveste rang en elv kan ha, $7 rutestørrelse i høydemodellen i meter,
+#   som styrer hvor grovt lagene tegnes, $8 rutenett i meter, deretter
+#   nivåene i høydelagene
 terreng_utsnitt() {
-  local name="$1" map="$2" land="$3" main="$4" rank="$5" cell="$6" grid="$7" level
-  shift 7
+  local name="$1" map="$2" land="$3" main="$4" rank="$5" river="$6" cell="$7" grid="$8" level
+  shift 8
   "$ms" "$map" -filter "$land" -dissolve \
     -o force "$work/terreng-$name-land.geojson"
   hoydeband "$name" "$src/etopo/ETOPO_2022_v1_60s_N90W180_surface.tif" \
@@ -876,7 +962,29 @@ terreng_utsnitt() {
     -dissolve \
     -o "$work/terreng-$name-tettsted-full.geojson"
   terrenglag "$name" tettsted "$((cell / 3))" "$((cell * cell))" "$grid" 'layer="urban"'
-  terrengfil "$name" "$@" tettsted
+  rm -f "$work/terreng-$name-innsjo-full.geojson"
+  "$ms" "$src/ne_lakes/ne_10m_lakes.shp" \
+    -proj "$(projeksjon "$name")" \
+    -clip bbox="$(utsnitt "$name")" \
+    -dissolve \
+    -o "$work/terreng-$name-innsjo-full.geojson"
+  terrenglag "$name" innsjo "$((cell / 3))" "$((2 * cell * cell))" "$grid" 'layer="lake"'
+  # Kartet over USA har de store innsjøene skåret ut av flatene. På de andre
+  # gjelder det bare Det kaspiske hav, som er større enn alle andre hull.
+  local hole=100000000000
+  [ "$name" = usa ] && hole="$((2 * cell * cell))"
+  innsjohull "$name" "$map" "$hole" "$grid"
+  terrengfil "$name" "$@" tettsted innsjo
+  # Elvene har også en rang. De går gjennom innsjøene, så de henger sammen
+  # der en innsjø er for liten til å være med.
+  "$ms" "$src/ne_rivers/ne_10m_rivers_lake_centerlines.shp" \
+    -filter "scalerank <= $river" \
+    -filter-fields scalerank \
+    -proj "$(projeksjon "$name")" \
+    -clip bbox="$(utsnitt "$name")" \
+    -clip "$work/terreng-$name-land.geojson" \
+    -o force "$work/terreng-$name-elver-full.geojson"
+  elvelag "$name" "$work/terreng-$name-elver-full.geojson" "$((cell * 2 / 3))" "$grid"
   # Natural Earth gir hver vei en rang, der 3 er de viktigste. Slaget står
   # bare for noen verdensdeler, så rangen bestemmer: veiene med rangen
   # `main` er hovedveier, og resten går til og med `rank`. Enda mindre veier
@@ -896,12 +1004,12 @@ terreng_utsnitt() {
 
 # Ett kart i verdensmålestokk med enheter på land. Lagene dekker enhetene
 # på kartet og ikke landene rundt. Rang 3 er hovedveier, og resten går til
-# og med rang 6.
+# og med rang 6, for både veier og elver.
 #   $1 kart, $2 rutestørrelse, $3 rutenett, deretter nivåene i høydelagene
 terreng_ne() {
   local name="$1"
   shift
-  terreng_utsnitt "$name" "$work/$name.topojson" 'kind=="unit"' 3 6 "$@"
+  terreng_utsnitt "$name" "$work/$name.topojson" 'kind=="unit"' 3 6 6 "$@"
 }
 
 # Verdensdelene. Europakartet viser minst og er finest, Asiakartet viser
@@ -915,15 +1023,15 @@ terreng_verden() {
   done
 }
 
-# Ett kart fra Polarinstituttet: høyde fra ETOPO 2022, og isbreene og veiene
-# fra kartdataene. Det vokser ikke skog der, og kartene har ikke
+# Ett kart fra Polarinstituttet: høyde fra ETOPO 2022, og isbreene, innsjøene
+# og veiene fra kartdataene. Det vokser ikke skog der, og kartene har ikke
 # tettbebyggelse som flater. Veiene er få og korte, og alle er hovedveier.
 #   $1 kart, $2 breflatene, $3 veiene, $4 rutestørrelse i høydemodellen,
 #   $5 forenkling av flatene i meter, $6 forenkling av veiene i meter,
-#   $7 rutenett i meter, deretter nivåene
+#   $7 rutenett i meter, $8 innsjøene, deretter nivåene
 terreng_polarkart() {
-  local name="$1" ice="$2" roads="$3" cell="$4" detail="$5" road_detail="$6" grid="$7" proj utsnitt level
-  shift 7
+  local name="$1" ice="$2" roads="$3" cell="$4" detail="$5" road_detail="$6" grid="$7" lakes="$8" proj utsnitt level
+  shift 8
   proj="$(projeksjon "$name")"
   utsnitt="$("$ms" "$work/$name.topojson" -info 2>&1 | sed -n 's/^Bounds: *//p')"
   "$ms" "$work/$name.topojson" -dissolve -o force "$work/terreng-$name-land.geojson"
@@ -938,7 +1046,17 @@ terreng_polarkart() {
   ogr2ogr -f GeoJSON -t_srs "$proj" -dim XY "$work/terreng-$name-is-kilde.geojson" "$ice" -select OBJTYPE
   "$ms" "$work/terreng-$name-is-kilde.geojson" -dissolve -o force "$work/terreng-$name-is-full.geojson"
   terrenglag "$name" is "$detail" "$((detail * detail * 10))" "$grid" 'layer="ice"'
-  terrengfil "$name" "$@" is
+  # Innsjøene som er tørre det meste av året (TørrInnsjø) er ikke med.
+  rm -f "$work/terreng-$name-innsjo-kilde.geojson" "$work/terreng-$name-innsjo-full.geojson"
+  ogr2ogr -f GeoJSON -t_srs "$proj" -dim XY "$work/terreng-$name-innsjo-kilde.geojson" "$lakes" \
+    -select OBJTYPE -where "OBJTYPE NOT LIKE 'T%'"
+  "$ms" "$work/terreng-$name-innsjo-kilde.geojson" -dissolve -o force "$work/terreng-$name-innsjo-full.geojson"
+  terrenglag "$name" innsjo "$((detail / 3))" "$((detail * detail))" "$grid" 'layer="lake"'
+  # Lagunene på Jan Mayen er skåret ut av øya.
+  if [ "$name" = jan-mayen ]; then
+    innsjohull "$name" "$work/$name.topojson" "$((detail * detail))" "$grid"
+  fi
+  terrengfil "$name" "$@" is innsjo
 
   rm -f "$work/terreng-$name-veier-kilde.geojson"
   ogr2ogr -f GeoJSON -t_srs "$proj" -dim XY "$work/terreng-$name-veier-kilde.geojson" "$roads" \
@@ -956,9 +1074,15 @@ terreng_polar() {
   # S1000 har ikke veiene, så de er fra kartet i 1:250 000.
   terreng_polarkart svalbard "$np/NP_S1000_SHP/NP_S1000_SHP/S1000_Isbreer_f.shp" \
     "$np/S250_SHP/S250_SHP/S250_TekniskSituasjon_l.shp" 400 350 60 20 \
+    "$np/NP_S1000_SHP/NP_S1000_SHP/S1000_Vann_f.shp" \
     200 400 700 1000
+  rm -f "$work/terreng-svalbard-elver-full.geojson"
+  ogr2ogr -f GeoJSON -t_srs "$(projeksjon svalbard)" -dim XY "$work/terreng-svalbard-elver-full.geojson" \
+    "$np/NP_S1000_SHP/NP_S1000_SHP/S1000_Vann_l.shp" -select OBJTYPE -where "OBJTYPE = 'ElvBekk'"
+  elvelag svalbard "$work/terreng-svalbard-elver-full.geojson" 200 20
   terreng_polarkart jan-mayen "$np/J50_SHP/J50_SHP/J50_Isbreer_f.shp" \
     "$np/J50_SHP/J50_SHP/J50_TekniskSituasjon_l.shp" 200 60 20 5 \
+    "$np/J50_SHP/J50_SHP/J50_Vann_f.shp" \
     200 400 700 1000
 }
 
@@ -973,7 +1097,7 @@ terreng_usa() {
 # hovedveier: i denne målestokken dekker de landet og tar blikket fra havene,
 # så de vises bare når spilleren ber om alle veiene.
 terreng_hav() {
-  terreng_utsnitt verden "$work/hav-verden.topojson" 'kind=="context"' 0 3 \
+  terreng_utsnitt verden "$work/hav-verden.topojson" 'kind=="context"' 0 3 3 \
     12000 500 500 1000 2000 4000
 }
 

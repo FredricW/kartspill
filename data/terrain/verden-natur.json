@@ -11,7 +11,7 @@
       "url": "https://doi.org/10.25921/fd45-gt74"
     },
     {
-      "name": "Natural Earth 5.1.2 (tettbebyggelse og veier)",
+      "name": "Natural Earth 5.1.2 (innsjøer, elver, tettbebyggelse og veier)",
       "license": "Fritt",
       "attribution": "Made with Natural Earth",
       "url": "https://www.naturalearthdata.com/"
@@ -22,6 +22,7 @@
       "maps": ["verden-natur/verden"],
       "unit": 500.0,
       "layers": ".cache/work/terreng-verden.geojson",
+      "rivers": ".cache/work/terreng-verden-elver.geojson",
       "roads": ".cache/work/terreng-verden-veier.geojson"
     }
   ]

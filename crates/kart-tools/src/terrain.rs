@@ -1,5 +1,5 @@
 //! Bygger terrenglag fra GeoJSON-en `tools/pipeline/build.sh terreng` skriver
-//! og en definisjon i `data/terrain`. Flatene, veiene, jernbanen og
+//! og en definisjon i `data/terrain`. Flatene, elvene, veiene, jernbanen og
 //! kraftnettet i et utsnitt ligger i hver sin fil.
 
 use anyhow::{Context, Result, bail, ensure};
@@ -45,6 +45,7 @@ pub fn build(definition_path: &str, out_path: &str) -> Result<()> {
                     LayerKind::Forest => "skog".to_string(),
                     LayerKind::Urban => "tettbebyggelse".to_string(),
                     LayerKind::Ice => "isbreer".to_string(),
+                    LayerKind::Lake => "innsjøer".to_string(),
                 },
                 stats.polygons,
                 layer.vertices.len() / 2,
@@ -64,11 +65,13 @@ pub fn build(definition_path: &str, out_path: &str) -> Result<()> {
             elevations.is_sorted_by(|lower, higher| lower >= higher),
             "høydelagene i {path} blir ikke mindre med høyden"
         );
-        // Veiene, jernbanen og kraftnettet er valgfrie. Et utsnitt uten dem
-        // har bare flater. Det som kommer sist, tegnes øverst.
+        // Elvene, veiene, jernbanen og kraftnettet er valgfrie. Et utsnitt
+        // uten dem har bare flater. Det som kommer sist, tegnes øverst, så en
+        // vei går over elva den krysser.
         let mut roads = Vec::new();
         for (key, what, classes) in [
-            ("roads", "veier", &[RoadClass::Minor, RoadClass::Main][..]),
+            ("rivers", "elver", &[RoadClass::River][..]),
+            ("roads", "veier", &[RoadClass::Minor, RoadClass::Main]),
             ("rails", "jernbane", &[RoadClass::Rail]),
             ("power", "kraftnett", &[RoadClass::Power]),
         ] {
@@ -96,6 +99,7 @@ pub fn build(definition_path: &str, out_path: &str) -> Result<()> {
                     RoadClass::Minor => "mindre veier",
                     RoadClass::Rail => "jernbane",
                     RoadClass::Power => "kraftnett",
+                    RoadClass::River => "elver",
                 },
                 layer.lines.len(),
                 layer.vertices.len() / 2,
@@ -164,7 +168,7 @@ struct LayerStats {
 }
 
 /// Ett lag per slag i samlingen: høydelagene nedenfra og opp, så isbreer,
-/// skog og tettbebyggelse. Det er rekkefølgen de tegnes i.
+/// skog, tettbebyggelse og innsjøer. Det er rekkefølgen de tegnes i.
 fn build_layers(collection: &Value, unit: f32) -> Result<Vec<(Layer, LayerStats)>> {
     let mut polygons: BTreeMap<(u8, u16), Vec<&Value>> = BTreeMap::new();
     for feature in collection["features"].as_array().into_iter().flatten() {
@@ -178,6 +182,7 @@ fn build_layers(collection: &Value, unit: f32) -> Result<Vec<(Layer, LayerStats)
             Some("ice") => (1, 0),
             Some("forest") => (2, 0),
             Some("urban") => (3, 0),
+            Some("lake") => (4, 0),
             other => bail!("ukjent lag {other:?}"),
         };
         let geometry = &feature["geometry"];
@@ -201,7 +206,8 @@ fn build_layers(collection: &Value, unit: f32) -> Result<Vec<(Layer, LayerStats)
             0 => LayerKind::Elevation(min),
             1 => LayerKind::Ice,
             2 => LayerKind::Forest,
-            _ => LayerKind::Urban,
+            3 => LayerKind::Urban,
+            _ => LayerKind::Lake,
         };
         let mut vertices: Vec<[f32; 2]> = Vec::new();
         let mut indices: Vec<u32> = Vec::new();
@@ -264,17 +270,18 @@ fn build_layers(collection: &Value, unit: f32) -> Result<Vec<(Layer, LayerStats)
     Ok(layers)
 }
 
-/// Ett lag per klasse i samlingen, med lengden i kartenheter: de mindre
-/// veiene først, så hovedveiene, jernbanen og kraftnettet. Det er rekkefølgen
-/// de tegnes i.
+/// Ett lag per klasse i samlingen, med lengden i kartenheter: elvene først, så
+/// de mindre veiene, hovedveiene, jernbanen og kraftnettet. Det er
+/// rekkefølgen de tegnes i.
 fn build_roads(collection: &Value, unit: f32) -> Result<Vec<(RoadLayer, f64)>> {
     let mut lines: BTreeMap<u8, Vec<&Value>> = BTreeMap::new();
     for feature in collection["features"].as_array().into_iter().flatten() {
         let rank = match feature["properties"]["road"].as_str() {
-            Some("minor") => 0,
-            Some("main") => 1,
-            Some("rail") => 2,
-            Some("power") => 3,
+            Some("river") => 0,
+            Some("minor") => 1,
+            Some("main") => 2,
+            Some("rail") => 3,
+            Some("power") => 4,
             other => bail!("ukjent veiklasse {other:?}"),
         };
         let geometry = &feature["geometry"];
@@ -321,9 +328,10 @@ fn build_roads(collection: &Value, unit: f32) -> Result<Vec<(RoadLayer, f64)>> {
         layers.push((
             RoadLayer {
                 class: match rank {
-                    0 => RoadClass::Minor,
-                    1 => RoadClass::Main,
-                    2 => RoadClass::Rail,
+                    0 => RoadClass::River,
+                    1 => RoadClass::Minor,
+                    2 => RoadClass::Main,
+                    3 => RoadClass::Rail,
                     _ => RoadClass::Power,
                 },
                 vertices: encode_points(&vertices, unit),
@@ -417,6 +425,7 @@ mod tests {
     #[test]
     fn layers_come_in_drawing_order() {
         let collection = collection(serde_json::json!([
+            square("lake", None, 0.0, 50.0),
             square("urban", None, 0.0, 100.0),
             square("elevation", Some(1200), 0.0, 200.0),
             square("forest", None, 0.0, 300.0),
@@ -431,6 +440,7 @@ mod tests {
                 LayerKind::Elevation(1200),
                 LayerKind::Forest,
                 LayerKind::Urban,
+                LayerKind::Lake,
             ]
         );
         assert_eq!(layers[0].1.area, 400.0 * 400.0);
@@ -541,17 +551,23 @@ mod tests {
     }
 
     #[test]
-    fn the_railway_is_drawn_above_the_roads() {
+    fn the_railway_is_drawn_above_the_roads_and_the_rivers_below() {
         let lines = collection(serde_json::json!([
             road("rail", "LineString", serde_json::json!([[0, 0], [0, 50]])),
             road("main", "LineString", serde_json::json!([[0, 0], [50, 0]])),
             road("minor", "LineString", serde_json::json!([[0, 0], [50, 50]])),
+            road("river", "LineString", serde_json::json!([[0, 50], [50, 0]])),
         ]));
         let lines = build_roads(&lines, 10.0).unwrap();
         let classes: Vec<RoadClass> = lines.iter().map(|(layer, _)| layer.class).collect();
         assert_eq!(
             classes,
-            [RoadClass::Minor, RoadClass::Main, RoadClass::Rail]
+            [
+                RoadClass::River,
+                RoadClass::Minor,
+                RoadClass::Main,
+                RoadClass::Rail
+            ]
         );
     }
 

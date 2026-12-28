@@ -11,7 +11,7 @@
       "url": "https://doi.org/10.25921/fd45-gt74"
     },
     {
-      "name": "Natural Earth 5.1.2 (tettbebyggelse og veier)",
+      "name": "Natural Earth 5.1.2 (innsjøer, elver, tettbebyggelse og veier)",
       "license": "Fritt",
       "attribution": "Made with Natural Earth",
       "url": "https://www.naturalearthdata.com/"
@@ -22,6 +22,7 @@
       "maps": ["usa/usa"],
       "unit": 200.0,
       "layers": ".cache/work/terreng-usa.geojson",
+      "rivers": ".cache/work/terreng-usa-elver.geojson",
       "roads": ".cache/work/terreng-usa-veier.geojson"
     }
   ]

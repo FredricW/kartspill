@@ -47,7 +47,7 @@ Bestillingen åpner for flere lesninger. Planen bygger på disse, og de er billi
 - Android og Windows. Arkitekturen stenger dem ikke ute.
 - Kontoer, synkronisering, flerspiller og telemetri.
 - Nedlasting av nye kartpakker over nett. Formatet tillater det senere.
-- Gatekart og bildefliser. Terreng finnes bare som noen få grove lag for høyde, skog og tettbebyggelse, og veiene som streker (kapittel 8).
+- Gatekart og bildefliser. Terreng finnes bare som noen få grove lag for høyde, skog, tettbebyggelse og innsjøer, og elvene og veiene som streker (kapittel 8).
 - Spilling med skjermleser.
 
 ## 3. Teknologivalg
@@ -237,6 +237,7 @@ Oppskrifter finnes bare i pipelinen. Appen leser alltid komplette kartpakker.
 | Kystlinje og hav | Kartverket, N250 og N1000 Kartdata | Åpne data | N1000 har lagene `N1000_Arealdekke_omrade`, `N1000_Arealdekke_grense` og `N1000_AdministrativeOmråder_omrade`. Bare FGDB, GML, PostGIS og SOSI. |
 | Numre, navn og endringer over tid | SSB Klass, klassifikasjon 131 og 104 | SSBs vilkår, bekreftes i Fase 1 | API-et gir alle utgaver med gyldighetsdato og en endringstabell mellom to datoer. |
 | Landegrenser | Natural Earth 5.1.2, 1:10 mill. | Fritt, ingen vilkår | Siste utgivelse er fra mai 2022. |
+| Innsjøer og elver på kartene | Innsjøer fra N1000 og N250 (Kartverket) og elver fra ELVIS (NVE) i Norge, Norsk Polarinstitutt for Svalbard og Jan Mayen, og Natural Earth ellers | CC BY 4.0, NLOD og fritt | Lagt til 2026-12-28 som terrenglag. Se `data/terrain/POLICY-terreng.md`. |
 | Delstatene i USA | Natural Earth 5.1.2, 1:10 mill., delstater og provinser uten de store innsjøene, og folketall fra U.S. Census Bureau | Fritt, ingen vilkår | Lagt til 2026-12-13. 50 delstater og Washington D.C. Laget har første forvaltningsnivå i alle land. Folketallet er anslaget per 1. juli 2025. |
 | Hav | Natural Earth 5.1.2, `ne_10m_geography_marine_polys`, og navn fra Wikidata | Fritt og CC0 | Lagt til 2026-12-13. 306 flater som dekker alt hav uten overlapp, fra verdenshavene ned til enkeltfjorder. 271 av dem peker til Wikidata. Kartet har 63 av dem som enheter. |
 | Høyde | ETOPO 2022 fra NOAA, 60 og 15 buesekunder | Fritt, ber om å bli sitert | Lagt til 2026-12-07. Én fil for hele verden og fire ruter over Norge. |
@@ -385,7 +386,7 @@ Mål for størrelse: høyst 8 MB per kartpakke. Trekantene er den største delen
 
 ### Terrenglag
 
-Høyde, isbreer, skog og tettbebyggelse tegnes oppå flatene som hjelp til å kjenne seg igjen, og veiene, jernbanen og kraftnettet som streker oppå dem igjen. De ligger i egne filer i `assets/terrain`, med samme oppbygning som en kartpakke: et hode, og innholdet serialisert med postcard.
+Høyde, isbreer, skog, tettbebyggelse og innsjøer tegnes oppå flatene som hjelp til å kjenne seg igjen, og elvene, veiene, jernbanen og kraftnettet som streker oppå dem igjen. De ligger i egne filer i `assets/terrain`, med samme oppbygning som en kartpakke: et hode, og innholdet serialisert med postcard.
 
 ```rust
 pub struct Terrain {
@@ -398,17 +399,17 @@ pub struct Region {
     pub maps: Vec<String>,       // kartene lagene passer til, som `datasett/kart`
     pub unit: f32,
     pub layers: Vec<Layer>,      // i den rekkefølgen de tegnes
-    pub roads: Vec<RoadLayer>,   // de minste veiene først, så jernbanen og kraftnettet
+    pub roads: Vec<RoadLayer>,   // elvene først, så veiene, jernbanen og kraftnettet
 }
 
 pub struct Layer {
-    pub kind: LayerKind,         // Elevation(meter), Forest, Urban eller Ice
+    pub kind: LayerKind,         // Elevation(meter), Forest, Urban, Ice eller Lake
     pub vertices: Vec<i32>,      // x og y, delta-kodet
     pub triangles: Vec<i32>,     // indekser, delta-kodet
 }
 
 pub struct RoadLayer {
-    pub class: RoadClass,        // Main, Minor eller Rail
+    pub class: RoadClass,        // Main, Minor, Rail, Power eller River
     pub vertices: Vec<i32>,      // x og y, delta-kodet
     pub lines: Vec<u32>,         // antall punkter i hver vei
 }
@@ -421,6 +422,7 @@ pub struct RoadLayer {
 - **Isbreer er et eget slag lag.** Det kom til med Svalbard og står sist i `LayerKind`, så filene som fantes fra før leses uendret og formatversjonen er den samme.
 - **Veiene har to klasser.** Spilleren velger mellom ingen veier, hovedveiene og alle. Hovedveiene er forvalgt, for de er nok til å kjenne seg igjen og lar kartet være enkelt. Veinettet til veimodusen ligger for seg i kartpakken, for det må henge sammen og ha ferjene med. Veiene her er bare til å se på, og er forenklet mer.
 - **Jernbanen er en tredje klasse streker.** Den tegnes med sviller på tvers, så den skiller seg fra veiene på formen og ikke bare på fargen. Svillene ligger fast på kartet, og avstanden mellom dem dobles og halveres med målestokken (`kart_render::Ties`). Den har sin egen bryter og er slått av til vanlig. Brett som spør om stasjoner viser den uansett, for stasjonene ligger langs den. Stasjonene selv er steder i kartpakken.
+- **Innsjøene og elvene er på til vanlig, med hver sin bryter.** Innsjøene er et lag flater (`LayerKind::Lake`) over de andre, og elvene en klasse streker (`RoadClass::River`) under veiene. De har samme dekkende farge. Et brett som spør om innsjøer viser ikke laget (`Layers::on_board`), for der er innsjøene flatene det spørres om.
 
 Valgene i dataene står i `data/terrain/POLICY-terreng.md`.
 
@@ -531,7 +533,7 @@ impl Session {
 
 ### Slik tegnes kartet
 
-Rekkefølgen er hav, omgivelser, flater, terrenglag, veier, indre grenser, kyst og ytre grenser, ringer og nåler. Grensesnittet og etiketter tegnes av egui oppå.
+Rekkefølgen er hav, omgivelser, flater, terrenglag, elver, veier, indre grenser, kyst og ytre grenser, ringer og nåler. Grensesnittet og etiketter tegnes av egui oppå.
 
 | Del | Teknikk |
 | --- | --- |

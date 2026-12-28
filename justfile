@@ -26,7 +26,7 @@ check:
     cargo check -p kart-app --target aarch64-apple-ios
 
 # Valg kommer etter bildefilen: `--theme light|dark` gir spillets farger,
-# `--layers elevation,ice,forest,urban,roads` tegner terrenglag (`all-roads` gir
+# `--layers elevation,ice,forest,urban,lakes,rivers,roads` tegner terrenglag (`all-roads` gir
 # alle veiene og ikke bare hovedveiene), og `--zoom 4 --at 0.2,0.8` går
 # nærmere et sted på brettet.
 [doc("Tegner et brett til bilde uten skjerm og måler GPU-tid.")]
@@ -57,10 +57,12 @@ icons:
 # Høydemodellen ETOPO 2022 er rundt 600 MB av kildene og N250 rundt 300 MB.
 # Kartdataene fra Norsk Polarinstitutt er rundt 75 MB, og det meste er kartet
 # i 1:250 000, som bare høydepunktene og veiene brukes fra.
+# Elvene fra NVE hentes to ganger: de største i hele landet, og alle
+# hovedelvene i vassdragsområdene bykartene ligger i.
 # Rutedataene fra Entur er 110 MB og pakkes ut til 1 GB.
 [doc("Henter kildedataene til .cache/sources. Trengs bare når kartdata skal bygges.")]
 data-fetch:
-    mkdir -p .cache/sources/ne .cache/sources/ne_admin1_lakes .cache/sources/census .cache/sources/ne_places .cache/sources/ne_urban .cache/sources/ne_roads .cache/sources/ne_marine .cache/sources/stedsnavn .cache/sources/fjordkatalogen .cache/sources/etopo .cache/sources/grunnkretser .cache/sources/n250 .cache/sources/banenettverk .cache/sources/entur .cache/sources/npolar .cache/sources/nve
+    mkdir -p .cache/sources/ne .cache/sources/ne_admin1_lakes .cache/sources/census .cache/sources/ne_places .cache/sources/ne_urban .cache/sources/ne_roads .cache/sources/ne_marine .cache/sources/ne_lakes .cache/sources/ne_rivers .cache/sources/stedsnavn .cache/sources/fjordkatalogen .cache/sources/etopo .cache/sources/grunnkretser .cache/sources/n250 .cache/sources/banenettverk .cache/sources/entur .cache/sources/npolar .cache/sources/nve
     cd .cache/sources && curl -sSf -o n1000.zip https://nedlasting.geonorge.no/geonorge/Basisdata/N1000Kartdata/FGDB/Basisdata_0000_Norge_25833_N1000Kartdata_FGDB.zip && unzip -o -q n1000.zip
     cd .cache/sources && curl -sSf -o stedsnavn.zip https://nedlasting.geonorge.no/geonorge/Basisdata/Stedsnavn/FGDB/Basisdata_0000_Norge_25833_Stedsnavn_FGDB.zip && unzip -o -q stedsnavn.zip -d stedsnavn
     cd .cache/sources && curl -sSf -o grunnkretser.zip https://nedlasting.geonorge.no/geonorge/Basisdata/Grunnkretser/FGDB/Basisdata_0000_Norge_25833_Grunnkretser_FGDB.zip && unzip -o -q grunnkretser.zip -d grunnkretser
@@ -72,6 +74,8 @@ data-fetch:
     cd .cache/sources/nve && curl -sSf -o vindkraft.json 'https://kart.nve.no/enterprise/rest/services/Vindkraft2/MapServer/0/query?where=1%3D1&outFields=*&outSR=25833&orderByFields=objectid&f=json'
     cd .cache/sources/nve && curl -sSf -o transmisjonsnett.json 'https://kart.nve.no/enterprise/rest/services/Nettanlegg5/MapServer/0/query?where=1%3D1&outFields=*&outSR=25833&orderByFields=objectid&f=json'
     cd .cache/sources/nve && curl -sSf -o sjokabler.json 'https://kart.nve.no/enterprise/rest/services/Nettanlegg5/MapServer/2/query?where=1%3D1&outFields=*&outSR=25833&orderByFields=objectid&f=json'
+    cd .cache/sources/nve && curl -sSf -o hovedelver.json 'https://kart.nve.no/enterprise/rest/services/Elvenett1/MapServer/0/query?where=1%3D1&outFields=*&outSR=25833&orderByFields=objectid&maxAllowableOffset=20&f=json'
+    cd .cache/sources/nve && curl -sSf -o byelver.json 'https://kart.nve.no/enterprise/rest/services/Elvenett1/MapServer/1/query?where=vassdragsomradenr+IN+(%27002%27,%27005%27,%27006%27,%27007%27,%27008%27,%27028%27,%27055%27,%27056%27,%27060%27,%27061%27,%27101%27)&outFields=*&outSR=25833&orderByFields=objectid&maxAllowableOffset=2&f=json'
     cd .cache/sources/npolar && curl -sSf -o NP_S1000_SHP.zip https://api.npolar.no/dataset/63730e2e-b7a6-4d14-b341-c661ccdc5254/attachment/776d4f50-ce52-43fa-89bc-a6477c773205/_blob && unzip -o -q NP_S1000_SHP.zip -d NP_S1000_SHP
     cd .cache/sources/npolar && curl -sSf -o S250_SHP.zip https://api.npolar.no/dataset/a23acc28-288b-49ba-ac6d-025d1fdee246/attachment/663eeae6-67ae-4c7f-a4ff-3d1fc8930efb/_blob && unzip -o -q S250_SHP.zip 'S250_SHP/S250_Hoydepunkt_p.*' 'S250_SHP/S250_TekniskSituasjon_l.*' -d S250_SHP
     cd .cache/sources/npolar && curl -sSf -o J50_SHP.zip https://api.npolar.no/dataset/3d1b17f3-a22e-478e-8e5d-4a1118a1e8b0/attachment/e7722be4-0734-4a1d-95f1-064d99d8dbf9/_blob && unzip -o -q J50_SHP.zip -d J50_SHP
@@ -85,6 +89,8 @@ data-fetch:
     cd .cache/sources && curl -sSf -o ne_urban.zip https://naciscdn.org/naturalearth/10m/cultural/ne_10m_urban_areas.zip && unzip -o -q ne_urban.zip -d ne_urban
     cd .cache/sources && curl -sSf -o ne_roads.zip https://naciscdn.org/naturalearth/10m/cultural/ne_10m_roads.zip && unzip -o -q ne_roads.zip -d ne_roads
     cd .cache/sources && curl -sSf -o ne_marine.zip https://naciscdn.org/naturalearth/10m/physical/ne_10m_geography_marine_polys.zip && unzip -o -q ne_marine.zip -d ne_marine
+    cd .cache/sources && curl -sSf -o ne_lakes.zip https://naciscdn.org/naturalearth/10m/physical/ne_10m_lakes.zip && unzip -o -q ne_lakes.zip -d ne_lakes
+    cd .cache/sources && curl -sSf -o ne_rivers.zip https://naciscdn.org/naturalearth/10m/physical/ne_10m_rivers_lake_centerlines.zip && unzip -o -q ne_rivers.zip -d ne_rivers
     cd .cache/sources/etopo && curl -sSf -O https://www.ngdc.noaa.gov/mgg/global/relief/ETOPO2022/data/60s/60s_surface_elev_gtif/ETOPO_2022_v1_60s_N90W180_surface.tif
     cd .cache/sources/etopo && for tile in N60E000 N75E000 N75E015 N75E030 N75W015 N90E000 N90E015 N90E030; do curl -sSf -O "https://www.ngdc.noaa.gov/mgg/global/relief/ETOPO2022/data/15s/15s_surface_elev_gtif/ETOPO_2022_v1_15s_${tile}_surface.tif"; done
     cd .cache/sources && curl -sSf -o cldr_nb.json https://raw.githubusercontent.com/unicode-org/cldr-json/main/cldr-json/cldr-localenames-full/main/nb/territories.json
