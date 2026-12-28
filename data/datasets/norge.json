@@ -168,6 +168,20 @@
       }
     },
     {
+      "id": "mindre-steder-i",
+      "name": {
+        "nb": "Mindre steder i {}",
+        "en": "Smaller places in {}"
+      },
+      "level": "sted",
+      "theme": "mindre",
+      "per_parent": true,
+      "group": {
+        "nb": "Mindre steder per fylke",
+        "en": "Smaller places by county"
+      }
+    },
+    {
       "id": "fjell-hoyeste",
       "name": {
         "nb": "Høye fjell",

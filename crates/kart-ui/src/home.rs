@@ -26,7 +26,8 @@ pub(crate) enum Theme {
     CountyArms,
     /// Kommunene, spurt etter med våpenet.
     MunicipalityArms,
-    /// Byene i hele landet, og byene og tettstedene i hvert fylke.
+    /// Byene i hele landet, og byene, tettstedene og de mindre stedene i
+    /// hvert fylke.
     Towns,
     /// Bydelene i de største byene, med ett kart per by.
     Districts,
@@ -347,7 +348,7 @@ impl App {
             Theme::Stations => lang.pick("stasjoner", "stations"),
             Theme::Power => lang.pick("kraftverk", "power plants"),
             Theme::Districts if own_areas(board) => lang.pick("områder", "areas"),
-            // Brettene per fylke har tettstedene også.
+            // Brettene per fylke har tettsteder og bygder også.
             Theme::Towns if level.id == crate::PLACE_LEVEL => lang.pick("steder", "places"),
             Theme::Towns => lang.pick("byer", "towns"),
             _ => theme.noun(lang),
@@ -986,34 +987,39 @@ mod tests {
         assert_eq!(boards, 3);
     }
 
-    /// Hvert fylke har et brett med byene og tettstedene, uten de mindre
-    /// stedene og severdighetene som bare er stopp langs veiene. Oslo har
-    /// bare én by. Navnene er ulike, så det går fram hvilket sted det
-    /// spørres om.
+    /// Hvert fylke har et brett med byene og tettstedene og et med de best
+    /// kjente av de mindre stedene. Oslo har for få til begge. Navnene er
+    /// ulike, så det går fram hvilket sted det spørres om.
     #[test]
-    fn every_county_but_oslo_has_a_board_of_places() {
+    fn every_county_but_oslo_has_two_boards_of_places() {
         let path = concat!(
             env!("CARGO_MANIFEST_DIR"),
             "/../../assets/packs/norge-2026.kartpack"
         );
         let pack = Pack::decode(&std::fs::read(path).unwrap()).unwrap();
-        let mut boards = 0;
+        let (mut towns, mut smaller) = (0, 0);
         for board in &pack.boards {
             let level = &pack.levels[board.level as usize];
             if level.id != crate::PLACE_LEVEL {
                 continue;
             }
-            boards += 1;
             assert_eq!(Theme::of(&pack, board), Some(Theme::Towns));
-            assert!(board.features.len() >= 20, "{} er for lite", board.id);
+            assert!(board.features.len() >= 10, "{} er for lite", board.id);
             let places = board.features.iter().map(|&i| &level.features[i as usize]);
-            assert!(places.clone().all(crate::is_town), "{}", board.id);
+            if board.id.starts_with("mindre-") {
+                smaller += 1;
+                let mut known = places.clone().map(|place| place.facts.known);
+                assert!(known.all(|known| known >= Some(8)), "{}", board.id);
+            } else {
+                towns += 1;
+                assert!(places.clone().all(crate::is_town), "{}", board.id);
+            }
             let mut names: Vec<_> = places.map(|place| &place.names.nb).collect();
             names.sort();
             names.dedup();
             assert_eq!(names.len(), board.features.len(), "{}", board.id);
         }
-        assert_eq!(boards, 14);
+        assert_eq!((towns, smaller), (14, 14));
     }
 
     /// Brettet med delstatene spør om de 50. Washington D.C. tegnes, men er

@@ -5,7 +5,8 @@
     punkter.py byer          byene i N1000 + steder fra Kartverkets stedsnavn
     punkter.py steder        byene og tettstedene i N1000, til brettene per
                              fylke og veimodusen, og mindre steder fra
-                             Kartverkets stedsnavn, bare til veimodusen
+                             Kartverkets stedsnavn. De best kjente av dem er
+                             også på brettene per fylke
 
 Svar fra nettet lagres i .cache/sources, så neste bygg ikke trenger nett.
 Kjøres fra roten av repoet, etter at build.sh har skrevet råfilene.
@@ -13,6 +14,7 @@ Kjøres fra roten av repoet, etter at build.sh har skrevet råfilene.
 
 import csv
 import json
+import math
 import sys
 import urllib.parse
 import urllib.request
@@ -29,9 +31,14 @@ MOST_ARTICLES = 20
 KNOWN_TOWN = 5
 KNOWN_N1000 = 5
 AGENT = {"User-Agent": "stedsans-pipeline/1.0"}
-# Slaget til byene og tettstedene, som brettene per fylke spør om. De mindre
-# stedene har ikke noe slag.
+# Slagene brettene per fylke spør om: byene og tettstedene, og de mindre
+# stedene som er minst så kjent som WELL_KNOWN. Resten har ikke noe slag.
 TOWN = "tettsted"
+SMALL = "mindre"
+WELL_KNOWN = 8
+# To steder nærmere hverandre enn dette, i meter, er det samme stedet, som
+# Stjørdal og Stjørdalshalsen.
+SAME_SPOT = 1000
 
 
 def fetch_json(url):
@@ -231,19 +238,17 @@ def steder():
                 "rank": place["size"] + (10 if place["town"] else 0),
             }
         )
-    in_counties(points)
     if missing:
         print(f"uten sted i stedsnavnregisteret: {missing}", file=sys.stderr)
     small = smaller_places(located, kinds, set(places))
+    on_county_boards(points, small)
     print(f"{len(points)} byer og tettsteder, {len(small)} mindre steder")
     write_points(WORK / "norge-steder.geojson", points + small)
 
 
-def in_counties(points):
-    """Gir byene og tettstedene fylket de ligger i.
-
-    Heter to steder i et fylke det samme, får begge kommunen i navnet, for
-    ellers kan ikke spilleren vite hvilket det spørres om."""
+def municipality_finder():
+    """Gir en funksjon som finner kommunen et sted ligger i, eller `None`.
+    Kommuneflatene går ut i sjøen, så et sted i fjæra er også inni."""
     areas = []
     for unit in json.loads((WORK / "n1000_admin.geojson").read_text())["features"]:
         shape = unit["geometry"]
@@ -253,25 +258,57 @@ def in_counties(points):
             box = (min(xs), min(ys), max(xs), max(ys))
             areas.append((box, polygon, unit["properties"]))
 
-    named = {}
-    for point in points:
-        x, y = point["at"]
+    def find(at):
+        x, y = at
         for (west, south, east, north), polygon, unit in areas:
-            # Kommuneflatene går ut i sjøen, så et sted i fjæra er også inni.
-            if west <= x <= east and south <= y <= north and inside(point["at"], polygon):
-                point["theme"] = TOWN
-                point["parent"] = unit["fylkesnummer"]
-                same = named.setdefault((point["parent"], point["name_nb"].lower()), [])
-                same.append((point, unit["kommunenavn"]))
-                break
-        else:
-            sys.exit(f"{point['name_nb']} ligger ikke i noe fylke")
-    for same in named.values():
-        if len(same) == 1:
+            if west <= x <= east and south <= y <= north and inside(at, polygon):
+                return unit
+        return None
+
+    return find
+
+
+def on_county_boards(towns, small):
+    """Velger stedene brettene per fylke spør om, og gir dem slaget og fylket:
+    alle byene og tettstedene, og de best kjente av de mindre stedene."""
+    find = municipality_finder()
+    chosen = []
+    for town in towns:
+        unit = find(town["at"])
+        if unit is None:
+            sys.exit(f"{town['name_nb']} ligger ikke i noe fylke")
+        chosen.append((town, unit, TOWN))
+    # De best kjente først, så det er de som er med når to er samme sted.
+    for place in sorted(small, key=lambda place: (-place["known"], place["code"])):
+        if place["known"] < WELL_KNOWN:
+            break
+        unit = find(place["at"])
+        if unit is None:
+            continue  # stedet ligger i et annet land
+        same = [other for other, *_ in chosen if math.dist(place["at"], other["at"]) < SAME_SPOT]
+        if same:
+            print(f"  samme sted: {place['name_nb']} og {same[0]['name_nb']}")
             continue
-        if len({municipality for _, municipality in same}) < len(same):
-            sys.exit(f"to steder i samme kommune heter {same[0][0]['name_nb']}")
-        for point, municipality in same:
+        chosen.append((place, unit, SMALL))
+
+    named = {}
+    for point, unit, kind in chosen:
+        point["theme"] = kind
+        point["parent"] = unit["fylkesnummer"]
+        same = named.setdefault((point["parent"], point["name_nb"].lower()), [])
+        same.append((point, unit["kommunenavn"], kind))
+    for same in named.values():
+        # Heter to steder i et fylke det samme, må spilleren få vite hvilket
+        # det spørres om. Et navn bare én by har, er byens.
+        towns_named = sum(kind == TOWN for *_, kind in same)
+        renamed = [
+            (point, municipality)
+            for point, municipality, kind in same
+            if len(same) > 1 and not (kind == TOWN and towns_named == 1)
+        ]
+        if len({municipality for _, municipality in renamed}) < len(renamed):
+            sys.exit(f"to steder i samme kommune heter {renamed[0][0]['name_nb']}")
+        for point, municipality in renamed:
             name = point["name_nb"]
             point["alt"] = "|".join(filter(None, [name, point["alt"]]))
             point["name_nb"] = point["name_en"] = f"{name} ({municipality})"
