@@ -998,6 +998,12 @@ fakta() {
       -filter '!!code && !!fylkesnavn' \
       -o "$work/natur-$kind-fylker.csv"
   done
+  # Tettstedene til SSB, som gir byene og stedene folketallet. Flatene følger
+  # hver bygning, så de forenkles til ti meter.
+  rm -f "$work/ssb-tettsteder.geojson"
+  ogr2ogr -f GeoJSON "$work/ssb-tettsteder.geojson" "$(ls -d "$src"/tettsteder/*.gdb)" tettsted \
+    -select tettstednummer,tettstednavn -simplify 10 -lco COORDINATE_PRECISION=0 \
+    --config OGR_ORGANIZE_POLYGONS ONLY_CCW
   (cd "$root" && tools/pipeline/fakta.py norge && tools/pipeline/fakta.py natur && tools/pipeline/fakta.py verden)
 }
 

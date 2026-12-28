@@ -15,6 +15,15 @@ Temaet «Byer og steder» har to brett med byene i hele landet, og to brett per 
 
 Resten av de mindre stedene er bare stopp langs veiene og har ikke `theme`.
 
+## Folketall
+
+Faktalinjen viser hvor mange som bor på stedet per 1. januar 2026. Tallet er fra tettstedene til SSB, som er flater rundt husene og ikke følger kommunegrensene. `tools/pipeline/tettsteder.py` finner tettstedet et sted hører til, og folketallet kommer fra tabell 14216.
+
+- **Tettstedet må være stedet.** Det er oppkalt etter det, også med litt annen skrivemåte (Verdal og Verdalsøra), eller stedet er det eneste i det (Lom ligger i tettstedet Fossbergom). 98 av 106 byer og de fleste tettstedene har et tall.
+- **Bare delen i samme kommune telles med.** Tettstedet Oslo går helt til Lillestrøm og Asker, og Stavanger/Sandnes er ett tettsted. Med delen i kommunen får Stavanger og Sandnes hvert sitt tall, og Oslo får 724 584 og ikke 1,1 millioner. Tallet kan derfor være lavere enn det SSB oppgir for hele tettstedet.
+- **Et sted som har vokst sammen med en større by, har ikke noe tall**, som Lillestrøm, Spjelkavik og Raufoss. SSB teller dem ikke for seg. Det gjelder også Orkanger, som er ett tettsted med Fannrem.
+- **Et sted uten tettsted har heller ikke noe tall.** SSB regner bare med tettsteder der det bor minst 200.
+
 ## Felles
 
 - **Oslo har ikke noe brett.** Der er det for få steder av begge slag. Bydelene ligger under «Bydeler».

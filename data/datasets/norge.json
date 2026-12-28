@@ -30,10 +30,16 @@
       "url": "https://www.kartverket.no/api-og-data/stedsnavndata"
     },
     {
-      "name": "Statistisk sentralbyrå (folketall og areal, tabell 07459 og 09280)",
+      "name": "Statistisk sentralbyrå (folketall og areal, tabell 07459, 09280 og 14216)",
       "license": "NLOD 2.0",
       "attribution": "© Statistisk sentralbyrå",
       "url": "https://www.ssb.no/statbank"
+    },
+    {
+      "name": "Tettsteder 2026 (stedene folketallet i byer og steder gjelder)",
+      "license": "NLOD",
+      "attribution": "© Statistisk sentralbyrå",
+      "url": "https://kartkatalog.geonorge.no/metadata/tettsteder/173f4a15-dead-4f82-b92e-f37396b72cea"
     },
     {
       "name": "Wikipedia og Wikidata (stedet til hendelser og severdigheter, og hvor kjent mindre steder er)",

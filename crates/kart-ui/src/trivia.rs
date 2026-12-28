@@ -487,6 +487,18 @@ mod tests {
         let mut places = board_on(crate::PLACE_LEVEL);
         let geiranger = named(&places, "Geiranger");
         assert!(!sights(&pack, &map, &places, geiranger).is_empty());
+        let said = |name: &str| {
+            line(&pack, &map, &places, named(&places, name), Lang::Nb).unwrap_or_default()
+        };
+        assert!(
+            said("Hellesylt").starts_with("243 innb."),
+            "{}",
+            said("Hellesylt")
+        );
+        // Tettstedet er delt mellom kommunene, og hver by får sin del.
+        assert!(said("Stavanger").starts_with("140\u{a0}797 innb."));
+        // Lillestrøm er vokst sammen med Oslo og har ikke noe eget tall.
+        assert!(!said("Lillestrøm").contains("innb."));
         places.section = Section::Route;
         assert!(sights(&pack, &map, &places, geiranger).is_empty());
 
