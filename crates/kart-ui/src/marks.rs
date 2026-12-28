@@ -41,9 +41,18 @@ const ASKED_SPEED: f32 = 0.8;
 /// i sekundet.
 const RING_DASHES: usize = 8;
 const RING_SPEED: f32 = 0.22;
-/// Sekundene mellom ringene som brer seg fra svaret spilleren ikke fant, og
-/// hvor lenge hver av dem varer.
+/// Bredden på strekene i ringen når kartet er zoomet ut og inn, og på kanten
+/// i kortfargen på hver side av dem. Kanten skiller ringen fra grensene og
+/// prikkene den går over.
+const RING_WIDTH: [f32; 2] = [2.0, 3.0];
+const RING_CASING: f32 = 1.5;
+/// Hvor mye av kartet innenfor ringen som dekkes, så prikken står fram også
+/// når andre prikker ligger tett inntil. Det gjelder når kartet er zoomet inn.
+const RING_COVER: f32 = 0.6;
+/// Sekundene mellom ringene som brer seg fra svaret spilleren ikke fant og
+/// fra stedet det spørres om, og hvor lenge hver av dem varer.
 const SONAR_EVERY: f32 = 1.7;
+const ASKED_SONAR_EVERY: f32 = 2.4;
 const SONAR: f32 = 1.0;
 /// Sekundene kortet med svarene rører seg etter et svar.
 const NUDGE: f32 = 0.34;
@@ -105,6 +114,9 @@ pub(crate) struct Marks {
     revealed: Option<(u32, f32)>,
     /// Forekomsten spilleren skal si navnet på.
     asked: Option<(u32, f32)>,
+    /// Hvor mye prikken til det siste svaret var vokst da svaret kom. Den kan ha
+    /// vært uthevet som spørsmål, og skal ikke hoppe i størrelse.
+    answered_from: f32,
     /// Det siste svaret, som kortet med svarene rører seg etter.
     nudge: Option<(Verdict, f32)>,
 }
@@ -128,11 +140,13 @@ impl Marks {
     }
 
     pub fn solve(&mut self, feature: u32) {
+        self.answered_from = self.grown(feature);
         self.solved = Some((feature, 0.0));
         self.nudge = Some((Verdict::Right, 0.0));
     }
 
     pub fn reveal(&mut self, feature: u32) {
+        self.answered_from = self.grown(feature);
         self.revealed = Some((feature, 0.0));
     }
 
@@ -246,6 +260,45 @@ impl Marks {
             }
             _ => 1.0,
         }
+    }
+
+    /// Hvor mye prikken til `feature` er vokst fordi den er uthevet, der 1 er
+    /// helt. Den vokser når den blir spurt om eller vist fram, og går tilbake
+    /// når spilleren har funnet den.
+    pub fn grown(&self, feature: u32) -> f32 {
+        let of = |mark: Option<(u32, f32)>| {
+            mark.filter(|(marked, _)| *marked == feature)
+                .map(|(_, age)| age)
+        };
+        let (from, to, t) = if let Some(age) = of(self.solved) {
+            (self.answered_from, 0.0, age / POP)
+        } else if let Some(age) = of(self.revealed) {
+            (self.answered_from, 1.0, age / TRACE)
+        } else if let Some(age) = of(self.asked) {
+            (0.0, 1.0, age / TRACE)
+        } else {
+            return 0.0;
+        };
+        from + (to - from) * ease_out(t)
+    }
+
+    /// Forekomsten som er markert på kartet, og hvorfor. Et riktig svar står
+    /// til neste spørsmål. `None` så lenge spilleren leter etter den, så det
+    /// som tegnes etter dette, røper ikke svaret.
+    pub fn marked(&self) -> Option<(u32, Emphasis)> {
+        let because = |mark: Option<(u32, f32)>, emphasis| mark.map(|(at, _)| (at, emphasis));
+        because(self.asked, Emphasis::Asked)
+            .or(because(self.revealed, Emphasis::Revealed))
+            .or(because(self.solved, Emphasis::Solved))
+    }
+
+    /// Om `feature` skal ligge øverst, så ingen prikk ved siden av dekker
+    /// den.
+    pub fn on_top(&self, feature: u32) -> bool {
+        [self.wrong, self.solved, self.revealed, self.asked]
+            .into_iter()
+            .flatten()
+            .any(|(marked, _)| marked == feature)
     }
 
     /// Hvordan streken til `feature` tegnes mens den er uthevet: den blusser
@@ -370,14 +423,17 @@ impl Marks {
     }
 
     /// Ringen som går rundt prikken til `feature` når den er uthevet, og
-    /// ringene som brer seg fra den når spilleren ikke fant den. Gir `false`
-    /// når forekomsten ikke er uthevet og skal ha ringen sin som før.
+    /// ringene som brer seg fra den. `near` er hvor langt kartet er zoomet
+    /// inn, fra 0 til 1: da er ringen tykkere, og kartet innenfor den dempes.
+    /// En liten flate ligger selv innenfor ringen, og har alltid 0. Gir
+    /// `false` når forekomsten ikke er uthevet og skal ha ringen sin som før.
     pub fn ring(
         &self,
         painter: &Painter,
         feature: u32,
         center: Pos2,
         radius: f32,
+        near: f32,
         palette: &Palette,
     ) -> bool {
         let (emphasis, age) = match (self.revealed, self.asked) {
@@ -385,27 +441,41 @@ impl Marks {
             (_, Some((asked, age))) if asked == feature => (Emphasis::Asked, age),
             _ => return false,
         };
-        let color = match emphasis {
-            Emphasis::Revealed => palette.bad,
-            _ => palette.accent,
+        let (color, every) = match emphasis {
+            Emphasis::Revealed => (palette.bad, SONAR_EVERY),
+            _ => (palette.spot, ASKED_SONAR_EVERY),
         };
-        if emphasis == Emphasis::Revealed {
-            let t = (age % SONAR_EVERY) / SONAR;
-            if t < 1.0 {
-                painter.circle_stroke(
-                    center,
-                    radius + 24.0 * ease_out(t),
-                    Stroke::new(1.6, color.gamma_multiply((1.0 - t) * (1.0 - t))),
-                );
-            }
+        let shown = ease_out(age / TRACE);
+        if near > 0.0 {
+            painter.circle_filled(
+                center,
+                radius,
+                palette.card.gamma_multiply(RING_COVER * near * shown),
+            );
+        }
+        let t = (age % every) / SONAR;
+        if t < 1.0 {
+            painter.circle_stroke(
+                center,
+                radius + 24.0 * ease_out(t),
+                Stroke::new(2.0, color.gamma_multiply((1.0 - t) * (1.0 - t))),
+            );
         }
         // Ringen kommer utenfra og legger seg rundt prikken.
-        let radius = radius + 9.0 * (1.0 - ease_out(age / TRACE));
+        let radius = radius + 9.0 * (1.0 - shown);
+        // egui legger streken utenfor radien.
+        let width = egui::lerp(RING_WIDTH[0]..=RING_WIDTH[1], near);
+        let casing = width + 2.0 * RING_CASING;
+        painter.circle_stroke(
+            center,
+            radius - casing / 2.0,
+            Stroke::new(casing, palette.card.gamma_multiply(shown)),
+        );
         dashed_ring(
             painter,
             center,
             radius,
-            Stroke::new(2.0, color),
+            Stroke::new(width, color),
             age * RING_SPEED,
         );
         true
@@ -496,6 +566,46 @@ mod tests {
         assert_eq!(marks.emphasis(), None);
         // Navnelappen har kommet fram, og blir stående.
         assert_eq!(marks.arrived(7), 1.0);
+    }
+
+    #[test]
+    fn a_marked_dot_is_larger_and_lies_on_top() {
+        let mut marks = Marks::default();
+        assert_eq!((marks.grown(5), marks.on_top(5)), (0.0, false));
+        marks.ask(Some(5));
+        marks.advance(TRACE);
+        assert_eq!((marks.grown(5), marks.on_top(5)), (1.0, true));
+        assert_eq!((marks.grown(6), marks.on_top(6)), (0.0, false));
+        // Svaret begynner der spørsmålet slapp, og prikken går rolig tilbake.
+        marks.solve(5);
+        marks.ask(None);
+        assert_eq!(marks.grown(5), 1.0);
+        marks.advance(POP);
+        assert_eq!((marks.grown(5), marks.on_top(5)), (0.0, true));
+        marks.next();
+        // Et sted som ikke var uthevet, vokser når det vises fram.
+        marks.reveal(6);
+        assert_eq!(marks.grown(6), 0.0);
+        marks.advance(TRACE);
+        assert_eq!(marks.grown(6), 1.0);
+    }
+
+    #[test]
+    fn a_place_is_marked_only_when_asked_about_or_answered() {
+        let mut marks = Marks::default();
+        // Et galt trykk røper ikke hvor stedet er.
+        marks.wrong(Some(1));
+        assert_eq!(marks.marked(), None);
+        marks.solve(2);
+        marks.advance(PULSE * 2.0);
+        assert_eq!(marks.marked(), Some((2, Emphasis::Solved)));
+        marks.next();
+        assert_eq!(marks.marked(), None);
+        marks.ask(Some(3));
+        assert_eq!(marks.marked(), Some((3, Emphasis::Asked)));
+        marks.reveal(3);
+        marks.ask(None);
+        assert_eq!(marks.marked(), Some((3, Emphasis::Revealed)));
     }
 
     #[test]

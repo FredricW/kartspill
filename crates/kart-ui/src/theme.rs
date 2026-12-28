@@ -62,6 +62,9 @@ pub struct Palette {
     pub on_accent: Color32,
     pub good: Color32,
     pub bad: Color32,
+    /// Prikken det spørres om, og ringen rundt den. Fargen er ikke brukt av
+    /// grensene, vannet eller svarene.
+    pub spot: Color32,
 
     /// Toner for ubesvarte flater. Naboer får ulik tone.
     pub tints: [[u8; 4]; 4],
@@ -136,6 +139,7 @@ pub static DARK: Palette = Palette {
     on_accent: rgb(0x0e1016),
     good: rgb(0x9ece6a),
     bad: rgb(0xf7768e),
+    spot: rgb(0xffd400),
     tints: [map(0x1d2a4a), map(0x33264f), map(0x17383f), map(0x3d3324)],
     context: map(0x11141b),
     outside_board: map(0x161922),
@@ -176,6 +180,7 @@ pub static LIGHT: Palette = Palette {
     on_accent: rgb(0xffffff),
     good: rgb(0x2f7d3a),
     bad: rgb(0xc23a50),
+    spot: rgb(0xe8590c),
     tints: [map(0xd9e4fb), map(0xe9dcf7), map(0xd3ece8), map(0xf6e8c9)],
     context: map(0xedeae3),
     outside_board: map(0xe6e3dc),
