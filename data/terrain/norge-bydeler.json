@@ -11,10 +11,16 @@
       "url": "https://doi.org/10.25921/fd45-gt74"
     },
     {
-      "name": "N250 Kartdata (skog, tettbebyggelse og veier)",
+      "name": "N250 Kartdata (innsjøer, skog, tettbebyggelse og veier)",
       "license": "CC BY 4.0",
       "attribution": "© Kartverket",
       "url": "https://kartkatalog.geonorge.no/metadata/n250-kartdata/442cae64-b447-478d-b384-545bc1d9ab48"
+    },
+    {
+      "name": "ELVIS hovedelver (elver)",
+      "license": "NLOD 1.0",
+      "attribution": "© NVE",
+      "url": "https://kartkatalog.geonorge.no/metadata/elvis-hovedelv/b2300e43-2a61-4e77-ab97-27567b2295e6"
     }
   ],
   "regions": [
@@ -22,24 +28,28 @@
       "maps": ["norge-bydeler/oslo", "norge-bydeler/oslo-2028"],
       "unit": 5.0,
       "layers": ".cache/work/terreng-bydeler-oslo.geojson",
+      "rivers": ".cache/work/terreng-bydeler-oslo-elver.geojson",
       "roads": ".cache/work/terreng-bydeler-oslo-veier.geojson"
     },
     {
       "maps": ["norge-bydeler/bergen"],
       "unit": 5.0,
       "layers": ".cache/work/terreng-bydeler-bergen.geojson",
+      "rivers": ".cache/work/terreng-bydeler-bergen-elver.geojson",
       "roads": ".cache/work/terreng-bydeler-bergen-veier.geojson"
     },
     {
       "maps": ["norge-bydeler/stavanger"],
       "unit": 5.0,
       "layers": ".cache/work/terreng-bydeler-stavanger.geojson",
+      "rivers": ".cache/work/terreng-bydeler-stavanger-elver.geojson",
       "roads": ".cache/work/terreng-bydeler-stavanger-veier.geojson"
     },
     {
       "maps": ["norge-bydeler/alesund"],
       "unit": 5.0,
       "layers": ".cache/work/terreng-bydeler-alesund.geojson",
+      "rivers": ".cache/work/terreng-bydeler-alesund-elver.geojson",
       "roads": ".cache/work/terreng-bydeler-alesund-veier.geojson"
     }
   ]

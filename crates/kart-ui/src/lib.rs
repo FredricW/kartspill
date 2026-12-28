@@ -110,6 +110,10 @@ pub struct Layers {
     pub ice: bool,
     pub forest: bool,
     pub urban: bool,
+    /// Innsjøene. Brett som spør om innsjøer viser dem ikke, for der er de
+    /// flatene spilleren skal finne.
+    pub lakes: bool,
+    pub rivers: bool,
     pub roads: Roads,
     /// Jernbanen. Brett som spør om stasjoner viser den uansett.
     pub rails: bool,
@@ -124,6 +128,8 @@ impl Default for Layers {
             ice: true,
             forest: false,
             urban: false,
+            lakes: true,
+            rivers: true,
             roads: Roads::default(),
             rails: false,
             power: false,
@@ -137,26 +143,36 @@ impl Layers {
             || self.ice
             || self.forest
             || self.urban
+            || self.lakes
+            || self.rivers
             || self.roads != Roads::Off
             || self.rails
             || self.power
     }
 
-    /// Om strekene i en klasse vises: veiene etter [`Roads`], og jernbanen
-    /// og kraftnettet hver for seg.
+    /// Om strekene i en klasse vises: veiene etter [`Roads`], og elvene,
+    /// jernbanen og kraftnettet hver for seg.
     pub fn shows(self, class: RoadClass) -> bool {
         match class {
             RoadClass::Rail => self.rails,
             RoadClass::Power => self.power,
+            RoadClass::River => self.rivers,
             class => self.roads.shows(class),
         }
     }
 
     /// Lagene et brett tegnes med. Et brett som spør om stasjoner viser
     /// alltid jernbanen, for stasjonene ligger langs den, og et brett som
-    /// spør om kraftverk viser kraftnettet.
+    /// spør om kraftverk viser kraftnettet. Et brett som spør om innsjøer
+    /// viser dem ikke som terreng: laget ville dekket flatene det spørres om,
+    /// og vist innsjøer det ikke spørres om.
     pub fn on_board(self, pack: &Pack, board: usize) -> Self {
+        let asks_about_lakes = pack
+            .boards
+            .get(board)
+            .is_some_and(|board| home::Theme::of(pack, board) == Some(home::Theme::Lakes));
         Self {
+            lakes: self.lakes && !asks_about_lakes,
             rails: self.rails || asks_about(pack, board, STATION_LEVEL),
             power: self.power || asks_about(pack, board, PLANT_LEVEL),
             ..self
@@ -175,10 +191,11 @@ pub enum Roads {
 }
 
 impl Roads {
-    /// Om veiene i en klasse vises. Jernbanen og kraftnettet er ingen vei.
+    /// Om veiene i en klasse vises. Elvene, jernbanen og kraftnettet er ingen
+    /// vei.
     pub fn shows(self, class: RoadClass) -> bool {
         match (self, class) {
-            (Self::Off, _) | (_, RoadClass::Rail | RoadClass::Power) => false,
+            (Self::Off, _) | (_, RoadClass::Rail | RoadClass::Power | RoadClass::River) => false,
             (Self::Main, class) => class == RoadClass::Main,
             (Self::All, _) => true,
         }
@@ -1298,6 +1315,18 @@ impl App {
                         "Built-up areas and large cities",
                     )
                     .to_string();
+                let has_lakes = |terrain: &Terrain| terrain.has(LayerKind::Lake);
+                let lakes = self.only_in(has_lakes, lang).unwrap_or_else(|| {
+                    lang.pick(
+                        "Vises ikke når brettet spør om innsjøer",
+                        "Hidden when the board asks about lakes",
+                    )
+                    .to_string()
+                });
+                let rivers = self.only_in(Terrain::has_rivers, lang).unwrap_or_else(|| {
+                    lang.pick("De største elvene", "The largest rivers")
+                        .to_string()
+                });
                 let layers = &mut self.settings.layers;
                 let rows = [
                     (
@@ -1311,6 +1340,18 @@ impl App {
                         &[palette.ice],
                         lang.pick("Isbreer", "Glaciers"),
                         vec![ice],
+                    ),
+                    (
+                        &mut layers.lakes,
+                        &[palette.water],
+                        lang.pick("Innsjøer", "Lakes"),
+                        vec![lakes],
+                    ),
+                    (
+                        &mut layers.rivers,
+                        &[palette.water],
+                        lang.pick("Elver", "Rivers"),
+                        vec![rivers],
                     ),
                     (
                         &mut layers.forest,
@@ -1923,6 +1964,8 @@ mod tests {
         let off = Layers {
             elevation: false,
             ice: false,
+            lakes: false,
+            rivers: false,
             roads: Roads::Off,
             ..Layers::default()
         };
@@ -1952,6 +1995,37 @@ mod tests {
         let on = Layers { rails: true, ..off };
         assert!(on.on_board(&packs[0], 0).rails);
         assert!(on.shows(RoadClass::Rail) && !on.shows(RoadClass::Main));
+    }
+
+    #[test]
+    fn a_board_that_asks_about_lakes_does_not_draw_them_as_terrain() {
+        use crate::emblem::tests::folder;
+        let packs = folder("packs", |bytes| Pack::decode(bytes).unwrap());
+        let on = Layers::default();
+        assert!(on.lakes && on.rivers);
+        let (mut hidden, mut shown) = (0, 0);
+        for pack in &packs {
+            for (index, board) in pack.boards.iter().enumerate() {
+                let layers = on.on_board(pack, index);
+                assert!(layers.rivers);
+                let level = &pack.levels[board.level as usize];
+                let asks = pack.meta.dataset == "norge-natur" && board.id.starts_with("innsjoer");
+                assert_eq!(layers.lakes, !asks, "{} på {}", board.id, level.id);
+                hidden += usize::from(!layers.lakes);
+                shown += usize::from(layers.lakes);
+            }
+        }
+        assert!(hidden > 0 && shown > 0);
+        // Den som har slått innsjøene av, ser dem ikke noe sted.
+        let off = Layers { lakes: false, ..on };
+        assert!(!off.on_board(&packs[0], 0).lakes);
+        assert!(on.shows(RoadClass::River));
+        let off = Layers {
+            rivers: false,
+            roads: Roads::All,
+            ..on
+        };
+        assert!(!off.shows(RoadClass::River));
     }
 
     #[test]

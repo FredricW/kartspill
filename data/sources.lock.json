@@ -268,5 +268,29 @@
     "license": "NLOD 1.0, © NVE",
     "sha256": "bb94e8981148478b2d5efbf4ced56fa07d806a2764584e4f7d517c451bea6cfc",
     "retrieved": "2026-12-24"
+  },
+  "nve/hovedelver.json": {
+    "url": "https://kart.nve.no/enterprise/rest/services/Elvenett1/MapServer/0/query?where=1%3D1&outFields=*&outSR=25833&orderByFields=objectid&maxAllowableOffset=20&f=json",
+    "license": "NLOD 1.0, © NVE",
+    "sha256": "8a2e98d5d27e56274bcbf9cbe4c6f4ec185ce4fe1a7d78cfbd643b25757cfd96",
+    "retrieved": "2026-12-28"
+  },
+  "nve/byelver.json": {
+    "url": "https://kart.nve.no/enterprise/rest/services/Elvenett1/MapServer/1/query?where=vassdragsomradenr+IN+(%27002%27,%27005%27,%27006%27,%27007%27,%27008%27,%27028%27,%27055%27,%27056%27,%27060%27,%27061%27,%27101%27)&outFields=*&outSR=25833&orderByFields=objectid&maxAllowableOffset=2&f=json",
+    "license": "NLOD 1.0, © NVE",
+    "sha256": "2ffba1a37fef9ba435c918a0ad99a51baf824113f88e46fc233f88fe9ca8e7c8",
+    "retrieved": "2026-12-28"
+  },
+  "ne_lakes.zip": {
+    "url": "https://naciscdn.org/naturalearth/10m/physical/ne_10m_lakes.zip",
+    "license": "Fritt, Natural Earth",
+    "sha256": "0803a06f9c3cb4671d89b68c48b142aad9366ba40f665245e12a913fbc61722a",
+    "retrieved": "2026-12-28"
+  },
+  "ne_rivers.zip": {
+    "url": "https://naciscdn.org/naturalearth/10m/physical/ne_10m_rivers_lake_centerlines.zip",
+    "license": "Fritt, Natural Earth",
+    "sha256": "ded71b01870855ccfe19b51f2ec14c9bb48fae23c0e9f3c11974d426433b5c38",
+    "retrieved": "2026-12-28"
   }
 }

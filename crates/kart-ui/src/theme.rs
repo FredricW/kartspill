@@ -92,6 +92,9 @@ pub struct Palette {
     pub ice: [u8; 4],
     pub forest: [u8; 4],
     pub urban: [u8; 4],
+    /// Innsjøene og elvene. Fargen er dekkende og den samme for begge, så en
+    /// elv går i ett med innsjøen den renner ut i.
+    pub water: [u8; 4],
     /// Hovedveiene og de mindre veiene. Fargene er dekkende, og ligger nær
     /// flatene, så veiene ikke tar oppmerksomheten fra grensene.
     pub road: [u8; 4],
@@ -150,6 +153,7 @@ pub static DARK: Palette = Palette {
     ice: veil(0xb4f9f8, 64),
     forest: veil(0x9ece6a, 36),
     urban: veil(0xe0af68, 150),
+    water: map(0x2f6690),
     road: map(0xa88c62),
     road_minor: map(0x6e6557),
     rail: map(0xe8e4d8),
@@ -189,6 +193,7 @@ pub static LIGHT: Palette = Palette {
     ice: veil(0xffffff, 120),
     forest: veil(0x2f7d3a, 50),
     urban: veil(0x8a4b2a, 140),
+    water: map(0x86b7dc),
     road: map(0xab6a47),
     road_minor: map(0xc4a48c),
     rail: map(0x2b2f3a),
@@ -347,6 +352,7 @@ pub fn terrain_colors(palette: &Palette, shown: Layers, terrain: &LoadedTerrain)
                 LayerKind::Forest => (palette.forest, shown.forest),
                 LayerKind::Urban => (palette.urban, shown.urban),
                 LayerKind::Ice => (palette.ice, shown.ice),
+                LayerKind::Lake => (palette.water, shown.lakes),
             };
             if !shown {
                 return [0; 4];
@@ -358,8 +364,8 @@ pub fn terrain_colors(palette: &Palette, shown: Layers, terrain: &LoadedTerrain)
         .collect()
 }
 
-/// Hvordan veiene i en klasse, jernbanen eller kraftnettet tegnes på nært hold, eller
-/// `None` når lagene som er slått på, skjuler dem.
+/// Hvordan elvene, veiene i en klasse, jernbanen eller kraftnettet tegnes på
+/// nært hold, eller `None` når lagene som er slått på, skjuler dem.
 pub fn road_style(palette: &Palette, shown: Layers, class: RoadClass) -> Option<LineStyle> {
     shown.shows(class).then_some(match class {
         RoadClass::Main => LineStyle {
@@ -377,6 +383,10 @@ pub fn road_style(palette: &Palette, shown: Layers, class: RoadClass) -> Option<
         RoadClass::Power => LineStyle {
             width: 1.4,
             color: palette.power,
+        },
+        RoadClass::River => LineStyle {
+            width: 1.0,
+            color: palette.water,
         },
     })
 }
@@ -436,6 +446,7 @@ mod tests {
                 (LayerKind::Elevation(1200), 0..0),
                 (LayerKind::Forest, 0..0),
                 (LayerKind::Urban, 0..0),
+                (LayerKind::Lake, 0..0),
             ],
             road_segments: vec![],
             roads: vec![],
@@ -449,6 +460,8 @@ mod tests {
             ice: true,
             forest: false,
             urban: true,
+            lakes: true,
+            rivers: true,
             roads: Roads::Off,
             rails: false,
             power: false,
@@ -532,12 +545,34 @@ mod tests {
     }
 
     #[test]
+    fn lakes_and_rivers_have_the_same_opaque_color_and_a_switch_each() {
+        let lake = terrain().layers.len() - 1;
+        for palette in [&LIGHT, &DARK] {
+            let on = Layers::default();
+            let river = road_style(palette, on, RoadClass::River).unwrap();
+            assert_eq!(river.color, palette.water);
+            assert_eq!(river.color[3], 255);
+            assert_eq!(terrain_colors(palette, on, &terrain())[lake], palette.water);
+            let dry = Layers { lakes: false, ..on };
+            assert_eq!(terrain_colors(palette, dry, &terrain())[lake], [0; 4]);
+            assert!(road_style(palette, dry, RoadClass::River).is_some());
+            let still = Layers {
+                rivers: false,
+                ..on
+            };
+            assert!(road_style(palette, still, RoadClass::River).is_none());
+        }
+    }
+
+    #[test]
     fn alpha_is_multiplied_into_the_color() {
         let all = Layers {
             elevation: true,
             ice: true,
             forest: true,
             urban: true,
+            lakes: true,
+            rivers: true,
             roads: Roads::Off,
             rails: false,
             power: false,

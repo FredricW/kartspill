@@ -897,8 +897,8 @@ impl MapRenderer {
         terrain.visible = colors.iter().map(|color| color[3] > 0).collect();
     }
 
-    /// Laster opp veiene, jernbanen og kraftnettet som tegnes oppå terrenglagene og under
-    /// grensene, eller fjerner dem. `style` sier hvordan strekene i hver
+    /// Laster opp elvene, veiene, jernbanen og kraftnettet som tegnes oppå
+    /// terrenglagene og under grensene, eller fjerner dem. `style` sier hvordan strekene i hver
     /// klasse tegnes, og `None` for dem som ikke skal tegnes. Fargen skal
     /// være dekkende: linjestykkene ligger oppå hverandre der veien svinger,
     /// så en gjennomsiktig strek ville blitt ujevn. Bredden er den veiene har

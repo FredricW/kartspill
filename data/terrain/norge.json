@@ -11,10 +11,16 @@
       "url": "https://doi.org/10.25921/fd45-gt74"
     },
     {
-      "name": "N1000 Kartdata (skog, tettbebyggelse og veier)",
+      "name": "N1000 Kartdata (innsjøer, skog, tettbebyggelse og veier)",
       "license": "CC BY 4.0",
       "attribution": "© Kartverket",
       "url": "https://kartkatalog.geonorge.no/metadata/n1000-kartdata/aee42bb6-d0e9-4d70-86fe-6ea76c381055"
+    },
+    {
+      "name": "ELVIS hovedelver (elver)",
+      "license": "NLOD 1.0",
+      "attribution": "© NVE",
+      "url": "https://kartkatalog.geonorge.no/metadata/elvis-hovedelv/b2300e43-2a61-4e77-ab97-27567b2295e6"
     },
     {
       "name": "Jernbane – Banenettverk (jernbane)",
@@ -34,6 +40,7 @@
       "maps": ["norge/norge", "norge-natur/land", "norge-natur/fjord"],
       "unit": 20.0,
       "layers": ".cache/work/terreng-norge.geojson",
+      "rivers": ".cache/work/terreng-norge-elver.geojson",
       "roads": ".cache/work/terreng-norge-veier.geojson",
       "rails": ".cache/work/terreng-norge-bane.geojson",
       "power": ".cache/work/terreng-norge-kraft.geojson"

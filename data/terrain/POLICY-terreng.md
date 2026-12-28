@@ -1,9 +1,9 @@
 # Valg i terrenglagene
 
-Terrenglagene er høyde, isbreer, skog, tettbebyggelse, veier, jernbane og
-kraftnett som tegnes
-oppå kartene, så det går an å kjenne igjen fjell, daler og hvor folk ferdes. De er en hjelp
-til å finne fram og skal være grove. Hvert lag kan slås av og på i
+Terrenglagene er høyde, isbreer, skog, tettbebyggelse, innsjøer, elver,
+veier, jernbane og kraftnett som tegnes oppå kartene, så det går an å kjenne
+igjen fjell, daler og hvor folk ferdes. De er en hjelp til å finne fram og
+skal være grove. Hvert lag kan slås av og på i
 innstillingene.
 
 Lagene ligger i `assets/terrain`, i egne filer og ikke i kartpakkene. Alle
@@ -45,6 +45,43 @@ så verdensdelene har ikke dette laget.
 - **Norge.** Tettbebyggelse og industriområder i N1000.
 - **Verdensdelene.** Byflatene i Natural Earth som er minst 100 km². Mindre
   byer blir prikker som støyer mer enn de hjelper i den målestokken.
+
+## Innsjøer
+
+Innsjøene er på til vanlig. De tegnes over de andre flatene med en dekkende
+farge, den samme som elvene, så vannet henger sammen.
+
+- **Norge.** Innsjøene i N1000 som er minst 0,5 km², forenklet til omtrent
+  150 meter. Innsjøene med navn har flaten de har på naturkartet, så de
+  fyller hullene i de andre lagene.
+- **Verdensdelene.** Innsjøene i Natural Earth. De minste er på 18 km² i
+  Europa og USA, 50 i de andre verdensdelene, 72 i Asia og 288 på kartet over
+  hele verden. Mindre innsjøer synes ikke i den målestokken.
+- **Brett som spør om innsjøer viser dem ikke.** Der er innsjøene flatene
+  spilleren skal finne. Laget ville dekket svarene, og vist innsjøer det ikke
+  går an å trykke på.
+- **Noen innsjøer er skåret ut av landet på kartet:** de store i Nord-Amerika
+  på kartet over USA, Det kaspiske hav på kartene over Asia og hele verden, og
+  lagunene på Jan Mayen. De fylles med samme farge, så de ser ut som de andre
+  innsjøene og ikke som havet.
+
+## Elver
+
+Elvene er streker i én klasse, og er på til vanlig. De ligger under veiene.
+
+- **Norge.** Hovedelvene i elvenettet til NVE (ELVIS) som har et nedbørfelt på
+  minst 500 km², forenklet til omtrent 200 meter. Det gir rundt 180 elver.
+  Med lavere grense ble hele landet blått på en telefon. N1000 har også elver,
+  men deler dem i korte stykker etter bredden, uten navn eller størrelse, så
+  de store lar seg ikke skille ut som hele elver.
+- **Verdensdelene.** Elvene i Natural Earth til og med rang 6, som for veiene.
+  Kartet over hele verden har bare dem til og med rang 3.
+- **Elvene går gjennom innsjøene.** Da henger de sammen også der en innsjø er
+  for liten til å være med. Unntaket er innsjøene med navn i Norge, for en
+  strek tvers over flaten det spørres om ville forstyrret.
+- **Elver langs riksgrensen,** som Tana og Pasvikelva, følges halvannen
+  kilometer inn i nabolandet. Grensen svinger fra side til side i elva, og
+  uten det ble den hakket opp.
 
 ## Veier
 
@@ -117,15 +154,20 @@ Kartene i `svalbard` har egne lag, som står i `svalbard.json`.
   Barentsburg, Ny-Ålesund og Sveagruva, fra S250, og 20 km på Jan Mayen, fra
   J50. Alle er hovedveier, for det finnes ingen andre. På kartet over hele
   Svalbard er de knapt synlige før en går nær.
+- **Innsjøene og elvene** på Svalbard er fra S1000. Jan Mayen har innsjøene i
+  J50, men ikke elvene: der er det bare bekker, og 450 av dem. Innsjøene
+  kartet merker som tørre er ikke med, unntatt Sørlaguna, som er skåret ut
+  av øya.
 - **Det er ingen skog der,** og kartene har ikke tettbebyggelse som flater.
 
 ## Mot kyst og vann
 
 - **Lagene klippes mot landet på kartet.** De tre kartene over Norge har hver
   sin kystlinje, og lagene klippes mot det som er land på alle tre.
-- **Innsjøer og isbreer med navn er holdt utenfor i Norge.** De er flater det
-  spørres om på naturkartet, og står klart fram der. På de andre kartene over
-  Norge blir de lyse felt i fjellet.
+- **Innsjøer og isbreer med navn er holdt utenfor høyde, skog og
+  tettbebyggelse i Norge.** De er flater det spørres om på naturkartet, og
+  står klart fram der. På de andre kartene over Norge fyller laget med
+  innsjøer de første, og breene blir lyse felt i fjellet.
 - **Nabolandene på kartene over Norge har ikke terreng.**
 
 ## Bykartene
@@ -139,8 +181,12 @@ for grove til en by. De står i `norge-bydeler.json`, med ett sett per by.
 - **Høyden** er ETOPO 2022 med 15 buesekunder, jevnet ut til 200 meter og
   delt ved 100, 200, 300 og 500 meter over havet. Modellen har et punkt per
   230 til 460 meter, så høydene er grove i en by.
+- **Innsjøene** er fra N250, både de naturlige og de regulerte, fra 0,02 km².
+  **Elvene** er alle hovedelvene i elvenettet til NVE, som Akerselva og Alna.
+  N250 har hver bekk, og det ble for mye.
 - **Lagene dekker kommunen,** også delene det ikke spørres om, som Marka.
-  Nabokommunene har ikke terreng. Veiene går over hele kartet.
+  Nabokommunene har ikke terreng. Vannet og veiene går over hele kartet, for
+  mange av elvene og innsjøene ligger på kommunegrensen.
 - **Tettbebyggelsen dekker det meste av en by.** Laget er slått av til
   vanlig, som på de andre kartene.
 
@@ -148,7 +194,7 @@ for grove til en by. De står i `norge-bydeler.json`, med ett sett per by.
 
 Kartet over delstatene i `usa` har egne lag i `usa.json`, laget på samme måte
 som lagene til verdensdelene: høyde fra ETOPO 2022 med 60 buesekunder, og
-byflater og veier fra Natural Earth.
+innsjøer, elver, byflater og veier fra Natural Earth.
 
 - **Like fint som Europa.** Høydemodellen jevnes ut til 3 km, for spilleren
   går nær de små delstatene i nordøst.
@@ -156,4 +202,5 @@ byflater og veier fra Natural Earth.
   når 4000 meter, så det øverste trinnet er senket til 3000 og viser Rocky
   Mountains, Sierra Nevada og Alaska Range.
 - **Lagene dekker delstatene.** Canada, Mexico og de andre landene rundt har
-  ikke terreng, og veiene slutter ved grensen.
+  ikke terreng, og veiene og elvene slutter ved grensen. De store innsjøene i
+  Canada er likevel med, for de er skåret ut av landet.
