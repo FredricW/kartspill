@@ -108,7 +108,7 @@ impl Theme {
     }
 
     /// Temaet til et brett spilt med `clue`.
-    fn played(pack: &Pack, board: &Board, clue: Clue) -> Option<Self> {
+    pub(crate) fn played(pack: &Pack, board: &Board, clue: Clue) -> Option<Self> {
         let base = Self::of(pack, board)?;
         match clue {
             Clue::Map => Some(base),
@@ -153,7 +153,7 @@ impl Theme {
         })
     }
 
-    fn title(self, lang: Lang) -> &'static str {
+    pub(crate) fn title(self, lang: Lang) -> &'static str {
         match self {
             Self::Counties => lang.pick("Fylker", "Counties"),
             Self::Municipalities => lang.pick("Kommuner", "Municipalities"),
@@ -471,6 +471,15 @@ impl App {
                 });
                 if resume_button(ui, card) {
                     choice = Some(Choice::Resume);
+                }
+                ui.add_space(4.0);
+            }
+
+            // Det er ingenting å øve på før noe er spilt.
+            if !self.settings.progress.is_empty() {
+                let title = lang.pick("Øving", "Practice");
+                if board_row(ui, palette, title, &self.practice_note(lang)) {
+                    choice = Some(Choice::OpenPractice);
                 }
                 ui.add_space(4.0);
             }

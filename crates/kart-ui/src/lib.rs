@@ -12,6 +12,7 @@ mod marks;
 mod minimap;
 mod motion;
 mod power;
+mod practice;
 mod route;
 mod sheet;
 pub mod text;
@@ -29,6 +30,7 @@ use kart_core::game::{Clue, Mode, SessionConfig};
 use kart_core::journey::Journey;
 use kart_core::map::LoadedMap;
 use kart_core::pack::{Pack, Section};
+use kart_core::practice::{Drill, Progress, Set};
 use kart_core::terrain::{LayerKind, LoadedTerrain, RoadClass, Terrain};
 use serde::{Deserialize, Serialize};
 
@@ -63,6 +65,8 @@ pub struct Settings {
     /// Beste resultat per brett og modus: riktige på første forsøk og antall
     /// spørsmål, eller poengene i «Plasser» og det meste de kunne vært.
     pub best: BTreeMap<String, (usize, usize)>,
+    /// Hvor godt spilleren kan hvert sted. Se [`kart_core::practice`].
+    pub progress: Progress,
     /// Runden spilleren gikk ut av før den var ferdig.
     #[serde(deserialize_with = "unfinished::lenient")]
     pub unfinished: Option<Unfinished>,
@@ -248,6 +252,8 @@ enum Screen {
     Home,
     /// Brettene i ett tema.
     Theme(home::Theme),
+    /// Det som bør repeteres i dag.
+    Practice,
     Settings,
     /// Runden venter på kartet sitt.
     Fetching(Round),
@@ -255,6 +261,14 @@ enum Screen {
     /// spilleren er.
     Locating(Box<live::Locating>),
     Game(Box<game::Game>),
+}
+
+/// Siden en runde ble valgt på, og som den går tilbake til.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Origin {
+    Home,
+    Theme(home::Theme),
+    Practice,
 }
 
 /// Det som skal skje når skjermen som står nå har svunnet hen.
@@ -267,12 +281,14 @@ enum Pending {
 
 /// En runde som skal begynne: kartpakke, brett, modus og hva spilleren får
 /// se.
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 struct Round {
     pack: usize,
     board: usize,
     mode: Mode,
     clue: Clue,
+    /// Satt når runden bare spør om noen av stedene på brettet.
+    drill: Option<Arc<Drill>>,
     /// Reisen følger den virkelige posisjonen.
     live: bool,
     /// Sekundene runden har ventet på kartet sitt.
@@ -291,11 +307,26 @@ impl Round {
             board,
             mode: way.mode(),
             clue,
+            drill: None,
             live: way == Way::Live,
             waited: 0.0,
             resumed: false,
             least: None,
         }
+    }
+
+    /// Runden på skjermen en gang til.
+    fn again(game: &game::Game) -> Self {
+        let (pack, config) = game.round();
+        let way = Way::of(config.mode, game.is_live());
+        Self {
+            least: Some(game.least_power),
+            ..Self::new(pack, config.board, way, config.clue)
+        }
+    }
+
+    fn drill(self, drill: Option<Arc<Drill>>) -> Self {
+        Self { drill, ..self }
     }
 }
 
@@ -343,8 +374,12 @@ pub struct App {
     themed: bool,
     /// Brettet arket med modusene er åpent for.
     sheet: Option<sheet::Sheet>,
-    /// Temasiden spilleren kom fra, og går tilbake til når runden avbrytes.
-    came_from: Option<home::Theme>,
+    /// Siden spilleren kom fra, og går tilbake til når runden avbrytes.
+    came_from: Origin,
+    /// Dagen i dag, som et løpenummer. Se [`App::set_day`].
+    day: u32,
+    /// Rundene som bør øves på i dag. Se [`App::plan_practice`].
+    sets: Vec<Set>,
     /// Ruteplanleggeren lages første gang veisiden vises.
     planner: Option<route::Planner>,
     planner_tried: bool,
@@ -390,7 +425,9 @@ impl App {
             rounds_started: 0,
             themed: false,
             sheet: None,
-            came_from: None,
+            came_from: Origin::Home,
+            day: 0,
+            sets: Vec::new(),
             planner: None,
             planner_tried: false,
             opening: Some(brand::Opening::default()),
@@ -565,8 +602,9 @@ impl App {
     /// Skjermen en runde som ikke ble noe av, går tilbake til.
     fn back(&self) -> Screen {
         match self.came_from {
-            Some(theme) => Screen::Theme(theme),
-            None => Screen::Home,
+            Origin::Theme(theme) => Screen::Theme(theme),
+            Origin::Practice => Screen::Practice,
+            Origin::Home => Screen::Home,
         }
     }
 
@@ -603,19 +641,31 @@ impl App {
                 self.settings.unfinished = Some(*round);
             }
             game::Progress::Live => return,
+            // Svarene er notert, og resten kommer igjen på øvingssiden.
+            game::Progress::Drill => {}
             game::Progress::Complete {
                 summary,
                 live,
                 least_power,
             } => {
                 let config = &summary.config;
-                let way = Way::of(config.mode, live);
-                let pack = &self.packs[summary.pack];
-                let key = best_key(pack, config.board, way, config.clue, least_power);
-                let (score, most) = summary.score();
-                let best = self.settings.best.entry(key).or_insert((0, most));
-                if most >= best.1 && score >= best.0 || most > best.1 {
-                    *best = (score, most);
+                // Noen få steder er ikke et resultat for hele brettet.
+                if config.drill.is_none() {
+                    let way = Way::of(config.mode, live);
+                    let pack = &self.packs[summary.pack];
+                    let key = best_key(pack, config.board, way, config.clue, least_power);
+                    let (score, most) = summary.score();
+                    let best = self.settings.best.entry(key).or_insert((0, most));
+                    if most >= best.1 && score >= best.0 || most > best.1 {
+                        *best = (score, most);
+                    }
+                }
+                self.plan_practice();
+                if self.came_from == Origin::Practice
+                    && !self.sets.is_empty()
+                    && let Screen::Game(game) = &mut self.screen
+                {
+                    game.offer_more();
                 }
                 if saved {
                     self.settings.unfinished = None;
@@ -751,6 +801,7 @@ impl App {
             board,
             mode,
             clue,
+            drill,
             ..
         } = round;
         let way = Way::of(mode, live.is_some());
@@ -764,16 +815,26 @@ impl App {
             seed: now.to_bits() ^ self.rounds_started.wrapping_mul(0x9e37_79b9),
             choices: 4,
             strict_spelling: false,
+            drill,
         };
         let terrain = self.terrain_for(&self.packs[pack], board);
         // Filteret snevrer inn brettet i en kopi av pakken. Da gjelder det
         // prikkene, svarene, utsnittet og plassen på brettet med en gang.
-        let least = round.least.unwrap_or_else(|| self.least_on(pack, board));
+        let least = round.least.unwrap_or_else(|| {
+            let least = self.least_on(pack, board);
+            match &config.drill {
+                // Det som skal øves på, er med selv om grensen er flyttet.
+                Some(drill) => power::reaching(&self.packs[pack], board, least, drill),
+                None => least,
+            }
+        });
         let Some(played) = self.narrowed(pack, board, least) else {
             self.screen = self.back();
             return;
         };
-        self.remember(pack, board, way, clue);
+        if config.drill.is_none() {
+            self.remember(pack, board, way, clue);
+        }
         if let Some(mut game) = game::Game::new(
             pack,
             played,
@@ -996,9 +1057,19 @@ impl App {
         }
     }
 
+    /// Øvingsrunden med dette nummeret blant dem som er klare i dag.
+    fn practice_round(&mut self, index: usize) -> Option<Pending> {
+        let set = self.sets.get(index)?.clone();
+        self.came_from = Origin::Practice;
+        let way = Way::of(set.mode, false);
+        let round = Round::new(set.pack, set.board, way, set.clue);
+        Some(Pending::Start(round.drill(Some(set.drill))))
+    }
+
     /// Bytter skjerm med en gang.
     fn go(&mut self, pending: Pending, now: f64) {
         self.shown = 0.0;
+        self.plan_practice();
         match pending {
             Pending::Show(screen) => {
                 self.restore_route();
@@ -1031,26 +1102,32 @@ impl App {
         match &mut self.screen {
             Screen::Home => match self.home(ui) {
                 Some(Choice::Play(round)) => {
-                    self.came_from = None;
+                    self.came_from = Origin::Home;
                     next = Some(Pending::Start(round));
                 }
                 Some(Choice::Resume) => {
-                    self.came_from = None;
+                    self.came_from = Origin::Home;
                     next = Some(Pending::Resume);
                 }
                 Some(Choice::Settings) => next = Some(Pending::Show(Screen::Settings)),
                 Some(Choice::Open(theme)) => next = Some(Pending::Show(Screen::Theme(theme))),
-                Some(Choice::Back) | None => {}
+                Some(Choice::OpenPractice) => next = Some(Pending::Show(Screen::Practice)),
+                Some(Choice::Practice(_) | Choice::Back) | None => {}
+            },
+            Screen::Practice => match self.practice_page(ui) {
+                Some(Choice::Practice(index)) => next = self.practice_round(index),
+                Some(Choice::Back) => next = Some(Pending::Show(Screen::Home)),
+                _ => {}
             },
             Screen::Theme(theme) => {
                 let theme = *theme;
                 match self.theme_page(ui, theme) {
                     Some(Choice::Play(round)) => {
-                        self.came_from = Some(theme);
+                        self.came_from = Origin::Theme(theme);
                         next = Some(Pending::Start(round));
                     }
                     Some(Choice::Back) => next = Some(Pending::Show(Screen::Home)),
-                    Some(Choice::Settings | Choice::Open(_) | Choice::Resume) | None => {}
+                    _ => {}
                 }
             }
             Screen::Settings => {
@@ -1059,7 +1136,7 @@ impl App {
                 }
             }
             Screen::Fetching(round) => {
-                let round = *round;
+                let round = round.clone();
                 // Når det ikke gikk, står kloden stille.
                 if !self.stuck(round.pack, round.board)
                     && let Screen::Fetching(round) = &mut self.screen
@@ -1082,7 +1159,7 @@ impl App {
                     live::Step::Wait => {}
                     live::Step::Cancel => next = Some(Pending::Show(self.back())),
                     live::Step::Ready(journey) => {
-                        let round = locating.round;
+                        let round = locating.round.clone();
                         let route = self.route_for(round.pack, round.board);
                         self.launch(round, route, Some(journey), now);
                         ui.ctx().request_repaint();
@@ -1095,8 +1172,9 @@ impl App {
                 {
                     game.set_position(position.geo);
                 }
-                let live = game.is_live();
                 let outcome = game.ui(ui, lang, self.settings.layers, &mut self.gallery);
+                // Svarene noteres når de gis, så en avbrutt runde også teller.
+                game.record(&mut self.settings.progress, self.day);
                 progress = game.take_progress(lang, now);
                 // Tiden går også mens spilleren tenker.
                 if let Some(round) = &mut self.settings.unfinished
@@ -1109,18 +1187,20 @@ impl App {
                 match outcome {
                     game::Outcome::Playing => {}
                     game::Outcome::Quit => {
-                        after_game = Some(Pending::Show(match self.came_from {
-                            Some(theme) => Screen::Theme(theme),
-                            None => Screen::Home,
-                        }));
+                        after_game = Some(Pending::Show(self.back()));
                     }
                     game::Outcome::Again => {
-                        let (pack, config) = game.round();
-                        let way = Way::of(config.mode, live);
-                        after_game = Some(Pending::Start(Round {
-                            least: Some(game.least_power),
-                            ..Round::new(pack, config.board, way, config.clue)
-                        }));
+                        let drill = game.round().1.drill.clone();
+                        after_game = Some(Pending::Start(Round::again(game).drill(drill)));
+                    }
+                    game::Outcome::Retry(drill) => {
+                        let drill = Some(Arc::new(drill));
+                        after_game = Some(Pending::Start(Round::again(game).drill(drill)));
+                    }
+                    game::Outcome::More => {
+                        after_game = self
+                            .practice_round(0)
+                            .or(Some(Pending::Show(Screen::Practice)));
                     }
                     game::Outcome::Home => after_game = Some(Pending::Show(Screen::Home)),
                 }
@@ -1598,6 +1678,10 @@ enum Choice {
     Settings,
     /// Siden med brettene i et tema.
     Open(home::Theme),
+    /// Siden for øving.
+    OpenPractice,
+    /// Øvingsrunden med dette nummeret.
+    Practice(usize),
     /// Tilbake til forsiden.
     Back,
 }
@@ -2007,6 +2091,92 @@ mod tests {
         assert!(matches!(app.screen, Screen::Game(_)));
     }
 
+    /// Spiller fylkene med tastaturet, alltid med det første alternativet,
+    /// og øver på det som ble feil, først med en gang og så dagen etter.
+    #[test]
+    fn mistakes_can_be_practised_at_once_and_come_back_the_next_day() {
+        use crate::emblem::tests::folder;
+        let packs = folder("packs", |bytes| Pack::decode(bytes).unwrap());
+        let (pack, board) = packs
+            .iter()
+            .enumerate()
+            .find_map(|(index, pack)| {
+                let board = pack.boards.iter().position(|board| board.id == "fylker")?;
+                Some((index, board))
+            })
+            .unwrap();
+        let mut app = App::new(packs, Vec::new(), Vec::new(), None);
+        app.set_day(100);
+        let (ctx, mut time) = (egui::Context::default(), 0.0);
+        run(&mut app, &ctx, &mut time, 3.0, Vec::new());
+        let press = |key| egui::Event::Key {
+            key,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: egui::Modifiers::NONE,
+        };
+        let play = |app: &mut App, time: &mut f64| {
+            for _ in 0..12 {
+                run(app, &ctx, time, 1.0, vec![press(egui::Key::Num1)]);
+                run(app, &ctx, time, 1.0, vec![press(egui::Key::Enter)]);
+            }
+        };
+        let drill = |app: &App| match &app.screen {
+            Screen::Game(game) => game.round().1.drill.clone(),
+            _ => panic!("ingen runde"),
+        };
+
+        let round = Round::new(pack, board, Way::Name, Clue::Map);
+        app.leaving = Some((Pending::Start(round), 0.0));
+        run(&mut app, &ctx, &mut time, 3.0, Vec::new());
+        assert!(drill(&app).is_none());
+        // Ett svar er notert med en gang, også om runden avbrytes her.
+        run(&mut app, &ctx, &mut time, 0.1, vec![press(egui::Key::Num1)]);
+        let (solid, learning) = app.settings.progress.tally();
+        assert_eq!((solid, learning), (0, 1));
+
+        // Enter går videre fra runden til øvingen på feilene, og tilbake til
+        // øving så lenge noe er feil.
+        for _ in 0..3 {
+            play(&mut app, &mut time);
+        }
+        assert!(drill(&app).is_some());
+        let (_, learning) = app.settings.progress.tally();
+        assert_eq!(learning, 10, "øvingen spør om noe runden ikke spurte om");
+        // En øving er verken et resultat eller et brett å fortsette på.
+        assert_eq!((app.settings.best.len(), app.settings.recent.len()), (1, 1));
+
+        run(
+            &mut app,
+            &ctx,
+            &mut time,
+            1.0,
+            vec![press(egui::Key::Escape)],
+        );
+        assert!(matches!(app.screen, Screen::Home));
+        assert_eq!(app.due(), 0);
+        app.set_day(101);
+        let due = app.due();
+        assert!(due > 0 && due <= 10);
+        // Fremdriften overlever at appen lukkes.
+        let saved: Settings = serde_json::from_str(&app.save()).unwrap();
+        assert_eq!(saved.progress, app.settings.progress);
+
+        let next = app.practice_round(0).unwrap();
+        app.leaving = Some((next, 0.0));
+        run(&mut app, &ctx, &mut time, 3.0, Vec::new());
+        assert_eq!(drill(&app).unwrap().features.len(), due);
+        run(
+            &mut app,
+            &ctx,
+            &mut time,
+            1.0,
+            vec![press(egui::Key::Escape)],
+        );
+        assert!(matches!(app.screen, Screen::Practice));
+    }
+
     fn all_packs() -> Vec<Pack> {
         crate::emblem::tests::folder("packs", |bytes| Pack::decode(bytes).unwrap())
     }
@@ -2121,6 +2291,49 @@ mod tests {
                 Some((index, board))
             })
             .unwrap()
+    }
+
+    #[test]
+    fn a_drill_leaves_the_unfinished_round_alone_and_answers_count_once() {
+        let (mut app, ctx, mut time, first) = with_a_second_round(Way::Find);
+        assert_eq!(app.settings.progress.tally(), (0, 1));
+        app.set_day(100);
+        app.take_unsaved();
+        let drill = app.sets[0].drill.clone();
+        let (pack, board) = (app.sets[0].pack, app.sets[0].board);
+        let round = Round::new(pack, board, Way::Find, Clue::Map).drill(Some(drill));
+        app.start(round, time);
+        run(&mut app, &ctx, &mut time, 3.0, Vec::new());
+        game(&mut app).give_up(time);
+        run(&mut app, &ctx, &mut time, 0.1, Vec::new());
+        assert!(app.take_unsaved());
+        assert_eq!(app.settings.unfinished.as_ref(), Some(&first));
+
+        // Svaret fra før runden ble lukket, noteres ikke en gang til.
+        let before = app.settings.progress.clone();
+        app.set_day(101);
+        app.go(Pending::Resume, time);
+        run(&mut app, &ctx, &mut time, 3.0, Vec::new());
+        assert_eq!(app.settings.progress, before);
+    }
+
+    #[test]
+    fn a_plant_below_the_limit_can_still_be_practised() {
+        let packs = all_packs();
+        let (pack, board) = in_norway(&packs, "kraftverk-i-46");
+        let saved = Some(r#"{"least_power":500000}"#);
+        let mut app = App::new(packs, Vec::new(), Vec::new(), saved);
+        let features = app.packs[pack].boards[board].features[..3].to_vec();
+        let drill = Drill {
+            features: features.clone(),
+            rivals: Default::default(),
+        };
+        let round = Round::new(pack, board, Way::Find, Clue::Map);
+        app.launch(round.drill(Some(Arc::new(drill))), None, None, 0.0);
+        let least = game(&mut app).least_power;
+        let played = app.narrowed(pack, board, least).unwrap();
+        let kept = &played.boards[board].features;
+        assert!(features.iter().all(|feature| kept.contains(feature)));
     }
 
     #[test]
