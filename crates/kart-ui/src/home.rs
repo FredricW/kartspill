@@ -549,7 +549,7 @@ impl App {
         let pack = &self.packs[round.pack(self.packs.iter().map(Arc::as_ref))?];
         let way = round.way();
         let clue = round.session.clue;
-        let theme = match round.route {
+        let theme = match round.key() {
             // Brettet finnes ikke før ruten er lagt.
             Some(_) => Theme::Route,
             None => Theme::played(pack, &pack.boards[round.board(pack)?], clue)?,

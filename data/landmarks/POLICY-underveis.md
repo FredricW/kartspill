@@ -8,6 +8,14 @@ En rute i veimodusen spør om stedene veien går forbi. Målet er å lære plass
 - **Severdigheter** er dem i `norge.json` og `underveis.json` i denne mappen. De er stopp også nær tettsteder, men ikke nærmere enn 2 km fra et annet stopp, for da er rekkefølgen ikke noe å gjette på, og ikke de første og siste 8 kilometerne, der de ligger i byen ruten går mellom.
 - **Mindre steder** er resten av tettstedene, tettbebyggelsene, bygdene og grendene i Kartverkets stedsnavnregister. De er bare stopp når det er mer enn 17 km mellom to stopp. Da deles strekningen av det best kjente stedet på den, til den er kort nok.
 
+## Ruter mellom adresser
+
+En rute som er hentet mellom to adresser kan være noen få kilometer, og da er stoppene bydeler og strøk i én by. Avstandene over er for ruter mellom to byer. På en rute som begynner eller slutter på en adresse, krymper de med lengden (`Spacing::local`):
+
+- Er ruten 170 km eller mer, er de som mellom to byer.
+- Er den kortere, er de tilsvarende kortere. På en tur på 10 km fylles strekninger på over 1,2 km, stoppene ligger minst 400–500 meter fra hverandre, og et sted må ligge nærmere enn 1,25 km fra veien.
+- Steder bak starten og bak målet er ikke med, utenom byen adressen ligger i.
+
 ## Hvor kjent et mindre sted er
 
 Registeret skiller ikke Bjorli fra Øverdalen, som begge er bygdelag. Kjentheten (`known`) er summen av:

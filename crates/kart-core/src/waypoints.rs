@@ -27,6 +27,53 @@ const SMALL_APART: f32 = 4000.0;
 /// veien.
 const LOST_PER_KM: f32 = 3.0;
 
+/// Avstandene som avgjør hva som er et stopp, i meter.
+#[derive(Clone, Copy, Debug)]
+struct Spacing {
+    near_road: f32,
+    landmark_apart: f32,
+    long_gap: f32,
+    empty_gap: f32,
+    leaving_town: f32,
+    small_apart: f32,
+}
+
+impl Spacing {
+    /// Mellom to byer.
+    const BETWEEN_TOWNS: Self = Self {
+        near_road: NEAR_ROAD,
+        landmark_apart: LANDMARK_APART,
+        long_gap: LONG_GAP,
+        empty_gap: EMPTY_GAP,
+        leaving_town: LEAVING_TOWN,
+        small_apart: SMALL_APART,
+    };
+
+    /// Mellom to adresser, `meters` fra hverandre langs veien. En kort tur
+    /// går gjerne gjennom én by, og da er stoppene bydelene og strøkene. De
+    /// ligger tettere, og veien må gå nærmere dem. En tur på
+    /// [`FULL_LENGTH`] eller mer er som mellom to byer.
+    fn local(meters: f32) -> Self {
+        let share = (meters / FULL_LENGTH).clamp(0.0, 1.0);
+        let full = Self::BETWEEN_TOWNS;
+        Self {
+            near_road: full.near_road * share.max(0.5),
+            landmark_apart: (full.landmark_apart * share).max(400.0),
+            long_gap: (full.long_gap * share).max(1200.0),
+            empty_gap: (full.empty_gap * share).max(2000.0),
+            leaving_town: full.leaving_town * share,
+            small_apart: (full.small_apart * share).max(500.0),
+        }
+    }
+}
+
+/// Så lang er en tur mellom to adresser når den er like lang som en tur
+/// mellom to byer, i meter.
+const FULL_LENGTH: f32 = 170_000.0;
+/// Et sted ligger foran starten eller bak målet når det nærmeste punktet på
+/// ruten er så nær enden av den, i meter.
+const AT_END: f32 = 1.0;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Kind {
     /// Stedet ruten går fra eller til. Det er alltid et stopp.
@@ -60,22 +107,40 @@ struct Candidate<'a> {
 }
 
 /// Stoppene langs `route` i den rekkefølgen de kommer, som forekomster på
-/// `level`. `from` og `to` er stedene ruten går mellom.
-pub fn along(pack: &Pack, map: usize, level: usize, route: &Route, ends: [u32; 2]) -> Vec<u32> {
+/// `level`. `ends` er stedene ruten går mellom, eller `None` der den begynner
+/// eller slutter på en adresse.
+pub fn along(
+    pack: &Pack,
+    map: usize,
+    level: usize,
+    route: &Route,
+    ends: [Option<u32>; 2],
+) -> Vec<u32> {
     let (Some(level_features), Some(anchors)) = (
         pack.levels.get(level).map(|level| &level.features),
         pack.maps.get(map).and_then(|map| map.anchors.get(level)),
     ) else {
         return Vec::new();
     };
+    let length: f32 = {
+        let pairs = route.points.windows(2);
+        pairs
+            .map(|pair| (pair[0][0] - pair[1][0]).hypot(pair[0][1] - pair[1][1]))
+            .sum()
+    };
+    let spacing = match ends {
+        [Some(_), Some(_)] => Spacing::BETWEEN_TOWNS,
+        _ => Spacing::local(length),
+    };
+    let near_road = spacing.near_road;
     // De fleste stedene ligger langt fra ruten, og måles ikke mot den.
     let mut frame = [f32::MAX, f32::MAX, f32::MIN, f32::MIN];
     for &[x, y] in &route.points {
         frame = [
-            frame[0].min(x - NEAR_ROAD),
-            frame[1].min(y - NEAR_ROAD),
-            frame[2].max(x + NEAR_ROAD),
-            frame[3].max(y + NEAR_ROAD),
+            frame[0].min(x - near_road),
+            frame[1].min(y - near_road),
+            frame[2].max(x + near_road),
+            frame[3].max(y + near_road),
         ];
     }
     let candidates = level_features
@@ -83,14 +148,14 @@ pub fn along(pack: &Pack, map: usize, level: usize, route: &Route, ends: [u32; 2
         .zip(anchors)
         .enumerate()
         .filter_map(|(index, (feature, &at))| {
-            let end = ends.contains(&(index as u32));
+            let end = ends.contains(&Some(index as u32));
             let framed =
                 (frame[0]..=frame[2]).contains(&at[0]) && (frame[1]..=frame[3]).contains(&at[1]);
             if !end && !framed {
                 return None;
             }
             let (away, along) = route.nearest(at);
-            (end || away <= NEAR_ROAD).then(|| Candidate {
+            (end || away <= near_road).then(|| Candidate {
                 feature: index as u32,
                 name: &feature.names.nb,
                 kind: if end { Kind::End } else { Kind::of(feature) },
@@ -99,29 +164,49 @@ pub fn along(pack: &Pack, map: usize, level: usize, route: &Route, ends: [u32; 2
             })
         })
         .collect();
-    choose(between(candidates, ends))
+    choose(between(candidates, ends, length), spacing)
 }
 
 /// Stedene mellom endene. En ende kan ligge et stykke fra veien, som
 /// Trolltunga, og da kan et sted ved veien ligge før den eller etter den.
 /// Reisen går fra og til endene, så de andre stedene der er ikke med.
-fn between(mut candidates: Vec<Candidate>, ends: [u32; 2]) -> Vec<Candidate> {
-    let [from, to] = ends.map(|end| {
-        candidates
-            .iter()
-            .find(|candidate| candidate.feature == end)
-            .map(|candidate| candidate.along)
-    });
-    let (Some(from), Some(to)) = (from, to) else {
-        return Vec::new();
-    };
+///
+/// Begynner ruten på en adresse, ligger stedene bak den ved starten. Bare
+/// byen den er i, er med av dem. Det samme gjelder målet.
+fn between(mut candidates: Vec<Candidate>, ends: [Option<u32>; 2], length: f32) -> Vec<Candidate> {
+    let mut bounds = [AT_END, length - AT_END];
+    let mut towns = [None; 2];
+    for (index, end) in ends.into_iter().enumerate() {
+        match end {
+            Some(end) => {
+                let mut found = candidates.iter();
+                let Some(place) = found.find(|candidate| candidate.feature == end) else {
+                    return Vec::new();
+                };
+                bounds[index] = place.along;
+            }
+            None => {
+                let outside = |along: f32| match index {
+                    0 => along <= bounds[0],
+                    _ => along >= bounds[1],
+                };
+                towns[index] = candidates
+                    .iter()
+                    .filter(|place| place.kind == Kind::Town && outside(place.along))
+                    .min_by(|a, b| a.away.total_cmp(&b.away))
+                    .map(|town| town.feature);
+            }
+        }
+    }
     candidates.retain(|candidate| {
-        candidate.kind == Kind::End || (candidate.along > from && candidate.along < to)
+        candidate.kind == Kind::End
+            || towns.contains(&Some(candidate.feature))
+            || (candidate.along > bounds[0] && candidate.along < bounds[1])
     });
     candidates
 }
 
-fn choose(mut candidates: Vec<Candidate>) -> Vec<u32> {
+fn choose(mut candidates: Vec<Candidate>, spacing: Spacing) -> Vec<u32> {
     candidates.sort_by(|a, b| a.along.total_cmp(&b.along));
     let mut stops: Vec<Candidate> = candidates
         .iter()
@@ -131,8 +216,8 @@ fn choose(mut candidates: Vec<Candidate>) -> Vec<u32> {
     for candidate in &candidates {
         let apart = stops.iter().all(|stop| {
             let least = match stop.kind {
-                Kind::End => LEAVING_TOWN,
-                _ => LANDMARK_APART,
+                Kind::End => spacing.leaving_town,
+                _ => spacing.landmark_apart,
             };
             (stop.along - candidate.along).abs() >= least
         });
@@ -149,11 +234,17 @@ fn choose(mut candidates: Vec<Candidate>) -> Vec<u32> {
         let (from, to) = (stops[index].along, stops[index + 1].along);
         let best = candidates
             .iter()
-            .filter(|place| place.along - from >= SMALL_APART && to - place.along >= SMALL_APART)
+            .filter(|place| {
+                place.along - from >= spacing.small_apart && to - place.along >= spacing.small_apart
+            })
             .filter(|place| stops.iter().all(|stop| stop.name != place.name))
             .filter_map(|place| match place.kind {
                 Kind::Small(known) => {
-                    let least = if known < OBSCURE { EMPTY_GAP } else { LONG_GAP };
+                    let least = if known < OBSCURE {
+                        spacing.empty_gap
+                    } else {
+                        spacing.long_gap
+                    };
                     if to - from <= least {
                         return None;
                     }
@@ -185,9 +276,14 @@ mod tests {
         }
     }
 
+    /// Stoppene mellom to byer.
+    fn chosen(places: Vec<Candidate>) -> Vec<u32> {
+        choose(places, Spacing::BETWEEN_TOWNS)
+    }
+
     #[test]
     fn a_long_gap_is_filled_with_the_best_known_places() {
-        let stops = choose(vec![
+        let stops = chosen(vec![
             at(0, "Lesja", Kind::End, 0.0),
             at(1, "Åndalsnes", Kind::End, 40.0),
             at(2, "Bjorli", Kind::Small(10), 20.0),
@@ -200,7 +296,7 @@ mod tests {
 
     #[test]
     fn small_places_stay_out_where_the_towns_are_close() {
-        let stops = choose(vec![
+        let stops = chosen(vec![
             at(0, "Oslo", Kind::End, 0.0),
             at(1, "Strømmen", Kind::Town, 14.0),
             at(2, "Kløfta", Kind::End, 28.0),
@@ -211,7 +307,7 @@ mod tests {
 
     #[test]
     fn a_landmark_is_a_stop_unless_it_is_on_top_of_another() {
-        let stops = choose(vec![
+        let stops = chosen(vec![
             at(0, "Lillehammer", Kind::End, 0.0),
             at(4, "Maihaugen", Kind::Landmark, 3.0),
             at(5, "Fåberg", Kind::Town, 7.0),
@@ -227,7 +323,7 @@ mod tests {
     #[test]
     fn a_little_known_place_only_fills_a_very_long_gap() {
         let between = |km: f32| {
-            choose(vec![
+            chosen(vec![
                 at(0, "Karasjok", Kind::End, 0.0),
                 at(1, "Tana bru", Kind::End, km),
                 at(2, "Laksjok", Kind::Small(1), 12.0),
@@ -241,7 +337,7 @@ mod tests {
     fn a_place_far_from_the_road_loses_to_one_beside_it() {
         let mut far = at(2, "Borte", Kind::Small(10), 9.0);
         far.away = 2400.0;
-        let stops = choose(vec![
+        let stops = chosen(vec![
             at(0, "A", Kind::End, 0.0),
             at(1, "B", Kind::End, 18.0),
             far,
@@ -259,16 +355,46 @@ mod tests {
             at(3, "Bergen", Kind::End, 90.0),
             at(4, "Laksevåg", Kind::Town, 92.0),
         ];
-        assert_eq!(choose(between(places, [1, 3])), vec![1, 2, 3]);
+        let places = between(places, [Some(1), Some(3)], 92_000.0);
+        assert_eq!(chosen(places), vec![1, 2, 3]);
     }
 
     #[test]
     fn the_same_name_does_not_come_twice() {
-        let stops = choose(vec![
+        let stops = chosen(vec![
             at(0, "Sel", Kind::End, 0.0),
             at(1, "Dovre", Kind::End, 20.0),
             at(2, "Sel", Kind::Small(9), 10.0),
         ]);
         assert_eq!(stops, vec![0, 1]);
+    }
+
+    /// Fra en adresse i Ålesund til en i Spjelkavik, 11 kilometer.
+    #[test]
+    fn a_short_trip_between_addresses_stops_in_the_quarters_of_the_town() {
+        let mut moa = at(5, "Moa", Kind::Small(4), 11.0);
+        moa.away = 900.0;
+        let places = vec![
+            // Bak starten: byen er med, og strøket er det ikke.
+            at(0, "Ålesund", Kind::Town, 0.0),
+            at(1, "Skansen", Kind::Small(9), 0.0),
+            at(2, "Nørvøy", Kind::Small(7), 3.0),
+            at(3, "Hatlane", Kind::Small(6), 6.0),
+            at(4, "Spjelkavik", Kind::Town, 9.5),
+            moa,
+        ];
+        let stops = choose(
+            between(places.clone(), [None, None], 11_000.0),
+            Spacing::local(11_000.0),
+        );
+        assert_eq!(stops, vec![0, 2, 3, 4]);
+        // Med avstandene mellom byer blir bare byene igjen.
+        assert_eq!(chosen(between(places, [None, None], 11_000.0)), vec![0, 4]);
+    }
+
+    #[test]
+    fn a_long_trip_between_addresses_is_like_one_between_towns() {
+        let (local, full) = (Spacing::local(400_000.0), Spacing::BETWEEN_TOWNS);
+        assert_eq!(format!("{local:?}"), format!("{full:?}"));
     }
 }

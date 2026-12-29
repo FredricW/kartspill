@@ -609,19 +609,24 @@ impl Game {
                 *on |= unit.parent.is_some_and(|parent| whole.contains(&parent));
             }
         }
-        if let Some(journey) = &journey {
-            // Brettet er reisen, ikke stoppene utenfor den.
-            board_bounds = journey.path.iter().fold(
-                [f32::MAX, f32::MAX, f32::MIN, f32::MIN],
-                |bounds, point| {
-                    [
-                        bounds[0].min(point[0]),
-                        bounds[1].min(point[1]),
-                        bounds[2].max(point[0]),
-                        bounds[3].max(point[1]),
-                    ]
-                },
-            );
+        // Brettet er reisen, ikke stoppene utenfor den. En rute mellom
+        // adresser begynner og slutter gjerne et stykke fra stoppene.
+        let line = match (&journey, &route) {
+            (Some(journey), _) => journey.path.as_slice(),
+            (None, Some(route)) if route.addressed.contains(&true) => route.points.as_slice(),
+            _ => &[],
+        };
+        if !line.is_empty() {
+            board_bounds =
+                line.iter()
+                    .fold([f32::MAX, f32::MAX, f32::MIN, f32::MIN], |bounds, point| {
+                        [
+                            bounds[0].min(point[0]),
+                            bounds[1].min(point[1]),
+                            bounds[2].max(point[0]),
+                            bounds[3].max(point[1]),
+                        ]
+                    });
         }
         if overlaid {
             // Luft rundt de ytterste stedene.
@@ -843,6 +848,7 @@ impl Game {
             board: board.id.clone(),
             name: board.name.clone(),
             route: None,
+            saved_route: None,
             typing: self.typing,
             least_power: self.least_power,
             seconds: self.seconds(now),
@@ -2329,6 +2335,14 @@ impl Game {
             let at = camera.map_to_screen(point);
             pos2(rect.min.x + at[0], rect.min.y + at[1])
         };
+        if let Some(route) = self.route() {
+            let ends = [route.points.first(), route.points.last()];
+            for (index, point) in ends.into_iter().enumerate() {
+                if let Some(&point) = point.filter(|_| route.addressed[index]) {
+                    address(&painter, place(point), index == 1, palette);
+                }
+            }
+        }
         self.tracks(&painter, rect, place, palette);
         let (asked, flashing) = (self.asked(), self.marks.flashing());
         let board = &self.pack.boards[self.session.config.board];
@@ -3206,6 +3220,24 @@ impl Game {
         }
         (finished, area.response.rect)
     }
+}
+
+/// Adressen en rute begynner eller slutter på. Den er firkantet, så den ikke
+/// ligner et sted det kan spørres om. Målet er fylt.
+fn address(painter: &egui::Painter, at: egui::Pos2, goal: bool, palette: &Palette) {
+    let mark = Rect::from_center_size(at, vec2(11.0, 11.0));
+    let fill = match goal {
+        true => palette.ink,
+        false => palette.card,
+    };
+    painter.rect_filled(mark.expand(1.5), 2.0, palette.card);
+    painter.rect(
+        mark,
+        1.0,
+        fill,
+        Stroke::new(2.0, palette.ink),
+        egui::StrokeKind::Inside,
+    );
 }
 
 /// Reisen på et brett, hele, langs ruten det er laget for hvis det har en.

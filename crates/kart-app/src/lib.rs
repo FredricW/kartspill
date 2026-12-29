@@ -39,6 +39,9 @@ pub struct KartApp {
     /// Henter resten av datafilene.
     #[cfg(target_arch = "wasm32")]
     loader: web::Loader,
+    /// Henter adresser og ruter når spilleren ber om det.
+    #[cfg(target_arch = "wasm32")]
+    online: web::Online,
     /// Følger posisjonen, når nettleseren kan gi den.
     #[cfg(target_arch = "wasm32")]
     gps: Option<web::Gps>,
@@ -109,6 +112,8 @@ impl KartApp {
         #[cfg(target_arch = "wasm32")]
         app.await_data();
         #[cfg(target_arch = "wasm32")]
+        app.offer_online();
+        #[cfg(target_arch = "wasm32")]
         let gps = web::Gps::new(cc.egui_ctx.clone());
         #[cfg(target_arch = "wasm32")]
         if gps.is_some() {
@@ -120,6 +125,8 @@ impl KartApp {
             app,
             #[cfg(target_arch = "wasm32")]
             loader: web::Loader::start(cc.egui_ctx.clone()),
+            #[cfg(target_arch = "wasm32")]
+            online: web::Online::new(cc.egui_ctx.clone()),
             #[cfg(target_arch = "wasm32")]
             gps,
             #[cfg(target_os = "ios")]
@@ -195,6 +202,7 @@ impl eframe::App for KartApp {
         #[cfg(target_arch = "wasm32")]
         {
             self.loader.pump(&mut self.app);
+            self.online.pump(&mut self.app);
             if let Some(gps) = &mut self.gps {
                 gps.pump(&mut self.app);
             }

@@ -6,6 +6,7 @@ use kart_core::journey::Journey;
 use kart_core::pack::{Names, Pack};
 use serde::{Deserialize, Deserializer, Serialize};
 
+use crate::route::Key;
 use crate::sheet::Way;
 
 /// Appen husker én halvferdig runde. En ny runde tar plassen når det første
@@ -22,6 +23,9 @@ pub struct Unfinished {
     pub name: Names,
     /// Kodene til stedene ruten går mellom, når runden er på et veibrett.
     pub route: Option<(String, String)>,
+    /// Navnet på den lagrede ruten, når runden går mellom adresser.
+    #[serde(default)]
+    pub saved_route: Option<String>,
     /// Spilleren skriver svarene.
     pub typing: bool,
     /// Den minste effekten på et kraftbrett, i kilowatt. 0 når brettet er
@@ -50,6 +54,11 @@ impl Unfinished {
     /// Brettet runden spilles på. Et veibrett finnes først når ruten er lagt.
     pub fn board(&self, pack: &Pack) -> Option<usize> {
         pack.boards.iter().position(|board| board.id == self.board)
+    }
+
+    /// Ruten runden går langs, når den er på et veibrett.
+    pub(crate) fn key(&self) -> Option<Key> {
+        Key::remembered(&self.route, &self.saved_route)
     }
 
     pub(crate) fn way(&self) -> Way {
