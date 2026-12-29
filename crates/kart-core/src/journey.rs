@@ -25,6 +25,9 @@ pub const OFF_ROUTE: f32 = 1500.0;
 /// Så langt må spilleren ha flyttet seg langs streken før retningen er
 /// kjent, i meter. Det er mer enn posisjonen hopper når den står stille.
 const UNDER_WAY: f32 = 150.0;
+/// Så nær stoppet den virkelige posisjonen må være for at spilleren er
+/// framme, i meter. En stasjon er lang, og posisjonen er ikke helt nøyaktig.
+pub const ARRIVED: f32 = 150.0;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Journey {
@@ -285,6 +288,37 @@ impl Journey {
         journey
     }
 
+    /// Reisen innom akkurat disse stoppene, i den rekkefølgen, fra det første
+    /// til det siste. Rekkefølgen sier hvilken vei den går. Gir `None` når
+    /// stoppene ikke kommer slik i noen av retningene.
+    pub fn through(self, stops: &[u32]) -> Option<Self> {
+        let places = |journey: &Self| -> Option<Vec<usize>> {
+            let place = |feature: &u32| {
+                let mut on_journey = journey.stops.iter();
+                on_journey.position(|stop| stop.feature == *feature)
+            };
+            let places: Vec<usize> = stops.iter().map(place).collect::<Option<_>>()?;
+            places
+                .windows(2)
+                .all(|pair| pair[0] < pair[1])
+                .then_some(places)
+        };
+        let (journey, places) = match places(&self) {
+            Some(places) => (self, places),
+            None => {
+                let turned = self.reversed();
+                let places = places(&turned)?;
+                (turned, places)
+            }
+        };
+        let &[first, .., last] = places.as_slice() else {
+            return None;
+        };
+        let mut journey = journey.window(first, last - first + 1);
+        journey.stops.retain(|stop| stops.contains(&stop.feature));
+        Some(journey)
+    }
+
     fn reversed(&self) -> Self {
         let total = self.length();
         let path: Vec<[f32; 2]> = self.path.iter().rev().copied().collect();
@@ -378,9 +412,11 @@ impl Journey {
 
 /// Finner ut hvor på reisen spilleren er, og hvilken vei det går, fra
 /// posisjonen til enheten. Spilleren må være i bevegelse langs streken før
-/// retningen er kjent.
+/// retningen er kjent. En reise som fortsetter, har retningen fra før.
 pub struct Locator {
     journey: Journey,
+    /// Hvor mange stopp det er svart på, når reisen fortsetter.
+    answered: Option<usize>,
     /// Der langs streken den første posisjonen på den var.
     first: Option<f32>,
 }
@@ -403,6 +439,18 @@ impl Locator {
     pub fn new(journey: Journey) -> Self {
         Self {
             journey,
+            answered: None,
+            first: None,
+        }
+    }
+
+    /// Finner ut hvor på en halvferdig reise spilleren er nå. Den går i
+    /// riktig retning, og det er svart på de første `answered` stoppene etter
+    /// starten. Stoppene spilleren har passert siden, faller ut av reisen.
+    pub fn onward(journey: Journey, answered: usize) -> Self {
+        Self {
+            journey,
+            answered: Some(answered),
             first: None,
         }
     }
@@ -413,6 +461,22 @@ impl Locator {
         if away > OFF_ROUTE {
             self.first = None;
             return Located::Away(away);
+        }
+        if let Some(answered) = self.answered {
+            let reached = self
+                .journey
+                .stops
+                .iter()
+                .rposition(|stop| stop.along - ARRIVED <= along)
+                .unwrap_or(0);
+            if reached + 1 >= self.journey.stops.len() {
+                return Located::Past;
+            }
+            let mut journey = self.journey.clone();
+            if reached > answered {
+                journey.stops.drain(answered..reached);
+            }
+            return Located::Ready(journey);
         }
         let moved = along - *self.first.get_or_insert(along);
         if moved.abs() < UNDER_WAY {
@@ -725,6 +789,38 @@ mod tests {
         ));
         end.feed([9800.0, 0.0]);
         assert_eq!(end.feed([10_000.0, 0.0]), Located::Past);
+    }
+
+    #[test]
+    fn a_journey_goes_on_from_the_stop_the_player_has_come_to() {
+        let path = vec![[0.0, 0.0], [10_000.0, 0.0]];
+        let journey = Journey::along(path, (0..6).map(|stop| (stop, [stop as f32 * 2000.0, 0.0])));
+        // Mot null, fra stopp 4. Rekkefølgen sier hvilken vei det går.
+        let trip = journey.clone().through(&[4, 3, 2, 1, 0]).unwrap();
+        assert_eq!(
+            (trip.features(), trip.length()),
+            (vec![4, 3, 2, 1, 0], 8000.0)
+        );
+        assert_eq!(trip.behind, vec![5]);
+        assert!(journey.clone().through(&[4, 1, 2]).is_none());
+        assert!(journey.clone().through(&[4, 9]).is_none());
+        assert!(journey.clone().through(&[4]).is_none());
+
+        // Det er svart på stopp 3.
+        let located = |x: f32, y: f32| Locator::onward(trip.clone(), 1).feed([x, y]);
+        assert_eq!(located(5000.0, 4000.0), Located::Away(4000.0));
+        // Spilleren er ikke kommet til stopp 2, og har ikke passert noe.
+        assert_eq!(located(5000.0, 0.0), Located::Ready(trip.clone()));
+        assert_eq!(located(7000.0, 0.0), Located::Ready(trip.clone()));
+        // Stopp 2 er passert, og det spørres om stopp 1 etter det.
+        let Located::Ready(rest) = located(3000.0, 0.0) else {
+            panic!("reisen burde fortsatt");
+        };
+        assert_eq!(rest.features(), vec![4, 2, 1, 0]);
+        assert_eq!(rest.stops[1].along, 4000.0);
+        // En reise som har mistet et stopp, kan også fortsette.
+        assert_eq!(journey.through(&rest.features()), Some(rest));
+        assert_eq!(located(100.0, 0.0), Located::Past);
     }
 
     #[test]

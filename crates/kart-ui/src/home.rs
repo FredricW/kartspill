@@ -547,8 +547,7 @@ impl App {
         let lang = self.settings.lang;
         let round = self.settings.unfinished.as_ref()?;
         let pack = &self.packs[round.pack(self.packs.iter().map(Arc::as_ref))?];
-        // En reise med den virkelige posisjonen blir aldri lagret.
-        let way = Way::of(round.session.mode, false);
+        let way = round.way();
         let clue = round.session.clue;
         let theme = match round.route {
             // Brettet finnes ikke før ruten er lagt.

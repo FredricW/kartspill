@@ -10,6 +10,10 @@ use objc2_core_location::{CLAuthorizationStatus, CLLocationManager, kCLLocationA
 
 /// Så ofte appen ser etter en ny posisjon når ingenting annet ber om et bilde.
 const POLL: Duration = Duration::from_secs(1);
+/// En posisjon som er eldre enn dette, i sekunder, når appen ser den, brukes
+/// ikke. iOS husker den siste posisjonen fra før appen ble åpnet, og på en
+/// reise kan den være mange stopp tilbake.
+const TOO_OLD: f64 = 15.0;
 
 pub struct Gps {
     /// Lages første gang appen vil ha posisjonen, så iOS ikke spør før det.
@@ -58,14 +62,17 @@ impl Gps {
             }
             self.updating = wanted;
             if !wanted {
+                // Neste gang trengs posisjonen på nytt, også om den er lik.
+                self.last = None;
                 return;
             }
             if let Some(location) = manager.location() {
                 let coordinate = location.coordinate();
                 let accuracy = location.horizontalAccuracy();
                 let fix = [coordinate.longitude, coordinate.latitude, accuracy];
+                let age = -location.timestamp().timeIntervalSinceNow();
                 // En negativ nøyaktighet betyr at posisjonen ikke gjelder.
-                if accuracy >= 0.0 && self.last != Some(fix) {
+                if accuracy >= 0.0 && age <= TOO_OLD && self.last != Some(fix) {
                     self.last = Some(fix);
                     app.set_position(fix[0], fix[1], accuracy as f32);
                 }
