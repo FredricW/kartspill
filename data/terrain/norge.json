@@ -40,6 +40,7 @@
       "maps": ["norge/norge", "norge-natur/land", "norge-natur/fjord"],
       "unit": 20.0,
       "layers": ".cache/work/terreng-norge.geojson",
+      "heights": ".cache/work/hoyder-norge.json",
       "rivers": ".cache/work/terreng-norge-elver.geojson",
       "roads": ".cache/work/terreng-norge-veier.geojson",
       "rails": ".cache/work/terreng-norge-bane.geojson",

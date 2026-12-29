@@ -14,7 +14,7 @@ use serde::{Deserialize, Serialize};
 use crate::pack::{Names, Source, decode_points};
 
 pub const MAGIC: &[u8; 8] = b"KARTTERR";
-pub const FORMAT_VERSION: u16 = 5;
+pub const FORMAT_VERSION: u16 = 6;
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Terrain {
@@ -38,6 +38,20 @@ pub struct Region {
     /// elvene først, så de minste veiene, de største, jernbanen og
     /// kraftnettet øverst.
     pub roads: Vec<RoadLayer>,
+    /// Høydene under kartet, som skygger og hever det i 3D.
+    pub heights: Option<HeightMap>,
+}
+
+/// Meter over havet i et rutenett over et utsnitt.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct HeightMap {
+    /// Min x, min y, maks x og maks y i kartenheter.
+    pub bounds: [f32; 4],
+    /// Antall meter per trinn i bildet.
+    pub step: f32,
+    /// Høydene som et gråtonebilde i PNG med 16 biter, med en piksel per
+    /// rute. Kjernen pakker det ikke ut. Tomt i en katalog.
+    pub png: Vec<u8>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -169,6 +183,10 @@ impl Terrain {
                             lines: Vec::new(),
                         })
                         .collect(),
+                    heights: region.heights.as_ref().map(|heights| HeightMap {
+                        png: Vec::new(),
+                        ..heights.clone()
+                    }),
                 })
                 .collect(),
         }
@@ -198,6 +216,11 @@ impl Terrain {
             .iter()
             .flat_map(|region| &region.layers)
             .any(|layer| core::mem::discriminant(&layer.kind) == core::mem::discriminant(&kind))
+    }
+
+    /// Om minst ett utsnitt har høyder, så kartet kan vises i 3D.
+    pub fn has_heights(&self) -> bool {
+        self.regions.iter().any(|region| region.heights.is_some())
     }
 
     /// Om minst ett utsnitt har veier.
@@ -364,6 +387,11 @@ mod tests {
                         ],
                     ),
                 ],
+                heights: Some(HeightMap {
+                    bounds: [0.0, 0.0, 10.0, 10.0],
+                    step: 5.0,
+                    png: vec![1, 2, 3],
+                }),
             }],
         }
     }
@@ -531,6 +559,7 @@ mod tests {
                 triangles: encode_triangles(&indices),
             }],
             roads: vec![],
+            heights: None,
         };
         let loaded = LoadedTerrain::from_region(&region).unwrap();
         assert_eq!(loaded.indices, indices);

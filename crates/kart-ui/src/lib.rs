@@ -13,6 +13,7 @@ mod minimap;
 mod motion;
 mod power;
 mod practice;
+mod relief;
 mod route;
 mod sheet;
 pub mod text;
@@ -27,6 +28,7 @@ use std::sync::Arc;
 use egui::vec2;
 use kart_core::emblem::Emblems;
 use kart_core::game::{Clue, Mode, SessionConfig};
+use kart_core::heights::Heights;
 use kart_core::journey::{Journey, Locator};
 use kart_core::map::LoadedMap;
 use kart_core::pack::{Pack, Section};
@@ -38,6 +40,7 @@ pub use brand::{NAME, app_icon};
 pub use kart_render::MapRenderer;
 use motion::Entrance;
 use power::Filtered;
+pub use relief::{decode_heights, heights};
 pub use route::{PLACE_LEVEL, SUGGESTED, is_town};
 use sheet::Way;
 use text::Lang;
@@ -58,6 +61,8 @@ pub struct Settings {
     pub recent: Vec<Recent>,
     /// Terrenglagene som tegnes oppå kartet.
     pub layers: Layers,
+    /// Om kartet vises i 2D eller 3D.
+    pub view: View,
     /// Kodene til stedene den siste ruten gikk mellom.
     pub route: Option<(String, String)>,
     /// Den minste effekten kraftbrettene spør om, i kilowatt. 0 betyr alle.
@@ -105,6 +110,26 @@ pub struct Recent {
 /// Så mange brett forsiden husker.
 const RECENT: usize = 3;
 
+/// Hvordan kartet vises. Et kart uten høyder vises alltid flatt.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum View {
+    /// 3D: fjellene får lys og skygge, og kartet lener seg bakover og hever
+    /// dem når spilleren går nærmere.
+    #[default]
+    Raised,
+    /// 2D: kartet ses rett ovenfra, med høydene i noen få trinn.
+    Flat,
+}
+
+impl View {
+    pub fn other(self) -> Self {
+        match self {
+            Self::Raised => Self::Flat,
+            Self::Flat => Self::Raised,
+        }
+    }
+}
+
 /// Hvilke terrenglag som er slått på. Et lag vises på kartene som har det.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
@@ -142,18 +167,6 @@ impl Default for Layers {
 }
 
 impl Layers {
-    pub fn any(self) -> bool {
-        self.elevation
-            || self.ice
-            || self.forest
-            || self.urban
-            || self.lakes
-            || self.rivers
-            || self.roads != Roads::Off
-            || self.rails
-            || self.power
-    }
-
     /// Om strekene i en klasse vises: veiene etter [`Roads`], og elvene,
     /// jernbanen og kraftnettet hver for seg.
     pub fn shows(self, class: RoadClass) -> bool {
@@ -384,6 +397,9 @@ pub struct App {
     packs: Vec<Arc<Pack>>,
     awaited: Awaited,
     terrain: Vec<Terrain>,
+    /// Høydene under kartet som sist ble spilt, og hvilket kart det var. Det
+    /// tar tid å pakke dem ut, og neste runde er ofte på det samme.
+    heights: Option<(String, Arc<Heights>)>,
     gallery: emblem::Gallery,
     pub settings: Settings,
     screen: Screen,
@@ -436,6 +452,7 @@ impl App {
             packs: packs.into_iter().map(Arc::new).collect(),
             awaited: Awaited::default(),
             terrain,
+            heights: None,
             gallery: emblem::Gallery::new(emblems),
             settings,
             screen: Screen::Home,
@@ -582,8 +599,7 @@ impl App {
             .boards
             .get(board)
             .and_then(|board| pack.maps.get(board.map as usize));
-        let layers = self.settings.layers.on_board(pack, board);
-        if let Some(map) = map.filter(|_| layers.any()) {
+        if let Some(map) = map {
             let fits =
                 |terrain: &Terrain| terrain.region_for(&pack.meta.dataset, &map.id).is_some();
             let terrain = self.terrain.iter().enumerate();
@@ -752,11 +768,12 @@ impl App {
             }
             None => {}
         }
+        let ground = self.ground_for(pack, board);
         let mut game = game::Game::new(
             pack,
             // Grensen kan være flyttet siden runden begynte.
             self.narrowed(pack, board, saved.least_power)?,
-            self.terrain_for(&self.packs[pack], board),
+            ground,
             saved.session.config(board),
             saved.typing,
             &self.gallery,
@@ -865,7 +882,7 @@ impl App {
             strict_spelling: false,
             drill,
         };
-        let terrain = self.terrain_for(&self.packs[pack], board);
+        let ground = self.ground_for(pack, board);
         // Filteret snevrer inn brettet i en kopi av pakken. Da gjelder det
         // prikkene, svarene, utsnittet og plassen på brettet med en gang.
         let least = round.least.unwrap_or_else(|| {
@@ -886,7 +903,7 @@ impl App {
         if let Some(mut game) = game::Game::new(
             pack,
             played,
-            terrain,
+            ground,
             config,
             self.settings.typing,
             &self.gallery,
@@ -954,18 +971,30 @@ impl App {
         list.truncate(RECENT);
     }
 
-    /// Terrenglagene til kartet et brett spilles på, pakket ut. Når alle
-    /// lagene er slått av, lastes ingenting.
-    fn terrain_for(&self, pack: &Pack, board: usize) -> Option<Arc<LoadedTerrain>> {
-        if !self.settings.layers.on_board(pack, board).any() {
-            return None;
+    /// Terrenglagene og høydene til kartet et brett spilles på, pakket ut.
+    /// De lastes selv om alt er slått av, for spilleren kan bytte til 3D på
+    /// kartet.
+    fn ground_for(&mut self, pack: usize, board: usize) -> game::Ground {
+        let pack = &self.packs[pack];
+        let region = pack
+            .boards
+            .get(board)
+            .and_then(|board| pack.maps.get(board.map as usize))
+            .and_then(|map| {
+                let mut terrain = self.terrain.iter();
+                terrain.find_map(|terrain| terrain.region_for(&pack.meta.dataset, &map.id))
+            });
+        let Some(region) = region else {
+            return game::Ground::default();
+        };
+        let key = region.maps.join(" ");
+        if self.heights.as_ref().is_none_or(|(of, _)| *of != key) {
+            self.heights = heights(region).map(|heights| (key, Arc::new(heights)));
         }
-        let map = pack.maps.get(pack.boards.get(board)?.map as usize)?;
-        let region = self
-            .terrain
-            .iter()
-            .find_map(|terrain| terrain.region_for(&pack.meta.dataset, &map.id))?;
-        LoadedTerrain::from_region(region).map(Arc::new)
+        game::Ground {
+            terrain: LoadedTerrain::from_region(region).map(Arc::new),
+            heights: self.heights.as_ref().map(|(_, heights)| heights.clone()),
+        }
     }
 
     /// Feltene for fra og til på veisiden. Brettene for ruten legges i pakken
@@ -1224,7 +1253,16 @@ impl App {
                 {
                     game.set_position(position.geo);
                 }
-                let outcome = game.ui(ui, lang, self.settings.layers, &mut self.gallery);
+                let settings = &mut self.settings;
+                let before = settings.view;
+                let outcome = game.ui(
+                    ui,
+                    lang,
+                    settings.layers,
+                    &mut settings.view,
+                    &mut self.gallery,
+                );
+                self.unsaved |= settings.view != before;
                 // Svarene noteres når de gis, så en avbrutt runde også teller.
                 game.record(&mut self.settings.progress, self.day);
                 progress = game.take_progress(lang, now);
@@ -1381,6 +1419,23 @@ impl App {
             back |= home::head(ui, palette, lang, None, title);
         });
         column.scroll(ui, |ui| {
+            if self.terrain.iter().any(Terrain::has_heights) {
+                ui.label(theme::label(lang.pick("Kart", "Map"), palette.ink_soft));
+                theme::card(palette).show(ui, |ui| {
+                    ui.set_width(ui.available_width());
+                    let views = [(View::Raised, "3D"), (View::Flat, "2D")];
+                    let name = lang.pick("Visning", "View");
+                    if let Some(view) = choice(ui, palette, name, self.settings.view, &views) {
+                        self.settings.view = view;
+                    }
+                    let about = lang.pick(
+                        "I 3D har fjellene lys og skygge, og kartet lener seg bakover når du går nærmere. Du kan også bytte på kartet.",
+                        "In 3D the mountains have light and shadow, and the map leans back as you zoom in. You can also switch on the map.",
+                    );
+                    ui.label(egui::RichText::new(about).small().color(palette.ink_soft));
+                });
+                ui.add_space(4.0);
+            }
             ui.label(theme::label(
                 lang.pick("Kartlag", "Map layers"),
                 palette.ink_soft,
@@ -1398,8 +1453,8 @@ impl App {
                 // Trinnene står i dataene, så teksten følger dem.
                 let mut steps = vec![
                     lang.pick(
-                        "Fjell og daler i noen få trinn",
-                        "Mountains and valleys in a few steps",
+                        "Fjell og daler i noen få trinn, når kartet vises i 2D",
+                        "Mountains and valleys in a few steps, when the map is shown in 2D",
                     )
                     .to_string(),
                 ];
@@ -2088,7 +2143,6 @@ mod tests {
             roads: Roads::Off,
             ..Layers::default()
         };
-        assert!(!off.any());
         let (mut stations, mut plants) = (0, 0);
         for pack in &packs {
             for board in 0..pack.boards.len() {

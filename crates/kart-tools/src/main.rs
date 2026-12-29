@@ -1,6 +1,7 @@
 //! Verktøy for kartdata: bygger kartpakker og tegner forhåndsvisninger.
 
 mod emblems;
+mod heights;
 mod mesh;
 mod offscreen;
 mod pack;
@@ -25,6 +26,11 @@ fn main() -> Result<()> {
             let definition = args.get(2).context("mangler sti til terrengdefinisjon")?;
             let output = args.get(3).context("mangler sti til terrengfil")?;
             terrain::build(definition, output)
+        }
+        Some("heights") => {
+            let definition = args.get(2).context("mangler sti til terrengdefinisjon")?;
+            let terrain = args.get(3).context("mangler sti til terrengfil")?;
+            heights::replace(definition, terrain)
         }
         Some("emblems") => {
             let definition = args.get(2).context("mangler sti til emblemdefinisjon")?;
@@ -64,6 +70,7 @@ fn main() -> Result<()> {
                 zoom: 1.0,
                 at: [0.5, 0.5],
                 globe: false,
+                raised: false,
             };
             let mut picked_layers = false;
             for (name, value) in flags {
@@ -121,6 +128,13 @@ fn main() -> Result<()> {
                         let (x, y) = value.split_once(',').context("at skrives som x,y")?;
                         options.at = [x.parse()?, y.parse()?];
                     }
+                    "view" => {
+                        options.raised = match value {
+                            "2d" => false,
+                            "3d" => true,
+                            other => bail!("ukjent visning {other}, bruk 2d eller 3d"),
+                        }
+                    }
                     "globe" => {
                         options.globe = match value {
                             "on" => true,
@@ -133,7 +147,7 @@ fn main() -> Result<()> {
             }
             // Den som ber om lag uten å si hvor de ligger, får dem som er
             // sjekket inn.
-            if picked_layers && options.terrain.is_empty() {
+            if (picked_layers || options.raised) && options.terrain.is_empty() {
                 for entry in std::fs::read_dir(TERRAIN_DIR).context(TERRAIN_DIR)? {
                     let path = entry?.path();
                     if path.extension().is_some_and(|kind| kind == "kartterreng") {
@@ -156,6 +170,7 @@ fn main() -> Result<()> {
                 scale: 2.0,
                 dark: true,
                 english: false,
+                flat: false,
                 steps: Vec::new(),
                 film: None,
             };
@@ -173,6 +188,13 @@ fn main() -> Result<()> {
                             "nb" => false,
                             "en" => true,
                             other => bail!("ukjent språk {other}, bruk nb eller en"),
+                        }
+                    }
+                    "view" => {
+                        options.flat = match value {
+                            "2d" => true,
+                            "3d" => false,
+                            other => bail!("ukjent visning {other}, bruk 2d eller 3d"),
                         }
                     }
                     "scale" => options.scale = value.parse().context("scale skal være et tall")?,
@@ -246,12 +268,14 @@ fn main() -> Result<()> {
         _ => bail!(
             "bruk: kart-tools pack <data/datasets/x.json> <ut.kartpack>\n      \
              kart-tools terrain <data/terrain/x.json> <ut.kartterreng>\n      \
+             kart-tools heights <data/terrain/x.json> <fil.kartterreng>\n      \
              kart-tools emblems <data/emblems/x.json> <ut.kartemblem> [ark.png]\n      \
              kart-tools icons <mappe>\n      \
              kart-tools preview <kartpakke> <brett> <ut.png> [bredde høyde]\n          \
              [--theme light|dark] [--layers elevation,ice,forest,urban,lakes,rivers,roads|all-roads,rails,power] [--terrain <terrengfil>]\n          \
-             [--zoom <tall>] [--at <x,y>] [--globe on|off]\n      \
-             kart-tools screen <ut.png> [bredde høyde] [--theme light|dark] [--lang nb|en]\n          \
+             [--zoom <tall>] [--at <x,y>] [--globe on|off]\n          \
+             [--view 2d|3d]\n      \
+             kart-tools screen <ut.png> [bredde høyde] [--theme light|dark] [--lang nb|en] [--view 2d|3d]\n          \
              [--scale <tall>] [--tap <x,y>] [--drag <x1,y1,x2,y2>] [--scroll <punkter>] [--zoom <ganger>]\n          \
              [--wait <sekunder>] [--settle <sekunder>] [--days <dager>] [--film <sekunder>]"
         ),

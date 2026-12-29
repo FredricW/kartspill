@@ -112,6 +112,7 @@ pub fn build(definition_path: &str, out_path: &str) -> Result<()> {
             unit,
             layers: layers.into_iter().map(|(layer, _)| layer).collect(),
             roads: roads.into_iter().map(|(layer, _)| layer).collect(),
+            heights: crate::heights::for_region(region)?,
         });
     }
     ensure!(!regions.is_empty(), "definisjonen har ingen utsnitt");
@@ -150,6 +151,10 @@ pub fn build(definition_path: &str, out_path: &str) -> Result<()> {
         ensure!(
             LoadedTerrain::from_region(region).is_some(),
             "terrenglagene kan ikke pakkes ut"
+        );
+        ensure!(
+            region.heights.is_none() || kart_ui::heights(region).is_some(),
+            "høydene kan ikke pakkes ut"
         );
     }
     std::fs::write(out_path, &bytes)?;
@@ -455,6 +460,7 @@ mod tests {
             unit: 10.0,
             layers: layers.into_iter().map(|(layer, _)| layer).collect(),
             roads: vec![],
+            heights: None,
         };
         let loaded = LoadedTerrain::from_region(&region).unwrap();
         assert_eq!(
@@ -544,6 +550,7 @@ mod tests {
             unit: 10.0,
             layers: vec![],
             roads: roads.into_iter().map(|(layer, _)| layer).collect(),
+            heights: None,
         };
         let loaded = LoadedTerrain::from_region(&region).unwrap();
         // y vokser nedover i kartet.

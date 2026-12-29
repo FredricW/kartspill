@@ -28,7 +28,7 @@ check:
 # Valg kommer etter bildefilen: `--theme light|dark` gir spillets farger,
 # `--layers elevation,ice,forest,urban,lakes,rivers,roads` tegner terrenglag (`all-roads` gir
 # alle veiene og ikke bare hovedveiene), og `--zoom 4 --at 0.2,0.8` går
-# nærmere et sted på brettet.
+# nærmere et sted på brettet. `--view 3d` viser brettet i 3D, som i spillet.
 [doc("Tegner et brett til bilde uten skjerm og måler GPU-tid.")]
 preview pack board out="target/preview.png" *flags:
     cargo run --release -p kart-tools -- preview assets/packs/{{pack}}.kartpack {{board}} {{out}} {{flags}}
@@ -37,7 +37,8 @@ preview pack board out="target/preview.png" *flags:
 # `--tap 103,170` og `--scroll 300` spilles av i rekkefølge før bildet tas,
 # `--theme light|dark` velger utseende og `--lang nb|en` språk. `--settle 0`
 # og `--wait 0.5` tar bildet midt i en bevegelse, og `--film 2` lager en film.
-# `--days 1` lar en dag gå, så det som skal øves på kommer.
+# `--days 1` lar en dag gå, så det som skal øves på kommer. `--view 2d` viser
+# kartet flatt.
 [doc("Tegner en skjerm i spillet til bilde uten skjerm.")]
 screen out="target/screen.png" *flags:
     cargo run --release -p kart-tools -- screen {{out}} {{flags}}

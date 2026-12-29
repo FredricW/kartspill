@@ -28,6 +28,7 @@
       "maps": ["norge-bydeler/oslo", "norge-bydeler/oslo-2028"],
       "unit": 5.0,
       "layers": ".cache/work/terreng-bydeler-oslo.geojson",
+      "heights": ".cache/work/hoyder-bydeler-oslo.json",
       "rivers": ".cache/work/terreng-bydeler-oslo-elver.geojson",
       "roads": ".cache/work/terreng-bydeler-oslo-veier.geojson"
     },
@@ -35,6 +36,7 @@
       "maps": ["norge-bydeler/bergen"],
       "unit": 5.0,
       "layers": ".cache/work/terreng-bydeler-bergen.geojson",
+      "heights": ".cache/work/hoyder-bydeler-bergen.json",
       "rivers": ".cache/work/terreng-bydeler-bergen-elver.geojson",
       "roads": ".cache/work/terreng-bydeler-bergen-veier.geojson"
     },
@@ -42,6 +44,7 @@
       "maps": ["norge-bydeler/stavanger"],
       "unit": 5.0,
       "layers": ".cache/work/terreng-bydeler-stavanger.geojson",
+      "heights": ".cache/work/hoyder-bydeler-stavanger.json",
       "rivers": ".cache/work/terreng-bydeler-stavanger-elver.geojson",
       "roads": ".cache/work/terreng-bydeler-stavanger-veier.geojson"
     },
@@ -49,6 +52,7 @@
       "maps": ["norge-bydeler/alesund"],
       "unit": 5.0,
       "layers": ".cache/work/terreng-bydeler-alesund.geojson",
+      "heights": ".cache/work/hoyder-bydeler-alesund.json",
       "rivers": ".cache/work/terreng-bydeler-alesund-elver.geojson",
       "roads": ".cache/work/terreng-bydeler-alesund-veier.geojson"
     }

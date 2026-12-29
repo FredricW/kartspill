@@ -285,6 +285,10 @@ mod tests {
                 let name = format!("{}/{}", pack.meta.dataset, map.id);
                 assert_eq!(regions.len(), 1, "{name} skal ha ett sett terrenglag");
                 let loaded = LoadedTerrain::from_region(regions[0]).unwrap();
+                // Uten høyder kan ikke kartet vises i 3D. De må dekke det.
+                let heights = kart_ui::heights(regions[0])
+                    .unwrap_or_else(|| panic!("{} mangler høyder", map.id));
+                assert!(heights.highest > 100.0, "{} er flatt", map.id);
                 assert!(!loaded.indices.is_empty(), "{name} har tomme terrenglag");
                 // Lagene er klippet mot landet på kartet, så de ligger innenfor
                 // det. Veiene i Norge går over bruer, men ikke ut av kartet.

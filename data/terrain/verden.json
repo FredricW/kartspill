@@ -22,6 +22,7 @@
       "maps": ["verden/europa"],
       "unit": 200.0,
       "layers": ".cache/work/terreng-europa.geojson",
+      "heights": ".cache/work/hoyder-europa.json",
       "rivers": ".cache/work/terreng-europa-elver.geojson",
       "roads": ".cache/work/terreng-europa-veier.geojson"
     },
@@ -29,6 +30,7 @@
       "maps": ["verden/afrika"],
       "unit": 400.0,
       "layers": ".cache/work/terreng-afrika.geojson",
+      "heights": ".cache/work/hoyder-afrika.json",
       "rivers": ".cache/work/terreng-afrika-elver.geojson",
       "roads": ".cache/work/terreng-afrika-veier.geojson"
     },
@@ -36,6 +38,7 @@
       "maps": ["verden/asia"],
       "unit": 400.0,
       "layers": ".cache/work/terreng-asia.geojson",
+      "heights": ".cache/work/hoyder-asia.json",
       "rivers": ".cache/work/terreng-asia-elver.geojson",
       "roads": ".cache/work/terreng-asia-veier.geojson"
     },
@@ -43,6 +46,7 @@
       "maps": ["verden/nord-amerika"],
       "unit": 400.0,
       "layers": ".cache/work/terreng-nord-amerika.geojson",
+      "heights": ".cache/work/hoyder-nord-amerika.json",
       "rivers": ".cache/work/terreng-nord-amerika-elver.geojson",
       "roads": ".cache/work/terreng-nord-amerika-veier.geojson"
     },
@@ -50,6 +54,7 @@
       "maps": ["verden/sor-amerika"],
       "unit": 400.0,
       "layers": ".cache/work/terreng-sor-amerika.geojson",
+      "heights": ".cache/work/hoyder-sor-amerika.json",
       "rivers": ".cache/work/terreng-sor-amerika-elver.geojson",
       "roads": ".cache/work/terreng-sor-amerika-veier.geojson"
     },
@@ -57,6 +62,7 @@
       "maps": ["verden/oseania"],
       "unit": 400.0,
       "layers": ".cache/work/terreng-oseania.geojson",
+      "heights": ".cache/work/hoyder-oseania.json",
       "rivers": ".cache/work/terreng-oseania-elver.geojson",
       "roads": ".cache/work/terreng-oseania-veier.geojson"
     }

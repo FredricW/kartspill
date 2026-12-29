@@ -47,7 +47,7 @@ Bestillingen åpner for flere lesninger. Planen bygger på disse, og de er billi
 - Android og Windows. Arkitekturen stenger dem ikke ute.
 - Kontoer, synkronisering, flerspiller og telemetri.
 - Nedlasting av nye kartpakker over nett. Formatet tillater det senere.
-- Gatekart og bildefliser. Terreng finnes bare som noen få grove lag for høyde, skog, tettbebyggelse og innsjøer, og elvene og veiene som streker (kapittel 8).
+- Gatekart og bildefliser. Terreng finnes bare som et grovt relieff og noen få grove lag for høyde, skog, tettbebyggelse og innsjøer, og elvene og veiene som streker (kapittel 8).
 - Spilling med skjermleser.
 
 ## 3. Teknologivalg
@@ -400,6 +400,7 @@ pub struct Region {
     pub unit: f32,
     pub layers: Vec<Layer>,      // i den rekkefølgen de tegnes
     pub roads: Vec<RoadLayer>,   // elvene først, så veiene, jernbanen og kraftnettet
+    pub heights: Option<HeightMap>, // høydene i et rutenett, for 3D
 }
 
 pub struct Layer {
@@ -545,6 +546,8 @@ Rekkefølgen er hav, omgivelser, flater, terrenglag, elver, veier, indre grenser
 | Demping rundt brettet | En liten tekstur over hele kartet sier hvor sterkt det tegnes: fullt på brettet og svakere jo lenger unna, og mot kanten av kartet. Den regnes ut fra avstanden til brettet når kartet lastes, og fragmentskyggeren ganger flater, terrenglag, veier og grenser med den. På naturkart regnes avstanden fra alle naturflatene, for landet de ligger i er omgivelser. |
 | Gradnettet bak kartet | Lengde- og breddegrader som streker fra egui, regnet ut fra projeksjonen i kartpakken, så de følger kameraet. Avstanden er en toerpotens i grader, så rutene deles i to når kartet zoomes inn, og de nye strekene kommer gradvis. Strekene har tre styrker: annenhver er vanlig, og hver åttende er en hovedstrek med gradtallet langs venstre og nedre kant av kartet. Polarsirklene og vendekretsene er stiplet og har navn. Gradtallene ligger under kartet og tegnes bare der det er hav. |
 | Krumning | Brettet ligger på en klode som er litt større enn visningen, sett rett ovenfra: avstanden `r` fra midten av visningen blir `R·sin(r/R)`. Kameraet i `kart-core` og hjørneskyggeren regner det samme, så trykk, gradnett og merker treffer kartet. Kloden følger målestokken, så krumningen blir borte når kartet zoomes inn. |
+| Relieff i 3D | Høydene ligger i en tekstur, og fragmentskyggeren lar liene mot nordvest lysne og de andre mørkne. Skyggene erstatter høydetrinnene, som tones ut. |
+| Hevet kart i 3D | Kartet lener seg bakover når spilleren går nærmere. Det tegnes først på skrå, men flatt, til et bilde som er litt større enn visningen. Bildet legges så over et rutenett med ruter på 2,5 skjermpunkter, der hvert hjørne heves til høyden bakken har på stedet. Da følger grenser, veier og farger med uten egen geometri. `Raised` i `kart-core` regner det samme, så trykk, etiketter, prikker og ruter treffer terrenget. |
 | Ringer og nåler | Instanser med avstandsfelt, alltid like store på skjermen. |
 | Etiketter | Tekst fra egui, plassert ved etikettpunktet. |
 
@@ -939,6 +942,8 @@ Disse står åpne. Planen har et forslag til hver, så arbeidet kan starte uten 
 **Bydeler er en egen pakke med ett kart per by.** `norge-bydeler` har bydelene i Oslo, Bergen og Stavanger som enheter, med nabokommunene som omgivelser. Bydelene er for små for kystlinjen i N1000, så flatene er grunnkretser klippet mot N250, og hvert kart har en flatetro projeksjon med sentrum i byen. Terrenglagene er også fra N250 og ligger i `norge-bydeler.kartterreng`. Pakken har ikke kommunene som nivå over, for hver by er sitt eget kart. Oslo har også kartet `oslo-2028` med de åtte bydelene fra bydelsreformen, som et brett ved siden av dagens. Det er en kommende utgave som ligger klar, men i samme pakke, for appen velger ikke utgave etter dato ennå. Ålesund har ingen bydeler, så brettet «Områder i Ålesund» bruker vår egen inndeling av grunnkretsene fra `data/datasets/byomrader.json`. Valgene står i `data/datasets/POLICY-bydeler.md`.
 
 **Svalbard og Jan Mayen er en egen pakke fra Norsk Polarinstitutt.** `svalbard` har øyene som enheter på ett kart og Jan Mayen på et annet, hvert med en flatetro projeksjon, for øyene ligger for langt fra UTM-sone 33. Bjørnøya og Hopen står på sin rette plass. Bosetninger, fjorder, isbreer, fjell, verneområder og landområder er punkter på hvert sitt nivå, valgt etter målestokken Polarinstituttet setter navnet i. Sjøen er ikke en flate i kildene, så fjordene er ikke flater som på fastlandet. Et punkt kan ha et `theme`, et punktnivå kan ha egne skrivemåter i `alt`, og et brett kan stå i en gruppe uten å være delt opp. Terrenglagene har et lag for isbreer. Alle brettene ligger under én flis, «Svalbard». Valgene står i `data/datasets/POLICY-svalbard.md`.
+
+**Kartet vises i 3D, og 2D er et valg.** I 3D får fjellene lys og skygge, og kartet lener seg opp til 45 grader bakover. 2D er kartet slik det var, med høydetrinnene. Spilleren bytter med en knapp på kartet eller i innstillingene, og valget huskes. Kartet lener seg først når halvparten av det er på skjermen, for hele Norge på skrå er vanskelig å lese: Finnmark trykkes sammen, og kysten gror igjen. Vipping gjør små flater mindre, så det skjer gradvis, og brettet legges til rette etter hjørnene sine. På brettene over kommunene i Vestland, Møre og Romsdal og Nordland dekker 17 av 118 kommuner under 10 x 10 skjermpunkter når kartet er flatt, og 31 ved 45 grader. Nesten alt kommer av vinkelen, og ikke av at fjell skjuler noe. Kloden rettes ut mens kartet lener seg, så horisonten aldri kommer inn i visningen. Valgene for høydene står i `data/terrain/POLICY-terreng.md`.
 
 **Delstatene i USA er en egen pakke.** `usa` har de 50 delstatene og Washington D.C. som enheter, med Canada, Mexico og landene rundt som omgivelser. Kilden er Natural Earths lag for delstater og provinser, som har første forvaltningsnivå i alle land, så oppskriften (`delstater` i `tools/pipeline/build.sh`) kan brukes på flere. Alaska og Hawaii ligger på sin riktige plass, i projeksjonen til «US National Atlas», og ikke i rammer ved siden av de 48: da stemmer lengde- og breddegradene, terrenglagene og avstandene nålemodusen måler. Prisen er at de 48 blir små på en telefon før spilleren zoomer. Brettet spør ikke om Washington D.C. Flisen «Delstater i USA» står under «Verden» på forsiden. Valgene står i `data/datasets/POLICY-usa.md`.
 

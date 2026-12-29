@@ -22,6 +22,7 @@
       "maps": ["usa/usa"],
       "unit": 200.0,
       "layers": ".cache/work/terreng-usa.geojson",
+      "heights": ".cache/work/hoyder-usa.json",
       "rivers": ".cache/work/terreng-usa-elver.geojson",
       "roads": ".cache/work/terreng-usa-veier.geojson"
     }

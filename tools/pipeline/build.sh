@@ -1101,7 +1101,56 @@ terreng_hav() {
     12000 500 500 1000 2000 4000
 }
 
-terreng() { terreng_norge; terreng_bydeler; terreng_verden; terreng_usa; terreng_hav; terreng_polar; }
+# Høydene under ett kart, som skygger og hever det i 3D: et gråtonebilde med
+# 16 biter, og en JSON-fil som sier hvor det ligger. `kart-tools` legger dem i
+# terrengfilen og tar bort det som ligger langt fra kartet.
+#   $1 utsnitt, $2 høydemodell, $3 projeksjon, $4 utsnittet som
+#   xmin,ymin,xmax,ymax, $5 rutestørrelse i meter, $6 meter per trinn
+hoydekart() {
+  local name="$1" dem="$2" proj="$3" cell="$5" step="$6" ut xmin ymin xmax ymax
+  ut="$work/hoyder-$name"
+  # Utsnittet utvides til hele ruter.
+  IFS=, read -r xmin ymin xmax ymax < <(awk -v b="$4" -v c="$cell" 'BEGIN {
+    split(b, v, ",")
+    for (i = 1; i <= 2; i++) { v[i] = int(v[i] / c - 1) * c; v[i + 2] = int(v[i + 2] / c + 1) * c }
+    printf "%d,%d,%d,%d\n", v[1], v[2], v[3], v[4]
+  }')
+  # Hav og manglende verdier blir null når tallene gjøres om til heltall uten
+  # fortegn. Da trekker ikke havbunnen ned snittet langs kysten.
+  gdal_translate -q -of VRT -ot UInt16 -a_nodata none "$dem" "$ut-kilde.vrt"
+  gdalwarp -q -overwrite -t_srs "$proj" -te "$xmin" "$ymin" "$xmax" "$ymax" \
+    -tr "$cell" "$cell" -r average -ot Float32 -dstnodata 0 "$ut-kilde.vrt" "$ut.tif"
+  gdal_translate -q -ot UInt16 -a_nodata none -scale 0 "$((60000 * step))" 0 60000 \
+    -of PNG "$ut.tif" "$ut.png"
+  # Kartene har y nedover.
+  echo "{\"image\": \"hoyder-$name.png\", \"bounds\": [$xmin, $((-ymax)), $xmax, $((-ymin))], \"step\": $step}" \
+    > "$ut.json"
+}
+
+# Høydene under alle kartene. Trenger høydemodellen, og bykartene og
+# polarkartene for utsnittene deres.
+hoyder() {
+  local name world="$src/etopo/ETOPO_2022_v1_60s_N90W180_surface.tif" fine="$work/etopo-hoyder.vrt"
+  gdalbuildvrt -q -overwrite "$fine" "$src"/etopo/ETOPO_2022_v1_15s_*.tif
+  hoydekart norge "$fine" "$utm33" -250000,6350000,1250000,8050000 500 5
+  for name in oslo bergen stavanger alesund; do
+    hoydekart "bydeler-$name" "$fine" "$(projeksjon "$name")" \
+      "$("$ms" "$work/bydeler-$name.topojson" -info 2>&1 | sed -n 's/^Bounds: *//p')" 200 2
+  done
+  hoydekart svalbard "$fine" "$(projeksjon svalbard)" \
+    "$("$ms" "$work/svalbard.topojson" -info 2>&1 | sed -n 's/^Bounds: *//p')" 500 5
+  hoydekart jan-mayen "$fine" "$(projeksjon jan-mayen)" \
+    "$("$ms" "$work/jan-mayen.topojson" -info 2>&1 | sed -n 's/^Bounds: *//p')" 200 5
+  # Verdensdelene ses lenger unna, så rutene og trinnene er grovere.
+  hoydekart europa "$world" "$(projeksjon europa)" "$(utsnitt europa)" 4000 20
+  hoydekart usa "$world" "$(projeksjon usa)" "$(utsnitt usa)" 5000 20
+  for name in afrika asia nord-amerika sor-amerika oseania; do
+    hoydekart "$name" "$world" "$(projeksjon "$name")" "$(utsnitt "$name")" 8000 20
+  done
+  hoydekart verden "$world" "$(projeksjon verden)" "$(utsnitt verden)" 16000 20
+}
+
+terreng() { terreng_norge; terreng_bydeler; terreng_verden; terreng_usa; terreng_hav; terreng_polar; hoyder; }
 
 # Tallene spillet viser om en forekomst når svaret er gitt. Kjøres etter
 # kartene, fordi den leser filene de skriver.
@@ -1143,6 +1192,7 @@ case "${1:-alle}" in
   terreng-usa) terreng_usa ;;
   terreng-hav) terreng_hav ;;
   terreng-polar) terreng_polar ;;
+  hoyder) hoyder ;;
   alle) norge; byer; bydeler; veier; baner; kraft; natur; verden; usa; hav; polar; fakta; terreng ;;
-  *) echo "bruk: build.sh [norge|bydeler|baner|kraft|natur|verden|<verdensdel>|usa|hav|polar|fakta|terreng|alle]" >&2; exit 1 ;;
+  *) echo "bruk: build.sh [norge|bydeler|baner|kraft|natur|verden|<verdensdel>|usa|hav|polar|fakta|terreng|hoyder|alle]" >&2; exit 1 ;;
 esac

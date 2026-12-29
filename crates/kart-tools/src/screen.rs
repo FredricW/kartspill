@@ -91,6 +91,8 @@ pub struct Options {
     pub scale: f32,
     pub dark: bool,
     pub english: bool,
+    /// Vis kartet i 2D i stedet for 3D.
+    pub flat: bool,
     pub steps: Vec<Step>,
     /// Lag en film av så mange sekunder etter trinnene, i stedet for ett bilde.
     pub film: Option<f32>,
@@ -122,9 +124,10 @@ pub fn screen(out_path: &str, options: &Options) -> Result<()> {
         })
         .collect::<Result<Vec<_>>>()?;
     let saved = format!(
-        r#"{{"lang":"{}","appearance":"{}","count":10}}"#,
+        r#"{{"lang":"{}","appearance":"{}","view":"{}","count":10}}"#,
         if options.english { "En" } else { "Nb" },
         if options.dark { "Dark" } else { "Light" },
+        if options.flat { "Flat" } else { "Raised" },
     );
     let mut app = kart_ui::App::new(packs, terrain, emblems, Some(&saved));
     let located = options

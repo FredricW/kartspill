@@ -7,6 +7,7 @@ pub mod fade;
 pub mod game;
 pub mod geo;
 pub mod graticule;
+pub mod heights;
 pub mod journey;
 pub mod map;
 pub mod names;

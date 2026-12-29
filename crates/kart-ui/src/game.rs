@@ -5,12 +5,13 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use egui::{Align2, FontId, Key, Rect, Sense, Stroke, Vec2, pos2, vec2};
-use kart_core::camera::Camera;
+use kart_core::camera::{Camera, Lean};
 use kart_core::emblem::Kind;
 use kart_core::fade::Fade;
 use kart_core::game::{Action, Clue, Effect, FULL_POINTS, Mode, Phase, Session, SessionConfig};
 use kart_core::geo::segment_distance;
 use kart_core::graticule::{self, Axis, Circle};
+use kart_core::heights::{Heights, Raised};
 use kart_core::journey::{ARRIVED, Journey, OFF_ROUTE};
 use kart_core::map::{LoadedLines, LoadedMap};
 use kart_core::outline::{self, Ring};
@@ -18,9 +19,8 @@ use kart_core::pack::{Pack, Precision, Section, Side, Story};
 use kart_core::practice::{self, Drill};
 use kart_core::route::Route;
 use kart_core::terrain::LoadedTerrain;
-use kart_render::{FLOODS, Flood, Gathering, Glint, MapRenderer, OutlineStyle};
+use kart_render::{FLOODS, Flood, Gathering, Glint, MapRenderer, OutlineStyle, Shading};
 
-use crate::Layers;
 use crate::emblem::{self, Gallery, Picture, Slot};
 use crate::flood::Recolor;
 use crate::glide::Glide;
@@ -31,6 +31,7 @@ use crate::text::Lang;
 use crate::theme::{self, Palette};
 use crate::touch::Touches;
 use crate::unfinished::Unfinished;
+use crate::{Layers, View};
 
 /// Enheter som er mindre enn dette på skjermen får en ring å trykke på.
 const TINY_PX: f32 = 16.0;
@@ -78,6 +79,8 @@ const SLOW_FRAME: f32 = 1.0 / 30.0;
 /// seg opp igjen når den er over.
 const ENTER_SECONDS: f32 = 1.1;
 const LEAVE_SECONDS: f32 = 0.45;
+/// Sekundene kartet bruker på å reise seg til 3D og legge seg igjen.
+const RAISE_SECONDS: f32 = 0.6;
 /// Før kartet er samlet ses det litt lenger unna, og kloden det ligger på
 /// krummer mer. Målestokken ganges med det første, og krumningen øker med
 /// det andre.
@@ -257,8 +260,16 @@ pub struct Game {
     map: Arc<LoadedMap>,
     /// Terrenglagene til kartet, hvis det har noen.
     terrain: Option<Arc<LoadedTerrain>>,
-    /// Lagene som var slått på sist fargene deres ble regnet ut.
+    /// Høydene under kartet, hvis det har noen. Uten dem finnes bare 2D.
+    heights: Option<Arc<Heights>>,
+    /// Hvor langt kartet er kommet fra 2D til 3D: 0 er flatt, 1 er hevet.
+    /// `None` til første bilde er tegnet, for en runde begynner der spilleren
+    /// har valgt.
+    raised: Option<f32>,
+    /// Lagene som var slått på sist fargene deres ble regnet ut, og hvor
+    /// langt kartet var kommet mot 3D da.
     layers: Layers,
+    veiled: f32,
     /// Flaten hver minste enhet hører til: forekomsten på brettets nivå,
     /// eller på bakgrunnsnivået når brettet spør om steder.
     group_of_unit: Arc<Vec<u32>>,
@@ -365,6 +376,9 @@ pub struct Game {
     /// ned til skjermkanten når svarkortet ikke fyller bredden. Gradtallene i
     /// gradnettet holder seg innenfor det.
     clear: Option<Rect>,
+    /// Der knappen for 2D og 3D sto i forrige bilde. Gradtallene holder seg
+    /// unna den.
+    view_button: Option<Rect>,
     colors_dirty: bool,
     map_upload: u64,
     /// Fargene på kartet, og endringene som brer seg over det.
@@ -375,6 +389,7 @@ pub struct Game {
     outline: Arc<Vec<Ring>>,
     outline_upload: u64,
     terrain_colors: Arc<Vec<[u8; 4]>>,
+    terrain_colors_upload: u64,
     terrain_upload: u64,
     pending_focus: Option<u32>,
     /// Kameraet skal tilbake til hele brettet.
@@ -383,6 +398,13 @@ pub struct Game {
     /// tilbake til.
     focus: Option<u32>,
     minimap: Minimap,
+}
+
+/// Det kartet i en runde tegnes med i tillegg til flatene.
+#[derive(Default)]
+pub(crate) struct Ground {
+    pub terrain: Option<Arc<LoadedTerrain>>,
+    pub heights: Option<Arc<Heights>>,
 }
 
 /// Det en runde går langs: ruten brettet er laget for, og reisen herfra når
@@ -451,7 +473,7 @@ impl Game {
     pub fn new(
         pack_index: usize,
         pack: Arc<Pack>,
-        terrain: Option<Arc<LoadedTerrain>>,
+        Ground { terrain, heights }: Ground,
         config: SessionConfig,
         typing: bool,
         gallery: &Gallery,
@@ -704,7 +726,10 @@ impl Game {
             pack_index,
             map,
             terrain,
+            heights,
+            raised: None,
             layers: Layers::default(),
+            veiled: 0.0,
             group_of_unit: Arc::new(group_of_unit),
             tints,
             route,
@@ -771,6 +796,7 @@ impl Game {
             answered: false,
             needs_upload: true,
             clear: None,
+            view_button: None,
             colors_dirty: true,
             map_upload: 0,
             recolor: Recolor::default(),
@@ -779,6 +805,7 @@ impl Game {
             outline: Arc::default(),
             outline_upload: 0,
             terrain_colors: Arc::default(),
+            terrain_colors_upload: 0,
             terrain_upload: 0,
             pending_focus,
             pending_overview: false,
@@ -1148,7 +1175,49 @@ impl Game {
         camera.center[1] += (BOTTOM - top) / 2.0 / camera.scale;
         // Brettet ligger på en klode som er litt større enn visningen, så
         // det krummer svakt mot kantene.
-        camera.on_globe(theme::GLOBE * (viewport[0] / 2.0).hypot(viewport[1] / 2.0))
+        let radius = theme::GLOBE * (viewport[0] / 2.0).hypot(viewport[1] / 2.0);
+        camera = camera.on_globe(radius);
+        camera.lean = self.lean(viewport);
+        // Et kart som lener seg, er lavere på skjermen, og det som er nærmest
+        // er bredere. Da legges brettet til rette etter hjørnene sine.
+        const ROUNDS: usize = 8;
+        let middle = [free[0] / 2.0, top + free[1] / 2.0];
+        for _ in 0..ROUNDS {
+            if camera.tilt() <= 0.0 {
+                break;
+            }
+            let corners = [
+                [min_x, min_y],
+                [max_x, min_y],
+                [min_x, max_y],
+                [max_x, max_y],
+            ]
+            .map(|corner| camera.map_to_screen(corner));
+            let ends = |axis: usize| {
+                let along = corners.map(|corner| corner[axis]);
+                let low = along.into_iter().fold(f32::MAX, f32::min);
+                (low, along.into_iter().fold(f32::MIN, f32::max))
+            };
+            let ((left, right), (above, below)) = (ends(0), ends(1));
+            camera.pan([
+                middle[0] - (left + right) / 2.0,
+                middle[1] - (above + below) / 2.0,
+            ]);
+            let room = (free[0] / (right - left)).min(free[1] / (below - above)) * 0.95;
+            camera.scale *= room.clamp(0.7, 1.4);
+            camera = camera.on_globe(radius);
+        }
+        camera
+    }
+
+    fn lean(&self, viewport: [f32; 2]) -> Option<Lean> {
+        self.heights.as_ref()?;
+        theme::lean(&self.map, viewport, self.raised.unwrap_or(0.0))
+    }
+
+    /// Kameraet over terrenget, som stedene på kartet skal ses gjennom.
+    fn ground<'a>(&'a self, camera: &'a Camera) -> Raised<'a> {
+        Raised::new(camera, self.heights.as_deref())
     }
 
     /// Utsnittet som viser `feature` med omgivelsene rundt.
@@ -1160,13 +1229,13 @@ impl Game {
             return Camera {
                 center: [bounds[0], bounds[1]],
                 scale: board_camera.scale * 2.0,
-                viewport,
-                curve: board_camera.curve,
+                ..*board_camera
             };
         }
         let mut target = Camera::fit([bounds[0], bounds[1]], [bounds[2], bounds[3]], viewport);
         target.scale = (target.scale * 0.3).clamp(board_camera.scale, board_camera.scale * 8.0);
         target.curve = board_camera.curve;
+        target.lean = board_camera.lean;
         target
     }
 
@@ -1183,6 +1252,7 @@ impl Game {
             .scale
             .clamp(board_camera.scale * 0.6, board_camera.scale * 8.0);
         target.curve = board_camera.curve;
+        target.lean = board_camera.lean;
         target
     }
 
@@ -1194,12 +1264,13 @@ impl Game {
     /// På et brett med streker er det den nærmeste streken eller ringen.
     fn pick(&self, camera: &Camera, screen: [f32; 2]) -> Option<u32> {
         let board = &self.pack.boards[self.session.config.board];
+        let ground = self.ground(camera);
         let ring = board
             .features
             .iter()
             .filter(|&&feature| self.feature_px(camera, feature) < TINY_PX)
             .map(|&feature| {
-                let at = camera.map_to_screen(self.anchor(feature));
+                let at = ground.map_to_screen(self.anchor(feature));
                 (feature, (at[0] - screen[0]).hypot(at[1] - screen[1]))
             })
             .filter(|(_, distance)| *distance <= RING_HIT)
@@ -1214,7 +1285,7 @@ impl Game {
                         .flat_map(|part| part.windows(2))
                         .map(|pair| {
                             let (from, to) =
-                                (camera.map_to_screen(pair[0]), camera.map_to_screen(pair[1]));
+                                (ground.map_to_screen(pair[0]), ground.map_to_screen(pair[1]));
                             segment_distance(screen, from, to)
                         })
                         .fold(f32::MAX, f32::min);
@@ -1230,7 +1301,7 @@ impl Game {
         if ring.is_some() || self.points {
             return ring.map(|(feature, _)| feature);
         }
-        let unit = self.map.unit_at(camera.screen_to_map(screen))?;
+        let unit = self.map.unit_at(ground.screen_to_map(screen))?;
         self.group_of_unit
             .get(unit as usize)
             .copied()
@@ -1609,12 +1680,14 @@ impl Game {
         (text, Some(outcome.solved))
     }
 
-    /// `layers` er terrenglagene som er slått på i innstillingene.
+    /// `layers` er terrenglagene som er slått på i innstillingene, og `shown`
+    /// om kartet vises i 2D eller 3D. Spilleren kan bytte på kartet.
     pub fn ui(
         &mut self,
         ui: &mut egui::Ui,
         lang: Lang,
         layers: Layers,
+        shown: &mut View,
         gallery: &mut Gallery,
     ) -> Outcome {
         let ctx = ui.ctx().clone();
@@ -1682,11 +1755,23 @@ impl Game {
         } else if pace == Pace::Slow {
             ctx.request_repaint_after(std::time::Duration::from_secs_f32(SLOW_FRAME));
         }
+        // Kartet reiser seg og legger seg når spilleren bytter mellom 2D og 3D.
+        let target = match (&self.heights, *shown) {
+            (Some(_), View::Raised) => 1.0,
+            _ => 0.0,
+        };
+        let raised = self.raised.unwrap_or(target);
+        let raised = raised + (target - raised).clamp(-step / RAISE_SECONDS, step / RAISE_SECONDS);
+        self.raised = Some(raised);
+        if raised != target {
+            ctx.request_repaint();
+        }
         let board_camera = self.board_camera(viewport);
         let mut camera = match self.camera {
             Some(mut camera) => {
                 camera.viewport = viewport;
                 camera.curve = board_camera.curve;
+                camera.lean = board_camera.lean;
                 camera
             }
             None => board_camera,
@@ -1847,6 +1932,11 @@ impl Game {
         let view = Camera {
             scale: camera.scale * egui::lerp(PULLED_BACK..=1.0, settled),
             curve: camera.curve * (1.0 + EXTRA_CURVE * (1.0 - settled)),
+            // Kartet samles flatt, og lener seg når det er på plass.
+            lean: camera.lean.map(|lean| Lean {
+                raised: lean.raised * settled,
+                ..lean
+            }),
             ..camera
         };
         // Spilleren har gått bort fra forekomsten når den ligger et stykke
@@ -1913,7 +2003,7 @@ impl Game {
                 // Stedene det ikke ble spurt om i «Plasser», vises ikke.
                 self.in_board[feature as usize] && !self.hidden(feature)
             });
-            let at = view.screen_to_map(local(pos));
+            let at = self.ground(&view).screen_to_map(local(pos));
             let marked =
                 picked.filter(|&feature| self.points || self.feature_px(&view, feature) < TINY_PX);
             self.marks.ping(
@@ -1945,7 +2035,7 @@ impl Game {
             let picked = self
                 .pick(&view, local(pos))
                 .filter(|&feature| self.in_board[feature as usize]);
-            let at = view.screen_to_map(local(pos));
+            let at = self.ground(&view).screen_to_map(local(pos));
             self.tapped = picked.map(|feature| (feature, at));
             let verdict = match picked {
                 None => Verdict::Nothing,
@@ -1977,7 +2067,7 @@ impl Game {
         {
             // Nålen står der til spilleren sier seg ferdig. Et nytt trykk
             // flytter den.
-            let at = view.screen_to_map(local(pos));
+            let at = self.ground(&view).screen_to_map(local(pos));
             self.pin = Some((at, 0.0));
             self.marks.ping(at, Verdict::Nothing);
             ctx.request_repaint();
@@ -2063,12 +2153,23 @@ impl Game {
         }
         // Et brett med stasjoner viser jernbanen uansett.
         let layers = layers.on_board(&self.pack, self.session.config.board);
+        let relayered = new_map || self.layers != layers;
         if let Some(terrain) = &self.terrain
-            && (new_map || self.layers != layers)
+            && (relayered || self.veiled != raised)
         {
-            self.layers = layers;
-            self.terrain_colors = Arc::new(theme::terrain_colors(palette, layers, terrain));
-            self.terrain_upload = next_upload();
+            // Skyggene viser høydene i 3D, så høydetrinnene tones ut.
+            self.veiled = raised;
+            self.terrain_colors = Arc::new(theme::terrain_colors(
+                palette,
+                layers,
+                terrain,
+                1.0 - smooth(0.0, 1.0, raised),
+            ));
+            self.terrain_colors_upload = next_upload();
+            if relayered {
+                self.layers = layers;
+                self.terrain_upload = next_upload();
+            }
         }
         if std::mem::take(&mut self.colors_dirty) {
             let colors = self.colors(palette, false);
@@ -2107,6 +2208,9 @@ impl Game {
                 pieces: self.pieces.clone(),
                 map: self.map.clone(),
                 terrain: self.terrain.clone(),
+                // Et kart i 2D trenger ikke høydene på skjermkortet.
+                heights: self.heights.clone().filter(|_| raised > 0.0),
+                shading: theme::shading(palette, smooth(0.0, 1.0, raised)),
                 fade: self.fade.clone(),
                 group_of_unit: self.group_of_unit.clone(),
                 area_in_board: self.area_in_board.clone(),
@@ -2123,6 +2227,7 @@ impl Game {
                 outline_upload: self.outline_upload,
                 outline_style: self.marks.outline(palette, self.presence),
                 terrain_colors: self.terrain_colors.clone(),
+                terrain_colors_upload: self.terrain_colors_upload,
                 lines: self.layers,
                 terrain_upload: self.terrain_upload,
             },
@@ -2153,6 +2258,16 @@ impl Game {
                 travel.follow = true;
             }
             ctx.request_repaint();
+        }
+
+        self.view_button = None;
+        if self.heights.is_some() {
+            let (place, clicked) = self.switch_view(ui, answers, *shown, lang, palette);
+            self.view_button = Some(place);
+            if clicked && !leaving {
+                *shown = shown.other();
+                ctx.request_repaint();
+            }
         }
 
         // Minikartet får fargene uten spørsmål og svar, så det ikke røper noe.
@@ -2269,11 +2384,12 @@ impl Game {
         }
         // Gradtallene bryter streken de står på. De sterkeste plasseres først,
         // og et tall som ville dekket et annet, faller bort.
+        let ground = self.ground(camera);
         let covered = |at: egui::Pos2| {
-            let point = camera.screen_to_map([at.x - rect.min.x, at.y - rect.min.y]);
+            let point = ground.screen_to_map([at.x - rect.min.x, at.y - rect.min.y]);
             self.fade.at(point) > 8 && self.map.unit_at(point).is_some()
         };
-        let mut placed: Vec<Rect> = Vec::new();
+        let mut placed: Vec<Rect> = self.view_button.into_iter().collect();
         for (_, plate, galley, color) in labels.into_iter().rev() {
             let corners = [
                 plate.left_top(),
@@ -2296,6 +2412,7 @@ impl Game {
     /// Ringer rundt små enheter, prikker på steder og navnelapper på dem som
     /// er besvart. De kommer når kartet under dem er samlet.
     fn overlays(&self, ui: &egui::Ui, rect: Rect, camera: &Camera, lang: Lang, palette: &Palette) {
+        let ground = self.ground(camera);
         let mut painter = ui.painter_at(rect);
         let shown = smooth(0.8, 1.0, self.presence);
         painter.set_opacity(shown);
@@ -2304,7 +2421,7 @@ impl Game {
                 .points
                 .iter()
                 .map(|&point| {
-                    let at = camera.map_to_screen(point);
+                    let at = ground.map_to_screen(point);
                     pos2(rect.min.x + at[0], rect.min.y + at[1])
                 })
                 .collect();
@@ -2326,7 +2443,7 @@ impl Game {
             }
         }
         let place = |point: [f32; 2]| {
-            let at = camera.map_to_screen(point);
+            let at = ground.map_to_screen(point);
             pos2(rect.min.x + at[0], rect.min.y + at[1])
         };
         self.tracks(&painter, rect, place, palette);
@@ -2938,6 +3055,52 @@ impl Game {
             .inner
     }
 
+    /// Knappen som bytter mellom 2D og 3D. Den står over svarene til venstre,
+    /// rett overfor «Sentrer», og viser det kartet bytter til. Gir også hvor den
+    /// står.
+    fn switch_view(
+        &self,
+        ui: &egui::Ui,
+        answers: Rect,
+        shown: View,
+        lang: Lang,
+        palette: &Palette,
+    ) -> (Rect, bool) {
+        let (text, hint) = match shown {
+            View::Raised => ("2D", lang.pick("Vis kartet flatt", "Show the map flat")),
+            View::Flat => (
+                "3D",
+                lang.pick("Vis kartet med fjell", "Show the map with mountains"),
+            ),
+        };
+        egui::Area::new(egui::Id::unique("view"))
+            .pivot(Align2::LEFT_BOTTOM)
+            .fixed_pos(pos2(answers.min.x, answers.min.y - 8.0))
+            .fade_in(false)
+            .show(ui.ctx(), |ui| {
+                ui.multiply_opacity(self.cards());
+                let (rect, response) =
+                    ui.allocate_exact_size(vec2(theme::TOUCH, theme::TOUCH), Sense::click());
+                let ink = if crate::hot(ui, &response) {
+                    palette.accent
+                } else {
+                    palette.ink
+                };
+                let painter = ui.painter();
+                painter.rect_filled(rect, theme::BUTTON_RADIUS, palette.card);
+                painter.text(
+                    rect.center(),
+                    Align2::CENTER_CENTER,
+                    text,
+                    FontId::proportional(14.0),
+                    ink,
+                );
+                response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, hint));
+                (rect, response.on_hover_text(hint).clicked())
+            })
+            .inner
+    }
+
     /// Svarene nederst. Gir `true` når runden er ferdig, og hvor kortet står.
     fn answers(
         &mut self,
@@ -3317,12 +3480,16 @@ fn grid_label(line: &graticule::Line, lang: Lang) -> Option<String> {
 }
 
 /// Det rendereren sist lastet opp, som numre fra [`next_upload`].
-#[derive(Clone, Copy, Default)]
+#[derive(Clone, Default)]
 struct Uploaded {
+    /// Høydene som ligger på skjermkortet. De holdes i live her, så adressen
+    /// ikke kan brukes om igjen av andre høyder.
+    heights: Option<Arc<Heights>>,
     map: u64,
     colors: u64,
     outline: u64,
     terrain: u64,
+    terrain_colors: u64,
 }
 
 struct MapCallback {
@@ -3333,6 +3500,8 @@ struct MapCallback {
     pieces: Arc<Vec<Option<[f32; 2]>>>,
     map: Arc<LoadedMap>,
     terrain: Option<Arc<LoadedTerrain>>,
+    heights: Option<Arc<Heights>>,
+    shading: Shading,
     fade: Arc<Fade>,
     /// Flaten hver enhet hører til. Grenser tegnes bare mellom ulike flater.
     group_of_unit: Arc<Vec<u32>>,
@@ -3356,6 +3525,7 @@ struct MapCallback {
     outline_upload: u64,
     outline_style: OutlineStyle,
     terrain_colors: Arc<Vec<[u8; 4]>>,
+    terrain_colors_upload: u64,
     /// Lagene som er slått på, for veiene og jernbanen som vises. Fargene
     /// deres ligger i geometrien, som grensenes.
     lines: Layers,
@@ -3371,16 +3541,26 @@ impl egui_wgpu::CallbackTrait for MapCallback {
         encoder: &mut egui_wgpu::wgpu::CommandEncoder,
         resources: &mut egui_wgpu::CallbackResources,
     ) -> Vec<egui_wgpu::wgpu::CommandBuffer> {
-        let uploaded = resources.get::<Uploaded>().copied().unwrap_or_default();
+        let uploaded = resources.get::<Uploaded>().cloned().unwrap_or_default();
+        let new_heights = self.heights.as_ref().filter(|heights| {
+            let last = uploaded.heights.as_ref();
+            !last.is_some_and(|last| Arc::ptr_eq(last, heights))
+        });
         resources.insert(Uploaded {
+            heights: new_heights.cloned().or(uploaded.heights),
             map: self.map_upload,
             colors: self.colors_upload,
             outline: self.outline_upload,
             terrain: self.terrain_upload,
+            terrain_colors: self.terrain_colors_upload,
         });
         let Some(renderer) = resources.get_mut::<MapRenderer>() else {
             return Vec::new();
         };
+        if let Some(heights) = new_heights {
+            renderer.set_heights(device, queue, Some(heights));
+        }
+        renderer.set_shading(self.shading);
         let new_map = uploaded.map != self.map_upload;
         if new_map {
             let group = |unit: u32| self.group_of_unit.get(unit as usize).copied();
@@ -3415,8 +3595,10 @@ impl egui_wgpu::CallbackTrait for MapCallback {
         renderer.set_floods(self.floods);
         renderer.set_glint(self.glint);
         renderer.set_outline_style(self.outline_style);
-        if new_map || uploaded.terrain != self.terrain_upload {
+        if new_map || uploaded.terrain_colors != self.terrain_colors_upload {
             renderer.set_terrain_colors(queue, &self.terrain_colors);
+        }
+        if new_map || uploaded.terrain != self.terrain_upload {
             // Et kart uten veier fjerner dem forrige kart hadde.
             renderer.set_roads(
                 device,
@@ -3480,7 +3662,7 @@ mod tests {
         Game::new(
             0,
             Arc::new(pack),
-            None,
+            Ground::default(),
             config,
             false,
             &Gallery::new(vec![]),
@@ -3512,7 +3694,16 @@ mod tests {
         };
         let gallery = Gallery::new(vec![]);
         let along = Along::default();
-        let game = Game::new(0, Arc::new(pack), None, config, false, &gallery, along).unwrap();
+        let game = Game::new(
+            0,
+            Arc::new(pack),
+            Ground::default(),
+            config,
+            false,
+            &gallery,
+            along,
+        )
+        .unwrap();
         for (unit, &on) in game.pack.levels[0]
             .features
             .iter()
@@ -3542,6 +3733,74 @@ mod tests {
         // Flatene bak har fargen sin hele runden, og ingen av dem er svaret.
         assert!(game.outline_of(board.features[0]).is_empty());
         assert_eq!(game.flood_source(0), None);
+    }
+
+    /// Et trykk på en kommune i 3D treffer den, både når hele brettet vises og
+    /// på nært hold der kartet lener seg mest.
+    #[test]
+    fn a_tap_on_a_raised_map_picks_the_municipality_that_is_seen_there() {
+        use crate::emblem::tests::folder;
+        use kart_core::terrain::Terrain;
+        let packs = folder("packs", |bytes| Pack::decode(bytes).unwrap());
+        let pack = packs
+            .into_iter()
+            .find(|pack| pack.meta.dataset == "norge")
+            .unwrap();
+        let heights = folder("terrain", |bytes| Terrain::decode(bytes).unwrap())
+            .iter()
+            .find_map(|terrain| crate::heights(terrain.region_for("norge", "norge")?))
+            .map(Arc::new);
+        assert!(heights.is_some());
+        let pack = Arc::new(pack);
+        let boards = pack.boards.iter().enumerate();
+        let boards: Vec<usize> = boards
+            .filter(|(_, board)| board.id.starts_with("kommuner-i-"))
+            .map(|(index, _)| index)
+            .collect();
+        let (mut tapped, mut hidden) = (0, 0);
+        for board in boards {
+            let config = SessionConfig {
+                board,
+                mode: Mode::Find,
+                clue: Clue::Map,
+                count: None,
+                seed: 1,
+                choices: 4,
+                strict_spelling: false,
+                drill: None,
+            };
+            let ground = Ground {
+                terrain: None,
+                heights: heights.clone(),
+            };
+            let (gallery, along) = (Gallery::new(vec![]), Along::default());
+            let mut game =
+                Game::new(0, pack.clone(), ground, config, false, &gallery, along).unwrap();
+            let flat = game.board_camera([390.0, 844.0]);
+            assert_eq!(flat.tilt(), 0.0);
+            game.raised = Some(1.0);
+            let whole = game.board_camera([390.0, 844.0]);
+            for &feature in &pack.boards[board].features {
+                let anchor = game.anchor(feature);
+                let near = Camera {
+                    center: anchor,
+                    scale: whole.scale * 6.0,
+                    ..whole
+                };
+                assert!(near.tilt() > 0.5);
+                for camera in [whole, near] {
+                    let at = game.ground(&camera).map_to_screen(anchor);
+                    let inside = (0.0..=390.0).contains(&at[0]) && (0.0..=844.0).contains(&at[1]);
+                    assert!(inside, "{} er utenfor", game.name(Lang::Nb, feature));
+                    tapped += 1;
+                    // Et sted bak en rygg er skjult, og da er det ryggen
+                    // spilleren trykker på.
+                    hidden += usize::from(game.pick(&camera, at) != Some(feature));
+                }
+            }
+        }
+        assert!(tapped > 600);
+        assert!(hidden * 100 <= tapped, "{hidden} av {tapped} trykk bommet");
     }
 
     #[test]

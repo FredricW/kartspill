@@ -34,6 +34,7 @@
       "maps": ["svalbard/svalbard"],
       "unit": 20.0,
       "layers": ".cache/work/terreng-svalbard.geojson",
+      "heights": ".cache/work/hoyder-svalbard.json",
       "rivers": ".cache/work/terreng-svalbard-elver.geojson",
       "roads": ".cache/work/terreng-svalbard-veier.geojson"
     },
@@ -41,6 +42,7 @@
       "maps": ["svalbard/jan-mayen"],
       "unit": 5.0,
       "layers": ".cache/work/terreng-jan-mayen.geojson",
+      "heights": ".cache/work/hoyder-jan-mayen.json",
       "roads": ".cache/work/terreng-jan-mayen-veier.geojson"
     }
   ]

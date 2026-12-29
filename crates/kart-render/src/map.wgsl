@@ -55,6 +55,32 @@ struct Globals {
     tie_fade: f32,
     tie_thick: f32,
     tie_reach: f32,
+    // Hvor sterkt relieffet skygger kartet. 0 gir et kart uten skygger.
+    relief_strength: f32,
+    // Hjørnet til høydeteksturen i kartenheter, og én delt på størrelsen.
+    relief_origin: vec2<f32>,
+    relief_per_unit: vec2<f32>,
+    // Retningen mot sola, med x mot høyre, y nedover på kartet og z opp.
+    sun: vec3<f32>,
+    // Hvor mye brattere bakken er i skyggene enn i virkeligheten.
+    relief_steep: f32,
+    // Nivået i høydeteksturen skyggene leses fra, og nivået hjørnene i det
+    // hevede kartet leser høyden fra. Kameraet leser det samme.
+    relief_level: f32,
+    lift_level: f32,
+    // Sinus og cosinus til vinkelen kartet er vippet bakover.
+    tilt: vec2<f32>,
+    // Avstanden fra øyet til midten av kartet, i fysiske piksler.
+    eye: f32,
+    // Fysiske piksler per meter over havet på det hevede kartet.
+    lift: f32,
+    // Bildet kartet tegnes i før det heves, er større enn visningen. Dette er
+    // hvor mange ganger større det er.
+    overscan: vec2<f32>,
+    // Hvor mye liene mot sola lysner, mot hvor mye de i skyggen mørkner.
+    relief_glow: f32,
+    // Bredden på de fineste rutene i høydeteksturen, i kartenheter.
+    relief_cell: f32,
 };
 
 @group(0) @binding(0) var<uniform> globals: Globals;
@@ -75,6 +101,52 @@ struct Globals {
 @group(1) @binding(0) var fade_amount: texture_2d<f32>;
 @group(1) @binding(1) var fade_sampler: sampler;
 
+// Høyden over havet i meter.
+@group(2) @binding(0) var relief: texture_2d<f32>;
+@group(2) @binding(1) var relief_sampler: sampler;
+
+// Hvor mye av hver farge skyggen tar. Den tar minst av det blå, som himmelen
+// lyser opp i en virkelig skygge.
+const SHADE: vec3<f32> = vec3<f32>(1.0, 0.94, 0.8);
+
+// Hvor mye høyden øker mot høyre og nedover på kartet, i meter per kartenhet,
+// målt over rutene på et nivå.
+fn slope_at(at: vec2<f32>, level: f32) -> vec2<f32> {
+    let reach = globals.relief_cell * exp2(level);
+    let uv = (at - globals.relief_origin) * globals.relief_per_unit;
+    let step = reach * globals.relief_per_unit;
+    let x = vec2<f32>(step.x, 0.0);
+    let y = vec2<f32>(0.0, step.y);
+    return vec2<f32>(
+        textureSampleLevel(relief, relief_sampler, uv + x, level).r
+            - textureSampleLevel(relief, relief_sampler, uv - x, level).r,
+        textureSampleLevel(relief, relief_sampler, uv + y, level).r
+            - textureSampleLevel(relief, relief_sampler, uv - y, level).r,
+    ) / (2.0 * reach);
+}
+
+// Lyset over terrenget. `at` er stedet på kartet. En flat slette beholder
+// fargen sin, en li mot sola blir lysere og en li i skyggen mørkere.
+fn sunlit(color: vec4<f32>, at: vec2<f32>) -> vec4<f32> {
+    if globals.relief_strength <= 0.0 || color.a <= 0.0 {
+        return color;
+    }
+    // De store formene sammen med de små: uten dem ser fjellene ut som en
+    // jevn rynkete flate, og ikke som massiver med daler mellom.
+    let fine = slope_at(at, globals.relief_level);
+    let broad = slope_at(at, globals.relief_level + 2.0);
+    let slope = (fine * 0.6 + broad * 0.8) * globals.relief_steep;
+    let normal = normalize(vec3<f32>(-slope, 1.0));
+    let light = dot(normal, globals.sun) - globals.sun.z;
+    let dark = clamp(-light * globals.relief_strength, 0.0, 0.85);
+    let bright = clamp(light * globals.relief_strength * globals.relief_glow, 0.0, 1.0);
+    let shaded = vec4<f32>(color.rgb * (1.0 - dark * SHADE), color.a);
+    // Lyset gjør fargen sterkere, og bare litt hvitere. Da synes det også på
+    // de mørke fargene.
+    let lifted = min(shaded * vec4<f32>(vec3<f32>(1.0 + 1.6 * bright), 1.0), vec4<f32>(color.a));
+    return mix(lifted, vec4<f32>(color.a), 0.2 * bright);
+}
+
 fn to_fade(position: vec2<f32>) -> vec2<f32> {
     return (position - globals.fade_origin) * globals.fade_per_unit;
 }
@@ -83,7 +155,10 @@ fn to_fade(position: vec2<f32>) -> vec2<f32> {
 // støy, mindre enn ett trinn i en fargekanal. Uten den avrundes de jevne
 // overgangene til synlige striper.
 fn faded(color: vec4<f32>, at: vec2<f32>, pixel: vec2<f32>) -> vec4<f32> {
-    let gone = textureSampleLevel(fade_amount, fade_sampler, at, 0.0).r;
+    var gone = textureSampleLevel(fade_amount, fade_sampler, at, 0.0).r;
+    if globals.tilt.x > 0.0 {
+        gone = max(gone, over_horizon(at / globals.fade_per_unit + globals.fade_origin));
+    }
     if gone <= 0.0 {
         return color;
     }
@@ -98,18 +173,58 @@ fn faded(color: vec4<f32>, at: vec2<f32>, pixel: vec2<f32>) -> vec4<f32> {
 // `kart_core::camera`.
 const LIMIT: f32 = 1.2;
 
-// Kartet krummer bort fra midten av visningen som på en klode sett rett
-// ovenfra. Regnestykket er det samme som i `Camera::map_to_screen`.
-fn to_clip(position: vec2<f32>) -> vec2<f32> {
+// Stedet på kloden for et punkt på kartet, i fysiske piksler fra midten av
+// visningen: x mot høyre, y oppover på kartet og z opp fra det. Kartet krummer
+// bort fra midten som på en klode sett rett ovenfra. Regnestykket for x og y
+// er det samme som i `Camera::map_to_screen`.
+fn on_globe(position: vec2<f32>) -> vec3<f32> {
     let offset = position - globals.center;
     let angle = length(offset) * globals.curve;
     var bulge = 1.0;
+    var drop = 0.0;
     if angle > LIMIT {
         bulge = (sin(LIMIT) + (angle - LIMIT) * cos(LIMIT)) / angle;
+        drop = 1.0 - cos(LIMIT) + (angle - LIMIT) * sin(LIMIT);
     } else if angle >= 1e-3 {
         bulge = sin(angle) / angle;
+        drop = 1.0 - cos(angle);
     }
-    return offset * bulge * globals.clip_per_unit;
+    let pixels = globals.clip_per_unit * globals.viewport_px * 0.5;
+    var z = 0.0;
+    if globals.curve > 0.0 {
+        z = -drop * pixels.x / globals.curve;
+    }
+    return vec3<f32>(offset * bulge * pixels, z);
+}
+
+// Hvor et sted fra `on_globe` havner i bildet når kartet er vippet, i fysiske
+// piksler fra midten, og hvor langt unna øyet det ligger. 1 er midten.
+fn seen(place: vec3<f32>) -> vec3<f32> {
+    let away = 1.0 + (place.y * globals.tilt.x - place.z * globals.tilt.y) / globals.eye;
+    return vec3<f32>(place.x, place.y * globals.tilt.y + place.z * globals.tilt.x, away);
+}
+
+// Klippekoordinatene til et punkt på kartet.
+fn to_clip(position: vec2<f32>) -> vec4<f32> {
+    let place = on_globe(position);
+    if globals.tilt.x <= 0.0 {
+        return vec4<f32>(place.xy / (globals.viewport_px * 0.5), 0.0, 1.0);
+    }
+    let at = seen(place);
+    return vec4<f32>(at.xy / (globals.viewport_px * 0.5), at.z * 0.5, at.z);
+}
+
+// Om et sted er gjemt bak kloden når kartet er vippet. Overgangen er myk, så
+// kartet toner ut mot horisonten.
+fn over_horizon(position: vec2<f32>) -> f32 {
+    if globals.curve <= 0.0 {
+        return 0.0;
+    }
+    let radius = globals.clip_per_unit.x * globals.viewport_px.x * 0.5 / globals.curve;
+    let place = on_globe(position);
+    let up = (place + vec3<f32>(0.0, 0.0, radius)) / radius;
+    let eye = vec3<f32>(0.0, -globals.tilt.x, globals.tilt.y) * globals.eye;
+    return 1.0 - smoothstep(0.0, 0.12, dot(up, normalize(eye - place)));
 }
 
 // Kartet samles i en bølge fra `gather_origin` og utover. Brikkene kommer
@@ -228,7 +343,7 @@ fn vs_fill(@location(0) position: vec2<f32>, @location(1) feature: u32) -> FillO
         }
     }
     var out: FillOutput;
-    out.position = vec4<f32>(to_clip(placed), 0.0, 1.0);
+    out.position = to_clip(placed);
     out.color = textureLoad(feature_colors, vec2<i32>(i32(feature), 0), 0);
     out.before = textureLoad(feature_colors, vec2<i32>(i32(feature), 1), 0);
     let state = textureLoad(feature_colors, vec2<i32>(i32(feature), 2), 0);
@@ -250,7 +365,8 @@ fn vs_fill(@location(0) position: vec2<f32>, @location(1) feature: u32) -> FillO
 @fragment
 fn fs_fill(in: FillOutput) -> @location(0) vec4<f32> {
     let takes = in.lit * undimmed(in.fade);
-    let color = glinted(flooded(in.color, in.before, in.flood, in.at), in.at, takes);
+    let flat = sunlit(flooded(in.color, in.before, in.flood, in.at), in.at);
+    let color = glinted(flat, in.at, takes);
     return faded(color * in.shown, in.fade, in.position.xy);
 }
 
@@ -265,6 +381,8 @@ struct LineOutput {
 
 // Ett hjørne i firkanten rundt et linjestykke, og om det ligger i enden av
 // stykket eller i begynnelsen.
+const NEAR: f32 = 0.05;
+
 struct Corner {
     clip: vec2<f32>,
     at_b: bool,
@@ -286,8 +404,19 @@ fn line_corner(corner: u32, segment: vec4<f32>, width: f32) -> Corner {
 // Som `line_corner`, men firkanten er `reach` skjermpunkter på tvers. Forbi
 // endene rekker den fortsatt en halv `width`.
 fn wide_corner(corner: u32, segment: vec4<f32>, width: f32, reach: f32) -> Corner {
-    let a = to_clip(segment.xy);
-    let b = to_clip(segment.zw);
+    var a4 = to_clip(segment.xy);
+    var b4 = to_clip(segment.zw);
+    // Et stykke som går bak øyet når kartet er vippet, kuttes foran det.
+    if a4.w < NEAR && b4.w < NEAR {
+        a4 = vec4<f32>(4.0, 4.0, 0.0, 1.0);
+        b4 = a4;
+    } else if a4.w < NEAR {
+        a4 = mix(b4, a4, (b4.w - NEAR) / (b4.w - a4.w));
+    } else if b4.w < NEAR {
+        b4 = mix(a4, b4, (a4.w - NEAR) / (a4.w - b4.w));
+    }
+    let a = a4.xy / a4.w;
+    let b = b4.xy / b4.w;
     let half_viewport = globals.viewport_px * 0.5;
     let a_px = a * half_viewport;
     let b_px = b * half_viewport;
@@ -482,4 +611,79 @@ fn fs_outline(in: OutlineOutput) -> @location(0) vec4<f32> {
     let t = fract(in.along - globals.outline_phase);
     let lit = smoothstep(0.0, soft, t) * (1.0 - smoothstep(dash - soft, dash, t));
     return globals.outline_color * lit;
+}
+
+// Det hevede kartet. Først tegnes hele kartet vippet, men flatt, til et bilde
+// som er litt større enn visningen. Så legges bildet over et rutenett som
+// dekker det, der hvert hjørne heves til høyden bakken har på stedet. Rutene
+// er like store på skjermen, så det som ligger nært får flest hjørner.
+
+@group(3) @binding(0) var image: texture_2d<f32>;
+@group(3) @binding(1) var image_sampler: sampler;
+
+struct RaisedOutput {
+    @builtin(position) position: vec4<f32>,
+    @location(0) uv: vec2<f32>,
+};
+
+@vertex
+fn vs_raised(@location(0) corner: vec2<f32>) -> RaisedOutput {
+    let half = globals.viewport_px * 0.5;
+    let pixel = (corner * 2.0 - 1.0) * half;
+    let s = globals.tilt.x;
+    let c = globals.tilt.y;
+    // Strålen fra øyet gjennom pikselen, og der den treffer kloden.
+    let eye = vec3<f32>(0.0, -s, c) * globals.eye;
+    let ray = vec3<f32>(pixel.x, pixel.y * c, pixel.y * s) - eye;
+    let pixels = globals.clip_per_unit * half;
+    var place = vec3<f32>(0.0);
+    var up = vec3<f32>(0.0, 0.0, 1.0);
+    var offset = vec2<f32>(0.0);
+    var hit = true;
+    if globals.curve > 0.0 {
+        let radius = pixels.x / globals.curve;
+        let a = dot(ray, ray);
+        let b = dot(eye, ray) + radius * ray.z;
+        let k = dot(eye, eye) + 2.0 * radius * eye.z;
+        let inside = b * b - a * k;
+        hit = inside > 0.0 && b < 0.0;
+        if hit {
+            place = eye + ray * (k / (sqrt(inside) - b));
+            up = (place + vec3<f32>(0.0, 0.0, radius)) / radius;
+            let sine = length(place.xy) / radius;
+            var flat = 1.0;
+            if sine > 1e-3 {
+                flat = asin(min(sine, 1.0)) / sine;
+            }
+            offset = place.xy * flat;
+        }
+    } else {
+        hit = ray.z < 0.0;
+        if hit {
+            place = eye - ray * (eye.z / ray.z);
+            offset = place.xy;
+        }
+    }
+    var out: RaisedOutput;
+    out.uv = vec2<f32>(corner.x, 1.0 - corner.y);
+    if !hit {
+        // Over horisonten er bildet tomt.
+        out.position = vec4<f32>(pixel / half * globals.overscan, 1.0, 1.0);
+        return out;
+    }
+    let map = globals.center + offset / pixels;
+    let uv = (map - globals.relief_origin) * globals.relief_per_unit;
+    let height = textureSampleLevel(relief, relief_sampler, uv, globals.lift_level).x;
+    let at = seen(place + up * height * globals.lift);
+    // Dybden går fra 0 ved NEAR til 1 ved FAR.
+    let depth = (at.z - NEAR) * FAR / (FAR - NEAR);
+    out.position = vec4<f32>(at.xy / half * globals.overscan, depth, at.z);
+    return out;
+}
+
+const FAR: f32 = 20.0;
+
+@fragment
+fn fs_raised(in: RaisedOutput) -> @location(0) vec4<f32> {
+    return textureSample(image, image_sampler, in.uv);
 }

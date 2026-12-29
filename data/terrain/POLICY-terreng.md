@@ -27,6 +27,28 @@ sier hvilke kart hvert sett passer til.
   og hull som er mindre enn noen få slike ruter, er tatt bort.
 - **Is regnes som land.** Grønland har høyden til isen.
 
+## Høydene i 3D
+
+I 3D skygges og heves kartet etter et rutenett med høyder, som ligger i samme
+fil som lagene. `tools/pipeline/build.sh hoyder` lager det, og `kart-tools`
+legger det i filen.
+
+- **Kilde.** ETOPO 2022, som for høydelagene.
+- **Rutene** er 500 meter i Norge og på Svalbard, og 200 meter i byene og på
+  Jan Mayen, som er nær det høydemodellen har. Med 1000 meter ble Norge
+  grøtete når spilleren gikk nær, og med 250 ble filen tre ganger så stor.
+  Europa har 4 km, USA 5, de andre verdensdelene 8 og hele verden 16.
+- **Trinnene** er 5 meter i Norge, på Svalbard og på Jan Mayen, 2 i byene og
+  20 ellers.
+- **Havet er null.** Havbunnen er ikke med i snittet langs kysten.
+- **Naboland tones ut.** Høydene er hele til 3 % av den lengste siden av kartet
+  fra enhetene, og borte ved 6 %. Kartet tegnes knapt lenger ute, og filen for
+  Norge blir en tredel mindre. Uten overgangen ville riksgrensen sett ut som et
+  stup.
+- **Fjellene er høyere enn i virkeligheten**, tre ganger når visningen er 120
+  kilometer bred. Et større utsnitt hever dem mer og et mindre hever dem
+  mindre, for ellers ville de ikke synes, eller fylt hele skjermen.
+
 ## Isbreer
 
 Isen er et eget lag på Svalbard og Jan Mayen, der den dekker over halvparten
