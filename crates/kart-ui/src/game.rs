@@ -11,7 +11,7 @@ use kart_core::fade::Fade;
 use kart_core::game::{Action, Clue, Effect, FULL_POINTS, Mode, Phase, Session, SessionConfig};
 use kart_core::geo::segment_distance;
 use kart_core::graticule::{self, Axis, Circle};
-use kart_core::journey::{Journey, OFF_ROUTE};
+use kart_core::journey::{ARRIVED, Journey, OFF_ROUTE};
 use kart_core::map::{LoadedLines, LoadedMap};
 use kart_core::outline::{self, Ring};
 use kart_core::pack::{Pack, Precision, Section, Side, Story};
@@ -116,10 +116,8 @@ const LATE_DWELL_SECONDS: f64 = 2.2;
 /// posisjonen, har ikke hendene fri.
 const STORY_DWELL_SECONDS: f64 = 7.0;
 const TRAIN_RADIUS: f32 = 7.0;
-/// Med den virkelige posisjonen: spilleren er framme ved et stopp så mange
-/// meter før det, for posisjonen er ikke nøyaktig og en stasjon er lang.
-/// Toget på kartet glir mot posisjonen så fort, per sekund.
-const ARRIVE_METERS: f32 = 150.0;
+/// Med den virkelige posisjonen glir toget på kartet mot den så fort, per
+/// sekund.
 const LIVE_EASE: f32 = 2.0;
 
 /// Nummererer det som sendes til skjermkortet. Rendereren laster opp når
@@ -237,8 +235,6 @@ pub enum Progress {
         /// toget kjøre forbi.
         answered: bool,
     },
-    /// Runden kan ikke tas opp igjen, for den følger den virkelige posisjonen.
-    Live,
     /// Runden er en øving. Den tas ikke opp igjen, for det som er igjen, står
     /// på øvingssiden.
     Drill,
@@ -834,14 +830,13 @@ impl Game {
                 least_power: self.least_power,
             });
         }
-        if self.is_live() {
-            return Some(Progress::Live);
-        }
         if self.session.config.drill.is_some() {
             return Some(Progress::Drill);
         }
         let board = &self.pack.boards[self.session.config.board];
         let features = &self.pack.levels[self.session.level as usize].features;
+        let code = |feature: u32| features[feature as usize].code.clone();
+        let live = self.travel.iter().filter(|travel| travel.live.is_some());
         let round = Box::new(Unfinished {
             dataset: self.pack.meta.dataset.clone(),
             valid_from: self.pack.meta.valid_from.clone(),
@@ -854,7 +849,11 @@ impl Game {
             placed: self
                 .placed
                 .iter()
-                .map(|&(feature, at)| (features[feature as usize].code.clone(), at))
+                .map(|&(feature, at)| (code(feature), at))
+                .collect(),
+            live: live
+                .flat_map(|travel| travel.journey.features())
+                .map(code)
                 .collect(),
             session: self.session.save(&self.pack),
         });
@@ -999,9 +998,14 @@ impl Game {
         Some(travel.journey.point_at(travel.along(self.session.current)))
     }
 
-    /// Stoppet reisen begynner på. Det vises fra starten av.
-    fn start_stop(&self) -> Option<u32> {
-        Some(self.travel.as_ref()?.journey.stops.first()?.feature)
+    /// Toget har vært på stoppet. Det gjelder stoppet reisen begynte på, og
+    /// stoppet spilleren var kommet til da en halvferdig reise fortsatte, som
+    /// det aldri ble spurt om.
+    fn been_at(&self, feature: u32) -> bool {
+        self.travel.as_ref().is_some_and(|travel| {
+            let stops = travel.journey.stops.iter().take(self.session.current + 1);
+            stops.into_iter().any(|stop| stop.feature == feature)
+        })
     }
 
     /// Stoppet toget sist var på, mens det spørres om det neste.
@@ -1016,7 +1020,7 @@ impl Game {
     fn hidden(&self, feature: u32) -> bool {
         let hides = match self.session.config.mode {
             Mode::Pin => true,
-            Mode::Journey => self.start_stop() != Some(feature),
+            Mode::Journey => !self.been_at(feature),
             _ => false,
         };
         hides && self.states[feature as usize] == FeatureState::Open
@@ -1996,7 +2000,7 @@ impl Game {
                         live.shown = target;
                     }
                     let (_, to) = travel.leg(leg);
-                    target >= to - ARRIVE_METERS
+                    target >= to - ARRIVED
                 }
                 None => {
                     let pace = match self.session.phase {
@@ -2435,7 +2439,7 @@ impl Game {
             }
             let answered = state != FeatureState::Open;
             // På en reise har alle stoppene toget har vært på, navnet sitt.
-            let passed = journey && (answered || self.start_stop() == Some(feature));
+            let passed = journey && (answered || self.been_at(feature));
             if (answered && size > 46.0) || last == Some(feature) || passed {
                 // Lappen har sin egen bakgrunn, så navnet kan leses uansett
                 // hvilken farge flaten under har.

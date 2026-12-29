@@ -27,7 +27,7 @@ use std::sync::Arc;
 use egui::vec2;
 use kart_core::emblem::Emblems;
 use kart_core::game::{Clue, Mode, SessionConfig};
-use kart_core::journey::Journey;
+use kart_core::journey::{Journey, Locator};
 use kart_core::map::LoadedMap;
 use kart_core::pack::{Pack, Section};
 use kart_core::practice::{Drill, Progress, Set};
@@ -657,7 +657,6 @@ impl App {
                 round.route = self.laid_route().filter(|_| on_route);
                 self.settings.unfinished = Some(*round);
             }
-            game::Progress::Live => return,
             // Svarene er notert, og resten kommer igjen på øvingssiden.
             game::Progress::Drill => {}
             game::Progress::Complete {
@@ -699,13 +698,14 @@ impl App {
     }
 
     /// Fortsetter den halvferdige runden, når kartet dens har kommet. Lar den
-    /// seg ikke fortsette, glemmes den.
-    fn resume(&mut self) {
+    /// seg ikke fortsette, glemmes den. `live` er reisen som er igjen, når
+    /// runden følger den virkelige posisjonen og appen har funnet den.
+    fn resume(&mut self, live: Option<Journey>) {
         let Some(saved) = self.settings.unfinished.clone() else {
             self.screen = Screen::Home;
             return;
         };
-        if self.try_resume(&saved).is_none() {
+        if self.try_resume(saved, live).is_none() {
             self.settings.unfinished = None;
             self.unsaved = true;
             self.restore_route();
@@ -713,10 +713,9 @@ impl App {
         }
     }
 
-    fn try_resume(&mut self, saved: &Unfinished) -> Option<()> {
+    fn try_resume(&mut self, mut saved: Unfinished, live: Option<Journey>) -> Option<()> {
         let pack = saved.pack(self.packs.iter().map(Arc::as_ref))?;
-        // En reise med den virkelige posisjonen blir aldri lagret.
-        let way = Way::of(saved.session.mode, false);
+        let way = saved.way();
         let round = |board| Round {
             resumed: true,
             ..Round::new(pack, board, way, saved.session.clue)
@@ -736,7 +735,24 @@ impl App {
             return Some(());
         }
         let route = self.route_for(pack, board);
-        let game = game::Game::new(
+        match &live {
+            Some(rest) => saved.pass_to(rest),
+            None if way == Way::Live => {
+                // Spilleren kan ha kommet langt siden runden ble lukket.
+                if !self.device.offered {
+                    return None;
+                }
+                let whole = self.whole_journey(pack, board, route.as_deref())?;
+                let journey = saved.journey(&self.packs[pack], board, whole)?;
+                let answered = saved.session.outcomes.len();
+                // En posisjon fra før runden ble lukket, er for gammel.
+                self.device.last = None;
+                self.locate(round(board), Locator::onward(journey, answered));
+                return Some(());
+            }
+            None => {}
+        }
+        let mut game = game::Game::new(
             pack,
             // Grensen kan være flyttet siden runden begynte.
             self.narrowed(pack, board, saved.least_power)?,
@@ -744,12 +760,41 @@ impl App {
             saved.session.config(board),
             saved.typing,
             &self.gallery,
-            game::Along { route, live: None },
+            game::Along { route, live },
         )?
-        .resume(saved)?;
+        .resume(&saved)?;
+        if let Some(position) = self.device.last {
+            game.set_position(position.geo);
+        }
         self.remember(pack, board, way, saved.session.clue);
         self.screen = Screen::Game(Box::new(game));
         Some(())
+    }
+
+    /// Reisen på hele brettet, hvis det har en.
+    fn whole_journey(
+        &self,
+        pack: usize,
+        board: usize,
+        route: Option<&kart_core::route::Route>,
+    ) -> Option<Journey> {
+        let pack = &self.packs[pack];
+        let map = LoadedMap::from_pack(pack, pack.boards[board].map as usize)?;
+        game::board_journey(pack, board, route, &map)
+    }
+
+    /// Lar runden vente til appen vet hvor på reisen spilleren er.
+    fn locate(&mut self, round: Round, locator: Locator) {
+        let pack = &self.packs[round.pack];
+        let board = &pack.boards[round.board];
+        let name = self.settings.lang.name(&board.name);
+        // «Oslo–Bergen: steder» blir «Oslo–Bergen», og «Stasjoner på
+        // Bergensbanen» blir «Bergensbanen».
+        let name = name.split(": ").next().unwrap_or(name);
+        let name = name.rsplit(" på ").next().unwrap_or(name).to_string();
+        let projection = pack.maps[board.map as usize].projection;
+        let locating = live::Locating::new(round, name, locator, projection);
+        self.screen = Screen::Locating(Box::new(locating));
     }
 
     /// Lar runden vente på filene sine.
@@ -779,27 +824,13 @@ impl App {
         let mode = playable(&self.packs[pack], board, mode);
         let route = self.route_for(pack, board);
         // En reise med den virkelige posisjonen begynner der spilleren er.
-        if mode == Mode::Journey && round.live && self.device.offered {
-            let map_index = self.packs[pack].boards[board].map as usize;
-            let found = LoadedMap::from_pack(&self.packs[pack], map_index).and_then(|map| {
-                game::board_journey(&self.packs[pack], board, route.as_deref(), &map)
-            });
-            if let Some(journey) = found {
-                let pack_ref = &self.packs[pack];
-                let name = self.settings.lang.name(&pack_ref.boards[board].name);
-                // «Oslo–Bergen: steder» blir «Oslo–Bergen», og «Stasjoner på
-                // Bergensbanen» blir «Bergensbanen».
-                let name = name.split(": ").next().unwrap_or(name);
-                let name = name.rsplit(" på ").next().unwrap_or(name).to_string();
-                let projection = pack_ref.maps[map_index].projection;
-                self.screen = Screen::Locating(Box::new(live::Locating::new(
-                    Round { mode, ..round },
-                    name,
-                    journey,
-                    projection,
-                )));
-                return;
-            }
+        if mode == Mode::Journey
+            && round.live
+            && self.device.offered
+            && let Some(journey) = self.whole_journey(pack, board, route.as_deref())
+        {
+            self.locate(Round { mode, ..round }, Locator::new(journey));
+            return;
         }
         self.launch(Round { mode, ..round }, route, None, now);
     }
@@ -1093,7 +1124,7 @@ impl App {
                 self.screen = screen;
             }
             Pending::Start(round) => self.start(round, now),
-            Pending::Resume => self.resume(),
+            Pending::Resume => self.resume(None),
         }
     }
 
@@ -1177,8 +1208,12 @@ impl App {
                     live::Step::Cancel => next = Some(Pending::Show(self.back())),
                     live::Step::Ready(journey) => {
                         let round = locating.round.clone();
-                        let route = self.route_for(round.pack, round.board);
-                        self.launch(round, route, Some(journey), now);
+                        if round.resumed {
+                            self.resume(Some(journey));
+                        } else {
+                            let route = self.route_for(round.pack, round.board);
+                            self.launch(round, route, Some(journey), now);
+                        }
                         ui.ctx().request_repaint();
                     }
                 }
@@ -2504,16 +2539,140 @@ mod tests {
         (app, ctx, time, first)
     }
 
+    /// Svarer på ett spørsmål på en reise med den virkelige posisjonen, lukker
+    /// appen og åpner den igjen. Gir appen mens den venter på posisjonen.
+    fn leave_a_live_journey(
+        mut app: App,
+        pack: usize,
+        board: usize,
+    ) -> (App, egui::Context, f64, Unfinished) {
+        let (ctx, mut time) = (egui::Context::default(), 0.0);
+        run(&mut app, &ctx, &mut time, 3.0, Vec::new());
+        let route = app.route_for(pack, board);
+        let journey = app.whole_journey(pack, board, route.as_deref()).unwrap();
+        let legs = journey.stops.len() - 1;
+        app.launch(
+            Round::new(pack, board, Way::Live, Clue::Map),
+            route,
+            Some(journey),
+            time,
+        );
+        run(&mut app, &ctx, &mut time, 3.0, Vec::new());
+        game(&mut app).give_up(time);
+        run(&mut app, &ctx, &mut time, 0.1, Vec::new());
+        assert!(app.take_unsaved());
+        let left = app.settings.unfinished.clone().unwrap();
+        assert_eq!(
+            (left.way(), left.session.questions.len()),
+            (Way::Live, legs)
+        );
+
+        let mut app = reopen(&app);
+        app.offer_position();
+        let (ctx, mut time) = (egui::Context::default(), 0.0);
+        run(&mut app, &ctx, &mut time, 3.0, Vec::new());
+        app.leaving = Some((Pending::Resume, 0.0));
+        run(&mut app, &ctx, &mut time, 1.0, Vec::new());
+        assert!(matches!(app.screen, Screen::Locating(_)) && app.wants_position());
+        (app, ctx, time, left)
+    }
+
+    /// Setter posisjonen til stopp nummer `stop` på den lagrede reisen.
+    fn stand_at(app: &mut App, pack: usize, left: &Unfinished, stop: usize) {
+        let board = left.board(&app.packs[pack]).unwrap();
+        let route = app.route_for(pack, board);
+        let whole = app.whole_journey(pack, board, route.as_deref()).unwrap();
+        let journey = left.journey(&app.packs[pack], board, whole).unwrap();
+        let at = journey.point_at(journey.stops[stop].along);
+        let map = app.packs[pack].boards[board].map as usize;
+        let [lon, lat] = app.packs[pack].maps[map].projection.to_geo(at);
+        app.set_position(lon, lat, 10.0);
+    }
+
     #[test]
-    fn a_live_journey_leaves_the_saved_round_alone() {
+    fn a_live_journey_goes_on_where_the_player_has_come_to() {
+        // Kommunene og stedene langs en vei, og stasjonene på en bane.
+        let mut app = App::new(all_packs(), Vec::new(), Vec::new(), None);
+        let pack = route::Planner::new(&app.packs, None).unwrap().pack;
+        let ends = oslo_bergen(&app.packs[pack]);
+        app.plan_route(&ends);
+        let boards = &app.packs[pack].boards;
+        let on_road = |board: &usize| boards[*board].section == Section::Route;
+        let mut played: Vec<usize> = (0..boards.len()).filter(on_road).collect();
+        played.extend(
+            (0..boards.len())
+                .find(|board| !on_road(board) && Journey::possible(&app.packs[pack], *board)),
+        );
+        assert!(played.len() >= 3);
+        for board in played {
+            let mut app = App::new(all_packs(), Vec::new(), Vec::new(), None);
+            app.plan_route(&ends);
+            let (mut app, ctx, mut time, left) = leave_a_live_journey(app, pack, board);
+            // En posisjon langt fra reisen er ikke nok.
+            app.set_position(25.0, 71.0, 10.0);
+            run(&mut app, &ctx, &mut time, 0.5, Vec::new());
+            assert!(matches!(app.screen, Screen::Locating(_)));
+
+            // Spilleren har passert stopp to og tre mens appen var lukket.
+            stand_at(&mut app, pack, &left, 3);
+            run(&mut app, &ctx, &mut time, 2.0, Vec::new());
+            assert!(game(&mut app).is_live());
+            game(&mut app).give_up(time);
+            run(&mut app, &ctx, &mut time, 0.1, Vec::new());
+            let now = app.settings.unfinished.clone().unwrap();
+            assert_eq!(now.route, left.route);
+            assert_eq!(now.session.outcomes.len(), 2);
+            let questions = &left.session.questions;
+            assert_eq!(now.session.questions[0], questions[0]);
+            assert_eq!(now.session.questions[1..], questions[3..]);
+
+            // Runden kan forlates og fortsette en gang til.
+            app.go(Pending::Show(Screen::Home), time);
+            app.go(Pending::Resume, time);
+            stand_at(&mut app, pack, &now, 1);
+            run(&mut app, &ctx, &mut time, 1.0, Vec::new());
+            game(&mut app).give_up(time);
+            run(&mut app, &ctx, &mut time, 0.1, Vec::new());
+            let later = app.settings.unfinished.as_ref().unwrap();
+            assert_eq!(later.session.outcomes.len(), 3);
+            assert_eq!(later.session.questions, now.session.questions);
+        }
+    }
+
+    #[test]
+    fn a_live_journey_past_the_last_stop_is_kept() {
+        let packs = all_packs();
+        let (pack, board) = packs
+            .iter()
+            .enumerate()
+            .find_map(|(index, pack)| {
+                let mut boards = 0..pack.boards.len();
+                Some((index, boards.find(|&b| Journey::possible(pack, b))?))
+            })
+            .unwrap();
+        let app = App::new(packs, Vec::new(), Vec::new(), None);
+        let (mut app, ctx, mut time, left) = leave_a_live_journey(app, pack, board);
+        stand_at(&mut app, pack, &left, left.live.len() - 1);
+        run(&mut app, &ctx, &mut time, 0.5, Vec::new());
+        assert!(matches!(app.screen, Screen::Locating(_)));
+        assert_eq!(app.settings.unfinished, Some(left));
+    }
+
+    #[test]
+    fn a_live_journey_takes_the_place_with_the_first_answer() {
         let (mut app, ctx, mut time, first) = with_a_second_round(Way::Live);
         assert!(game(&mut app).is_live());
+        assert_eq!(app.settings.unfinished, Some(first));
+        game(&mut app).give_up(time);
+        run(&mut app, &ctx, &mut time, 0.1, Vec::new());
+        let now = app.settings.unfinished.as_ref().unwrap();
+        assert_eq!((now.way(), now.session.outcomes.len()), (Way::Live, 1));
         while app.settings.best.is_empty() {
             assert!(time < 600.0);
             game(&mut app).give_up(time);
             run(&mut app, &ctx, &mut time, 0.1, Vec::new());
         }
-        assert_eq!(app.settings.unfinished, Some(first));
+        assert!(app.settings.unfinished.is_none());
     }
 
     #[test]

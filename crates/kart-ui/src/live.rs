@@ -57,11 +57,11 @@ pub(crate) enum Step {
 }
 
 impl Locating {
-    pub fn new(round: Round, name: String, journey: Journey, projection: Projection) -> Self {
+    pub fn new(round: Round, name: String, locator: Locator, projection: Projection) -> Self {
         Self {
             round,
             name,
-            locator: Locator::new(journey),
+            locator,
             projection,
             status: None,
             used: 0,

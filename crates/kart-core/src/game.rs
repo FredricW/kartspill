@@ -436,9 +436,11 @@ impl Session {
         if self.naming() && !questions.iter().all(answerable) {
             return None;
         }
-        // Stoppene på en reise følger av streken, så de må være de samme.
+        // Stoppene på en reise følger av streken, så de som er igjen, må være
+        // de samme. Spilleren kan ha kommet lenger enn til det siste svaret.
         let asked = |questions: &[Question]| -> Vec<u32> {
-            questions.iter().map(|question| question.feature).collect()
+            let left = questions.iter().skip(saved.outcomes.len());
+            left.map(|question| question.feature).collect()
         };
         if self.config.mode == Mode::Journey && asked(&questions) != asked(&self.questions) {
             return None;
