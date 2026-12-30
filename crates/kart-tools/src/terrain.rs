@@ -3,6 +3,7 @@
 //! kraftnettet i et utsnitt ligger i hver sin fil.
 
 use anyhow::{Context, Result, bail, ensure};
+use kart_core::heights::Heights;
 use kart_core::pack::{Names, Source, encode_points};
 use kart_core::terrain::{
     Layer, LayerKind, LoadedTerrain, Region, RoadClass, RoadLayer, Terrain, encode_triangles,
@@ -129,17 +130,7 @@ pub fn build(definition_path: &str, out_path: &str) -> Result<()> {
             en: name("en")?,
             alt: vec![],
         },
-        sources: definition["sources"]
-            .as_array()
-            .into_iter()
-            .flatten()
-            .map(|s| Source {
-                name: s["name"].as_str().unwrap_or_default().into(),
-                license: s["license"].as_str().unwrap_or_default().into(),
-                attribution: s["attribution"].as_str().unwrap_or_default().into(),
-                url: s["url"].as_str().unwrap_or_default().into(),
-            })
-            .collect(),
+        sources: sources(&definition),
         regions,
     };
     let bytes = terrain.encode();
@@ -153,7 +144,7 @@ pub fn build(definition_path: &str, out_path: &str) -> Result<()> {
             "terrenglagene kan ikke pakkes ut"
         );
         ensure!(
-            region.heights.is_none() || kart_ui::heights(region).is_some(),
+            (region.heights.as_ref()).is_none_or(|heights| Heights::from_map(heights).is_some()),
             "høydene kan ikke pakkes ut"
         );
     }
@@ -164,6 +155,19 @@ pub fn build(definition_path: &str, out_path: &str) -> Result<()> {
         bytes.len() as f64 / 1000.0
     );
     Ok(())
+}
+
+/// Kildene i en terrengdefinisjon.
+pub fn sources(definition: &Value) -> Vec<Source> {
+    let sources = definition["sources"].as_array().into_iter().flatten();
+    sources
+        .map(|s| Source {
+            name: s["name"].as_str().unwrap_or_default().into(),
+            license: s["license"].as_str().unwrap_or_default().into(),
+            attribution: s["attribution"].as_str().unwrap_or_default().into(),
+            url: s["url"].as_str().unwrap_or_default().into(),
+        })
+        .collect()
 }
 
 struct LayerStats {

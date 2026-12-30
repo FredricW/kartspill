@@ -1103,51 +1103,64 @@ terreng_hav() {
 
 # Høydene under ett kart, som skygger og hever det i 3D: et gråtonebilde med
 # 16 biter, og en JSON-fil som sier hvor det ligger. `kart-tools` legger dem i
-# terrengfilen og tar bort det som ligger langt fra kartet.
+# terrengfilen, deler dem i lag og tar bort det som ligger langt fra kartet.
 #   $1 utsnitt, $2 høydemodell, $3 projeksjon, $4 utsnittet som
-#   xmin,ymin,xmax,ymax, $5 rutestørrelse i meter, $6 meter per trinn
+#   xmin,ymin,xmax,ymax, $5 de fineste rutene i meter, $6 trinnet hvert lag
+#   rundes av til, i meter, fra det groveste til det fineste, $7 utjevningen,
+#   $8 høydemodell for nabolandene der den første ikke har noe
 hoydekart() {
-  local name="$1" dem="$2" proj="$3" cell="$5" step="$6" ut xmin ymin xmax ymax
-  ut="$work/hoyder-$name"
-  # Utsnittet utvides til hele ruter.
-  IFS=, read -r xmin ymin xmax ymax < <(awk -v b="$4" -v c="$cell" 'BEGIN {
+  local name="$1" dem="$2" proj="$3" cell="$5" rounding="$6" resample="$7" fill="${8:-}"
+  local ut="$work/hoyder-$name" coarse xmin ymin xmax ymax commas="${6//[^,]/}"
+  # Hvert lag har dobbelt så brede ruter som det neste. Utsnittet utvides til
+  # hele ruter i det groveste.
+  coarse=$((cell << ${#commas}))
+  IFS=, read -r xmin ymin xmax ymax < <(awk -v b="$4" -v c="$coarse" 'BEGIN {
     split(b, v, ",")
     for (i = 1; i <= 2; i++) { v[i] = int(v[i] / c - 1) * c; v[i + 2] = int(v[i + 2] / c + 1) * c }
     printf "%d,%d,%d,%d\n", v[1], v[2], v[3], v[4]
   }')
   # Hav og manglende verdier blir null når tallene gjøres om til heltall uten
   # fortegn. Da trekker ikke havbunnen ned snittet langs kysten.
-  gdal_translate -q -of VRT -ot UInt16 -a_nodata none "$dem" "$ut-kilde.vrt"
-  gdalwarp -q -overwrite -t_srs "$proj" -te "$xmin" "$ymin" "$xmax" "$ymax" \
-    -tr "$cell" "$cell" -r average -ot Float32 -dstnodata 0 "$ut-kilde.vrt" "$ut.tif"
-  gdal_translate -q -ot UInt16 -a_nodata none -scale 0 "$((60000 * step))" 0 60000 \
-    -of PNG "$ut.tif" "$ut.png"
+  hoydebilde() {
+    gdal_translate -q -of VRT -ot UInt16 -a_nodata none "$1" "$2-kilde.vrt"
+    gdalwarp -q -overwrite -multi -wm 2000 -t_srs "$proj" -te "$xmin" "$ymin" "$xmax" "$ymax" \
+      -tr "$3" "$3" -r "$4" -ot Float32 -dstnodata none -wo INIT_DEST=0 "$2-kilde.vrt" "$2.tif"
+    gdal_translate -q -ot UInt16 -a_nodata none -scale 0 12000 0 60000 -of PNG "$2.tif" "$2.png"
+  }
+  hoydebilde "$dem" "$ut" "$cell" "$resample"
+  [ -z "$fill" ] || hoydebilde "$fill" "$ut-utenfor" "$coarse" average
   # Kartene har y nedover.
-  echo "{\"image\": \"hoyder-$name.png\", \"bounds\": [$xmin, $((-ymax)), $xmax, $((-ymin))], \"step\": $step}" \
+  echo "{\"image\": \"hoyder-$name.png\", ${fill:+\"fill\": \"hoyder-$name-utenfor.png\", }\"bounds\": [$xmin, $((-ymax)), $xmax, $((-ymin))], \"step\": 0.2, \"rounding\": [$rounding]}" \
     > "$ut.json"
 }
 
-# Høydene under alle kartene. Trenger høydemodellen, og bykartene og
-# polarkartene for utsnittene deres.
+# Høydene under alle kartene. Bygger på kartene, for byene, øyene og
+# verdensdelene får utsnittet sitt fra dem.
 hoyder() {
-  local name world="$src/etopo/ETOPO_2022_v1_60s_N90W180_surface.tif" fine="$work/etopo-hoyder.vrt"
-  gdalbuildvrt -q -overwrite "$fine" "$src"/etopo/ETOPO_2022_v1_15s_*.tif
-  hoydekart norge "$fine" "$utm33" -250000,6350000,1250000,8050000 500 5
+  local name world="$src/etopo/ETOPO_2022_v1_30s_N90W180_surface.tif"
+  local norway="$work/nhm.vrt" outside="$work/etopo-hoyder.vrt"
+  gdalbuildvrt -q -overwrite "$outside" "$src"/etopo/ETOPO_2022_v1_15s_*.tif
+  gdalbuildvrt -q -overwrite "$norway" "$src"/nhm/nhm-*.tif
+  hoydekart norge "$norway" "$utm33" -99200,6400800,1260000,8000000 100 8,8,10,14 average "$outside"
   for name in oslo bergen stavanger alesund; do
-    hoydekart "bydeler-$name" "$fine" "$(projeksjon "$name")" \
-      "$("$ms" "$work/bydeler-$name.topojson" -info 2>&1 | sed -n 's/^Bounds: *//p')" 200 2
+    gdalbuildvrt -q -overwrite "$work/nhm-$name.vrt" "$src"/nhm/"$name"-*.tif
+    hoydekart "bydeler-$name" "$work/nhm-$name.vrt" "$(projeksjon "$name")" \
+      "$("$ms" "$work/bydeler-$name.topojson" -info 2>&1 | sed -n 's/^Bounds: *//p')" 25 3,3,3,4 bilinear
   done
-  hoydekart svalbard "$fine" "$(projeksjon svalbard)" \
-    "$("$ms" "$work/svalbard.topojson" -info 2>&1 | sed -n 's/^Bounds: *//p')" 500 5
-  hoydekart jan-mayen "$fine" "$(projeksjon jan-mayen)" \
-    "$("$ms" "$work/jan-mayen.topojson" -info 2>&1 | sed -n 's/^Bounds: *//p')" 200 5
+  # Havet er uten verdi i modellene fra Polarinstituttet. Her blir det null.
+  gdalwarp -q -overwrite -dstnodata none -wo INIT_DEST=0 "$src/npolar/SvalbardDTM50/S0_DTM50.tif" "$work/svalbard-modell.tif"
+  gdalwarp -q -overwrite -dstnodata none -wo INIT_DEST=0 "$src/npolar/JanMayenDTM5/J0_DTM5_2016.tif" "$work/jan-mayen-modell.tif"
+  hoydekart svalbard "$work/svalbard-modell.tif" "$(projeksjon svalbard)" \
+    "$("$ms" "$work/svalbard.topojson" -info 2>&1 | sed -n 's/^Bounds: *//p')" 100 8,8,10,14 average
+  hoydekart jan-mayen "$work/jan-mayen-modell.tif" "$(projeksjon jan-mayen)" \
+    "$("$ms" "$work/jan-mayen.topojson" -info 2>&1 | sed -n 's/^Bounds: *//p')" 25 3,3,4 average
   # Verdensdelene ses lenger unna, så rutene og trinnene er grovere.
-  hoydekart europa "$world" "$(projeksjon europa)" "$(utsnitt europa)" 4000 20
-  hoydekart usa "$world" "$(projeksjon usa)" "$(utsnitt usa)" 5000 20
+  hoydekart europa "$world" "$(projeksjon europa)" "$(utsnitt europa)" 1000 25,35,60 cubic
+  hoydekart usa "$world" "$(projeksjon usa)" "$(utsnitt usa)" 1250 25,40,70 cubic
   for name in afrika asia nord-amerika sor-amerika oseania; do
-    hoydekart "$name" "$world" "$(projeksjon "$name")" "$(utsnitt "$name")" 8000 20
+    hoydekart "$name" "$world" "$(projeksjon "$name")" "$(utsnitt "$name")" 2000 30,50,90 average
   done
-  hoydekart verden "$world" "$(projeksjon verden)" "$(utsnitt verden)" 16000 20
+  hoydekart verden "$world" "$(projeksjon verden)" "$(utsnitt verden)" 5000 40,60,110 average
 }
 
 terreng() { terreng_norge; terreng_bydeler; terreng_verden; terreng_usa; terreng_hav; terreng_polar; hoyder; }

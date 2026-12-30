@@ -14,11 +14,12 @@ use std::ops::Range;
 
 use kart_core::camera::{Camera, GRID_CELL};
 use kart_core::fade::Fade;
-use kart_core::heights::Heights;
+use kart_core::heights::{self, DETAILS, Heights, Near, TILE, Tile};
 use kart_core::map::{CONTEXT, LoadedMap};
 use kart_core::outline::Ring;
 use kart_core::pack::Side;
 use kart_core::terrain::{LoadedTerrain, RoadClass};
+use std::sync::Arc;
 use wgpu::util::DeviceExt as _;
 
 /// Hvordan en grense eller en vei tegnes.
@@ -115,8 +116,10 @@ struct Globals {
     overscan: [f32; 2],
     relief_glow: f32,
     relief_cell: f32,
-    /// Fyller ut til størrelsen skyggeren regner med.
+    /// Fyller ut til en firedel av størrelsen skyggeren regner med.
     padding: [f32; 2],
+    near_scale: [[f32; 4]; DETAILS],
+    near_window: [[f32; 4]; DETAILS],
 }
 
 /// Hvor mye større enn visningen bildet av et hevet kart er, i bredden og i
@@ -379,12 +382,28 @@ pub struct MapRenderer {
 
 /// Høydene som er lastet opp for kartet.
 struct ReliefScene {
+    texture: wgpu::Texture,
+    /// De finere lagene rundt det spilleren ser.
+    near: [NearTexture; DETAILS],
     bind_group: wgpu::BindGroup,
     origin: [f32; 2],
     per_unit: [f32; 2],
     /// Størrelsen på en rute i kartenheter, eller 0 uten høyder.
     cell: f32,
     levels: u32,
+}
+
+/// Flisene i et finere lag på skjermkortet.
+struct NearTexture {
+    texture: wgpu::Texture,
+    /// Antall fliser hver vei. Null når laget ikke er i bruk.
+    slots: [u32; 2],
+    /// Bredden på en flis, i kartenheter.
+    side: f32,
+    window: [f32; 4],
+    /// Flisen på hver plass. De holdes i live her, så adressen ikke kan
+    /// brukes om igjen av en annen.
+    tiles: Vec<Option<Arc<Tile>>>,
 }
 
 /// Det som trengs for å legge bildet av kartet over høydene.
@@ -576,10 +595,22 @@ impl MapRenderer {
                 },
             ]
         };
-        let relief_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            label: Some("map relief bind group layout"),
-            entries: &image_entries(wgpu::ShaderStages::VERTEX_FRAGMENT),
-        });
+        let relief_layout = {
+            // Hele kartet med sin sampler, og så de finere lagene med sin.
+            let [texture, sampler] = image_entries(wgpu::ShaderStages::VERTEX_FRAGMENT);
+            let mut entries = vec![texture, sampler];
+            let last = 2 + DETAILS as u32;
+            entries
+                .extend((2..last).map(|binding| wgpu::BindGroupLayoutEntry { binding, ..texture }));
+            entries.push(wgpu::BindGroupLayoutEntry {
+                binding: last,
+                ..sampler
+            });
+            device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+                label: Some("map relief bind group layout"),
+                entries: &entries,
+            })
+        };
         let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("map pipeline layout"),
             bind_group_layouts: &[
@@ -841,6 +872,13 @@ impl MapRenderer {
             Some(heights) => ReliefScene::new(device, queue, &self.relief_layout, heights),
             None => ReliefScene::empty(device, &self.relief_layout),
         };
+    }
+
+    /// Laster opp flisene som er nye siden sist, og fjerner dem som er borte.
+    /// Kalles etter [`Self::set_heights`] og før [`Self::set_camera`].
+    pub fn set_near(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, near: &Near) {
+        self.relief
+            .set_near(device, queue, &self.relief_layout, near);
     }
 
     /// Setter hvordan høydene skygger kartet. Gjelder fra neste
@@ -1316,7 +1354,7 @@ impl MapRenderer {
             relief_per_unit: self.relief.per_unit,
             sun: self.shading.sun(),
             relief_steep: self.shading.steepness(unit_per_point),
-            relief_level: self.relief.level(unit_per_point * 0.5),
+            relief_level: self.relief.level(unit_per_point * heights::SHADED),
             lift_level: self.relief.level(camera.grid_cell()),
             tilt: [tilt.sin(), tilt.cos()],
             eye: camera.eye() * pixels_per_point,
@@ -1325,6 +1363,8 @@ impl MapRenderer {
             relief_glow: self.shading.glow,
             relief_cell: self.relief.cell,
             padding: [0.0; 2],
+            near_scale: self.relief.near.each_ref().map(NearTexture::scale),
+            near_window: self.relief.near.each_ref().map(|near| near.window),
         };
         queue.write_buffer(&self.globals, 0, bytemuck::bytes_of(&globals));
         self.tilted = tilt > 0.0;
@@ -1686,8 +1726,11 @@ fn image_bind_group(
 impl ReliefScene {
     fn empty(device: &wgpu::Device, layout: &wgpu::BindGroupLayout) -> Self {
         let texture = device.create_texture(&Self::descriptor([1, 1], 1));
+        let near = std::array::from_fn(|_| NearTexture::empty(device));
         Self {
-            bind_group: Self::bind(device, layout, &texture),
+            bind_group: Self::bind(device, layout, &texture, &near),
+            texture,
+            near,
             origin: [0.0; 2],
             per_unit: [1.0; 2],
             cell: 0.0,
@@ -1716,21 +1759,91 @@ impl ReliefScene {
         device: &wgpu::Device,
         layout: &wgpu::BindGroupLayout,
         texture: &wgpu::Texture,
+        near: &[NearTexture; DETAILS],
     ) -> wgpu::BindGroup {
-        let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
-            label: Some("map relief sampler"),
-            mag_filter: wgpu::FilterMode::Linear,
-            min_filter: wgpu::FilterMode::Linear,
-            mipmap_filter: wgpu::MipmapFilterMode::Linear,
-            ..Default::default()
-        });
-        image_bind_group(
-            device,
-            "map relief",
+        let sampler = |address: wgpu::AddressMode| {
+            device.create_sampler(&wgpu::SamplerDescriptor {
+                label: Some("map relief sampler"),
+                address_mode_u: address,
+                address_mode_v: address,
+                mag_filter: wgpu::FilterMode::Linear,
+                min_filter: wgpu::FilterMode::Linear,
+                mipmap_filter: wgpu::MipmapFilterMode::Linear,
+                ..Default::default()
+            })
+        };
+        let view = |texture: &wgpu::Texture| texture.create_view(&Default::default());
+        let views = near.each_ref().map(|near| view(&near.texture));
+        let whole = view(texture);
+        let samplers = [
+            sampler(wgpu::AddressMode::ClampToEdge),
+            sampler(wgpu::AddressMode::Repeat),
+        ];
+        let entry = |binding, resource| wgpu::BindGroupEntry { binding, resource };
+        let mut entries = vec![
+            entry(0, wgpu::BindingResource::TextureView(&whole)),
+            entry(1, wgpu::BindingResource::Sampler(&samplers[0])),
+        ];
+        entries.extend(
+            (2..)
+                .zip(&views)
+                .map(|(binding, view)| entry(binding, wgpu::BindingResource::TextureView(view))),
+        );
+        entries.push(entry(
+            2 + DETAILS as u32,
+            wgpu::BindingResource::Sampler(&samplers[1]),
+        ));
+        device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("map relief"),
             layout,
-            &texture.create_view(&wgpu::TextureViewDescriptor::default()),
-            &sampler,
-        )
+            entries: &entries,
+        })
+    }
+
+    fn set_near(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        layout: &wgpu::BindGroupLayout,
+        near: &Near,
+    ) {
+        let mut replaced = false;
+        for (index, texture) in self.near.iter_mut().enumerate() {
+            let Some(layer) = near.layers.get(index) else {
+                if texture.slots != [0; 2] {
+                    *texture = NearTexture::empty(device);
+                    replaced = true;
+                }
+                continue;
+            };
+            if texture.slots != layer.slots {
+                *texture = NearTexture::new(device, layer);
+                replaced = true;
+            }
+            texture.side = layer.side;
+            texture.window = layer.window();
+            for (slot, (last, tile)) in texture.tiles.iter_mut().zip(layer.tiles()).enumerate() {
+                let same = match (&*last, tile) {
+                    (Some(last), Some(tile)) => Arc::ptr_eq(last, tile),
+                    (None, None) => true,
+                    _ => false,
+                };
+                if same {
+                    continue;
+                }
+                last.clone_from(tile);
+                let texels: Vec<u16> = match tile {
+                    Some(tile) => tile.meters().map(half).collect(),
+                    None => vec![0; (TILE * TILE) as usize],
+                };
+                let place = [slot as u32 % layer.slots[0], slot as u32 / layer.slots[0]];
+                let place = place.map(|place| place * TILE);
+                write_heights(queue, &texture.texture, 0, place, [TILE; 2], &texels);
+            }
+        }
+        if replaced {
+            self.bind_group = Self::bind(device, layout, &self.texture, &self.near);
+        }
     }
 
     fn new(
@@ -1752,29 +1865,21 @@ impl ReliefScene {
         for (number, level) in levels.iter().enumerate() {
             let [width, height] = level.size;
             let texels: Vec<u16> = level.meters().map(half).collect();
-            queue.write_texture(
-                wgpu::TexelCopyTextureInfo {
-                    texture: &texture,
-                    mip_level: number as u32,
-                    origin: wgpu::Origin3d::ZERO,
-                    aspect: wgpu::TextureAspect::All,
-                },
-                bytemuck::cast_slice(&texels),
-                wgpu::TexelCopyBufferLayout {
-                    offset: 0,
-                    bytes_per_row: Some(2 * width),
-                    rows_per_image: None,
-                },
-                wgpu::Extent3d {
-                    width,
-                    height,
-                    depth_or_array_layers: 1,
-                },
+            write_heights(
+                queue,
+                &texture,
+                number as u32,
+                [0; 2],
+                [width, height],
+                &texels,
             );
         }
         let [min_x, min_y, max_x, max_y] = heights.bounds;
+        let near = std::array::from_fn(|_| NearTexture::empty(device));
         Self {
-            bind_group: Self::bind(device, layout, &texture),
+            bind_group: Self::bind(device, layout, &texture, &near),
+            texture,
+            near,
             origin: [min_x, min_y],
             per_unit: [1.0 / (max_x - min_x), 1.0 / (max_y - min_y)],
             cell: (max_x - min_x) / levels[0].size[0] as f32,
@@ -1788,11 +1893,73 @@ impl ReliefScene {
         if self.cell <= 0.0 {
             return 0.0;
         }
+        let finer = self.near.iter().filter(|near| near.slots != [0; 2]).count();
         (reach / self.cell)
-            .max(1.0)
             .log2()
-            .min(self.levels as f32 - 1.0)
+            .clamp(-(finer as f32), self.levels as f32 - 1.0)
     }
+}
+
+impl NearTexture {
+    fn empty(device: &wgpu::Device) -> Self {
+        Self {
+            texture: device.create_texture(&ReliefScene::descriptor([1, 1], 1)),
+            slots: [0; 2],
+            side: 1.0,
+            window: [0.0; 4],
+            tiles: Vec::new(),
+        }
+    }
+
+    /// En ny tekstur er nullet, så den gir ingen forskjell før den får fliser.
+    fn new(device: &wgpu::Device, layer: &heights::NearLayer) -> Self {
+        let size = layer.slots.map(|slots| slots * TILE);
+        Self {
+            texture: device.create_texture(&ReliefScene::descriptor(size, 1)),
+            slots: layer.slots,
+            side: layer.side,
+            window: layer.window(),
+            tiles: vec![None; layer.tiles().len()],
+        }
+    }
+
+    /// Det skyggeren trenger for å lese laget.
+    fn scale(&self) -> [f32; 4] {
+        let [x, y] = self
+            .slots
+            .map(|slots| 1.0 / (slots.max(1) as f32 * self.side));
+        [x, y, heights::EDGE / self.side, 0.0]
+    }
+}
+
+/// Skriver høyder i halv presisjon til en del av en tekstur.
+fn write_heights(
+    queue: &wgpu::Queue,
+    texture: &wgpu::Texture,
+    mip_level: u32,
+    [x, y]: [u32; 2],
+    [width, height]: [u32; 2],
+    texels: &[u16],
+) {
+    queue.write_texture(
+        wgpu::TexelCopyTextureInfo {
+            texture,
+            mip_level,
+            origin: wgpu::Origin3d { x, y, z: 0 },
+            aspect: wgpu::TextureAspect::All,
+        },
+        bytemuck::cast_slice(texels),
+        wgpu::TexelCopyBufferLayout {
+            offset: 0,
+            bytes_per_row: Some(2 * width),
+            rows_per_image: None,
+        },
+        wgpu::Extent3d {
+            width,
+            height,
+            depth_or_array_layers: 1,
+        },
+    );
 }
 
 /// Et tall som halv presisjon. Det som er for smått, blir null.

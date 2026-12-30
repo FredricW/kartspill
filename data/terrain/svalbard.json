@@ -11,6 +11,18 @@
       "url": "https://doi.org/10.25921/fd45-gt74"
     },
     {
+      "name": "Terrengmodell Svalbard, DTM 50 (høydene i 3D)",
+      "license": "CC BY 4.0",
+      "attribution": "© Norsk Polarinstitutt",
+      "url": "https://kartkatalog.geonorge.no/metadata/svalbard-dtm-50/3a83e0a7-113e-4850-8fed-1646838acb02"
+    },
+    {
+      "name": "Terrengmodell Jan Mayen, DTM 5 (høydene i 3D)",
+      "license": "CC BY 4.0",
+      "attribution": "© Norsk Polarinstitutt",
+      "url": "https://kartkatalog.geonorge.no/metadata/jan-mayen-dtm-5/731a0602-d262-483d-aaa6-474cef68e82a"
+    },
+    {
       "name": "Kartdata Svalbard 1:1 000 000 (S1000), isbreer, innsjøer og elver",
       "license": "CC BY 4.0",
       "attribution": "© Norsk Polarinstitutt",

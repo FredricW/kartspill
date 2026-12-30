@@ -3,6 +3,7 @@
 
 use anyhow::{Context, Result};
 use kart_core::camera::Camera;
+use kart_core::heights::{Heights, Near};
 use kart_core::map::LoadedMap;
 use kart_core::pack::{Pack, Section, Side};
 use kart_core::terrain::{LoadedTerrain, Terrain};
@@ -99,7 +100,8 @@ pub fn preview(pack_path: &str, board_id: &str, out_path: &str, options: &Option
                 LoadedTerrain::from_region(region)
                     .with_context(|| format!("{path} kan ikke pakkes ut"))?,
             );
-            heights = kart_ui::heights(region).filter(|_| options.raised);
+            let map = region.heights.as_ref().filter(|_| options.raised);
+            heights = map.and_then(Heights::from_map);
         }
     }
     let palette = options
@@ -243,7 +245,12 @@ pub fn preview(pack_path: &str, board_id: &str, out_path: &str, options: &Option
         [width as f32, height as f32],
     );
     fit.lean = theme::lean(&map, fit.viewport, raised);
+    let mut near = Near::default();
     let mut draw = |camera: &Camera| {
+        if let Some(heights) = &heights {
+            near.follow(heights, camera, usize::MAX);
+            renderer.set_near(&device, &queue, &near);
+        }
         renderer.set_camera(&queue, camera, 2.0);
         let mut encoder = device.create_command_encoder(&Default::default());
         renderer.render_resolved(&device, &mut encoder, [width, height], [0.0; 4]);

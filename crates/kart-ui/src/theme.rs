@@ -407,9 +407,9 @@ pub fn shading(palette: &Palette, raised: f32) -> Shading {
     // De lyse fargene tåler lite lys før de blir hvite, og de mørke trenger
     // mer av både lys og skygge.
     let (strength, glow, steep) = if std::ptr::eq(palette, &DARK) {
-        (1.0, 1.3, 1.6)
+        (0.9, 1.1, 1.2)
     } else {
-        (0.7, 0.25, 1.5)
+        (0.75, 0.25, 1.4)
     };
     Shading {
         strength: strength * raised,

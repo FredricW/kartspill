@@ -81,6 +81,11 @@ struct Globals {
     relief_glow: f32,
     // Bredden på de fineste rutene i høydeteksturen, i kartenheter.
     relief_cell: f32,
+    // De finere lagene: én delt på størrelsen til teksturen i kartenheter, og
+    // hvor fort laget tones ut fra kanten av vinduet. Så selve vinduet, i
+    // kartenheter fra hjørnet av høydene.
+    near_scale: array<vec4<f32>, 3>,
+    near_window: array<vec4<f32>, 3>,
 };
 
 @group(0) @binding(0) var<uniform> globals: Globals;
@@ -104,24 +109,55 @@ struct Globals {
 // Høyden over havet i meter.
 @group(2) @binding(0) var relief: texture_2d<f32>;
 @group(2) @binding(1) var relief_sampler: sampler;
+// Det som skiller hvert finere lag fra de grovere, rundt det spilleren ser.
+// Flisene ligger i ring, så teksturene leses om og om igjen.
+@group(2) @binding(2) var near_0: texture_2d<f32>;
+@group(2) @binding(3) var near_1: texture_2d<f32>;
+@group(2) @binding(4) var near_2: texture_2d<f32>;
+@group(2) @binding(5) var near_sampler: sampler;
 
 // Hvor mye av hver farge skyggen tar. Den tar minst av det blå, som himmelen
 // lyser opp i en virkelig skygge.
 const SHADE: vec3<f32> = vec3<f32>(1.0, 0.94, 0.8);
+const DARKEST: f32 = 0.7;
+
+// Hvor mye av et finere lag som er med på et sted. `at` er i kartenheter fra
+// hjørnet av høydene. Laget tones ut mot kanten av vinduet.
+fn near_share(at: vec2<f32>, layer: i32, share: f32) -> f32 {
+    let window = globals.near_window[layer];
+    let inside = min(at - window.xy, window.zw - at);
+    return share * clamp(min(inside.x, inside.y) * globals.near_scale[layer].z, 0.0, 1.0);
+}
+
+// Høyden over havet i meter på et nivå, som `Heights::at` i kart-core. Et
+// negativt nivå bruker de finere lagene.
+fn height_at(map: vec2<f32>, level: f32) -> f32 {
+    let at = map - globals.relief_origin;
+    var height = textureSampleLevel(relief, relief_sampler, at * globals.relief_per_unit, max(level, 0.0)).r;
+    if level < 0.0 {
+        height += near_share(at, 0, min(-level, 1.0))
+            * textureSampleLevel(near_0, near_sampler, at * globals.near_scale[0].xy, 0.0).r;
+    }
+    if level < -1.0 {
+        height += near_share(at, 1, min(-level - 1.0, 1.0))
+            * textureSampleLevel(near_1, near_sampler, at * globals.near_scale[1].xy, 0.0).r;
+    }
+    if level < -2.0 {
+        height += near_share(at, 2, min(-level - 2.0, 1.0))
+            * textureSampleLevel(near_2, near_sampler, at * globals.near_scale[2].xy, 0.0).r;
+    }
+    return height;
+}
 
 // Hvor mye høyden øker mot høyre og nedover på kartet, i meter per kartenhet,
 // målt over rutene på et nivå.
 fn slope_at(at: vec2<f32>, level: f32) -> vec2<f32> {
     let reach = globals.relief_cell * exp2(level);
-    let uv = (at - globals.relief_origin) * globals.relief_per_unit;
-    let step = reach * globals.relief_per_unit;
-    let x = vec2<f32>(step.x, 0.0);
-    let y = vec2<f32>(0.0, step.y);
+    let x = vec2<f32>(reach, 0.0);
+    let y = vec2<f32>(0.0, reach);
     return vec2<f32>(
-        textureSampleLevel(relief, relief_sampler, uv + x, level).r
-            - textureSampleLevel(relief, relief_sampler, uv - x, level).r,
-        textureSampleLevel(relief, relief_sampler, uv + y, level).r
-            - textureSampleLevel(relief, relief_sampler, uv - y, level).r,
+        height_at(at + x, level) - height_at(at - x, level),
+        height_at(at + y, level) - height_at(at - y, level),
     ) / (2.0 * reach);
 }
 
@@ -138,7 +174,9 @@ fn sunlit(color: vec4<f32>, at: vec2<f32>) -> vec4<f32> {
     let slope = (fine * 0.6 + broad * 0.8) * globals.relief_steep;
     let normal = normalize(vec3<f32>(-slope, 1.0));
     let light = dot(normal, globals.sun) - globals.sun.z;
-    let dark = clamp(-light * globals.relief_strength, 0.0, 0.85);
+    // Skyggen flater ut mot DARKEST, så en stupbratt li fortsatt har farge og
+    // former i seg.
+    let dark = DARKEST * (1.0 - exp(min(light, 0.0) * globals.relief_strength / DARKEST));
     let bright = clamp(light * globals.relief_strength * globals.relief_glow, 0.0, 1.0);
     let shaded = vec4<f32>(color.rgb * (1.0 - dark * SHADE), color.a);
     // Lyset gjør fargen sterkere, og bare litt hvitere. Da synes det også på
@@ -672,8 +710,7 @@ fn vs_raised(@location(0) corner: vec2<f32>) -> RaisedOutput {
         return out;
     }
     let map = globals.center + offset / pixels;
-    let uv = (map - globals.relief_origin) * globals.relief_per_unit;
-    let height = textureSampleLevel(relief, relief_sampler, uv, globals.lift_level).x;
+    let height = height_at(map, globals.lift_level);
     let at = seen(place + up * height * globals.lift);
     // Dybden går fra 0 ved NEAR til 1 ved FAR.
     let depth = (at.z - NEAR) * FAR / (FAR - NEAR);

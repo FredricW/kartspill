@@ -33,18 +33,29 @@ I 3D skygges og heves kartet etter et rutenett med høyder, som ligger i samme
 fil som lagene. `tools/pipeline/build.sh hoyder` lager det, og `kart-tools`
 legger det i filen.
 
-- **Kilde.** ETOPO 2022, som for høydelagene.
-- **Rutene** er 500 meter i Norge og på Svalbard, og 200 meter i byene og på
-  Jan Mayen, som er nær det høydemodellen har. Med 1000 meter ble Norge
-  grøtete når spilleren gikk nær, og med 250 ble filen tre ganger så stor.
-  Europa har 4 km, USA 5, de andre verdensdelene 8 og hele verden 16.
-- **Trinnene** er 5 meter i Norge, på Svalbard og på Jan Mayen, 2 i byene og
-  20 ellers.
+- **Kilde.** Norge og byene bruker Nasjonal høydemodell fra Kartverket, og
+  Svalbard og Jan Mayen terrengmodellene fra Norsk Polarinstitutt.
+  Verdensdelene bruker ETOPO 2022 med 30 buesekunder. Den første utgaven brukte
+  ETOPO i Norge også, men den har rundt en halv kilometer mellom høydene, og
+  tindene i Sunnmøre ble runde hauger.
+- **Rutene** er 100 meter i Norge og på Svalbard, og 25 i byene og på Jan Mayen.
+  Med 50 meter i Norge ble det knapt mer å se, men tre ganger så mye å lagre.
+  Europa har 1 km, USA 1,25, de andre verdensdelene 2 og hele verden 5.
+- **Lag.** Et grovt rutenett dekker hele kartet, og ligger i minnet hele tiden.
+  Oppå det kommer to eller tre lag med halvparten så brede ruter hver gang. De
+  ligger i fliser og har bare det de grovere mangler. Appen pakker ut flisene
+  rundt det spilleren ser, for hele Norge med 100 meter tar over 400 MB.
+- **Avrunding.** Lagene pakkes med tap (`kart-core::wavelet`). I Norge er
+  høydene i snitt 3 meter feil, og de tar en firedel av plassen de ville tatt
+  uten tap. Feilen er en myk ujevnhet, og den synes ikke i skyggene.
+  Verdensdelene rundes grovere av, for ellers ville de tatt mest plass. Trinnet
+  hvert lag rundes av til, står i `hoyder` i `tools/pipeline/build.sh`.
 - **Havet er null.** Havbunnen er ikke med i snittet langs kysten.
 - **Naboland tones ut.** Høydene er hele til 3 % av den lengste siden av kartet
-  fra enhetene, og borte ved 6 %. Kartet tegnes knapt lenger ute, og filen for
-  Norge blir en tredel mindre. Uten overgangen ville riksgrensen sett ut som et
-  stup.
+  fra enhetene, og borte ved 6 %. Kartet tegnes knapt lenger ute. Uten
+  overgangen ville riksgrensen sett ut som et stup.
+- **Over grensen tar ETOPO over.** Kartverkets modell slutter et stykke inn i
+  nabolandene. Der glir den over i ETOPO over ti kilometer.
 - **Fjellene er høyere enn i virkeligheten**, tre ganger når visningen er 120
   kilometer bred. Et større utsnitt hever dem mer og et mindre hever dem
   mindre, for ellers ville de ikke synes, eller fylt hele skjermen.

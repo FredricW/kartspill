@@ -14,7 +14,7 @@ use serde::{Deserialize, Serialize};
 use crate::pack::{Names, Source, decode_points};
 
 pub const MAGIC: &[u8; 8] = b"KARTTERR";
-pub const FORMAT_VERSION: u16 = 6;
+pub const FORMAT_VERSION: u16 = 7;
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Terrain {
@@ -42,16 +42,28 @@ pub struct Region {
     pub heights: Option<HeightMap>,
 }
 
-/// Meter over havet i et rutenett over et utsnitt.
+/// Meter over havet i et rutenett over et utsnitt, og finere lag med det som
+/// skiller dem fra de grovere. Se [`crate::heights`].
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct HeightMap {
     /// Min x, min y, maks x og maks y i kartenheter.
     pub bounds: [f32; 4],
-    /// Antall meter per trinn i bildet.
+    /// Antall ruter hver vei i det groveste laget.
+    pub size: [u32; 2],
+    /// Det høyeste stedet, i meter.
+    pub highest: f32,
+    /// Det groveste laget først. Hvert lag har dobbelt så mange ruter hver
+    /// vei som det forrige. Tomt i en katalog.
+    pub layers: Vec<HeightLayer>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct HeightLayer {
+    /// Trinnet tallene er rundet av til, i meter.
     pub step: f32,
-    /// Høydene som et gråtonebilde i PNG med 16 biter, med en piksel per
-    /// rute. Kjernen pakker det ikke ut. Tomt i en katalog.
-    pub png: Vec<u8>,
+    /// Fliser på [`crate::heights::TILE`] ruter hver vei, rad for rad, pakket
+    /// med [`crate::wavelet::pack`]. En flis uten bytes er bare nuller.
+    pub tiles: Vec<Vec<u8>>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -184,7 +196,7 @@ impl Terrain {
                         })
                         .collect(),
                     heights: region.heights.as_ref().map(|heights| HeightMap {
-                        png: Vec::new(),
+                        layers: Vec::new(),
                         ..heights.clone()
                     }),
                 })
@@ -389,8 +401,12 @@ mod tests {
                 ],
                 heights: Some(HeightMap {
                     bounds: [0.0, 0.0, 10.0, 10.0],
-                    step: 5.0,
-                    png: vec![1, 2, 3],
+                    size: [10, 10],
+                    highest: 700.0,
+                    layers: vec![HeightLayer {
+                        step: 5.0,
+                        tiles: vec![vec![1, 2, 3]],
+                    }],
                 }),
             }],
         }

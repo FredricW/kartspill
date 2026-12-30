@@ -11,7 +11,7 @@ use kart_core::fade::Fade;
 use kart_core::game::{Action, Clue, Effect, FULL_POINTS, Mode, Phase, Session, SessionConfig};
 use kart_core::geo::segment_distance;
 use kart_core::graticule::{self, Axis, Circle};
-use kart_core::heights::{Heights, Raised};
+use kart_core::heights::{Heights, Near, Raised};
 use kart_core::journey::{ARRIVED, Journey, OFF_ROUTE};
 use kart_core::map::{LoadedLines, LoadedMap};
 use kart_core::outline::{self, Ring};
@@ -81,6 +81,9 @@ const ENTER_SECONDS: f32 = 1.1;
 const LEAVE_SECONDS: f32 = 0.45;
 /// Sekundene kartet bruker på å reise seg til 3D og legge seg igjen.
 const RAISE_SECONDS: f32 = 0.6;
+/// Så mange fliser med finere høyder pakkes ut for hvert bilde. En flis tar
+/// rundt et millisekund på en Mac, og en mobil er tregere.
+const UNPACKED: usize = 2;
 /// Før kartet er samlet ses det litt lenger unna, og kloden det ligger på
 /// krummer mer. Målestokken ganges med det første, og krumningen øker med
 /// det andre.
@@ -262,6 +265,8 @@ pub struct Game {
     terrain: Option<Arc<LoadedTerrain>>,
     /// Høydene under kartet, hvis det har noen. Uten dem finnes bare 2D.
     heights: Option<Arc<Heights>>,
+    /// De finere høydene rundt det spilleren ser.
+    near: Near,
     /// Hvor langt kartet er kommet fra 2D til 3D: 0 er flatt, 1 er hevet.
     /// `None` til første bilde er tegnet, for en runde begynner der spilleren
     /// har valgt.
@@ -727,6 +732,7 @@ impl Game {
             map,
             terrain,
             heights,
+            near: Near::default(),
             raised: None,
             layers: Layers::default(),
             veiled: 0.0,
@@ -1217,7 +1223,8 @@ impl Game {
 
     /// Kameraet over terrenget, som stedene på kartet skal ses gjennom.
     fn ground<'a>(&'a self, camera: &'a Camera) -> Raised<'a> {
-        Raised::new(camera, self.heights.as_deref())
+        let heights = self.heights.as_deref();
+        Raised::new(camera, heights.map(|heights| (heights, &self.near)))
     }
 
     /// Utsnittet som viser `feature` med omgivelsene rundt.
@@ -1939,6 +1946,12 @@ impl Game {
             }),
             ..camera
         };
+        // Et kart i 2D trenger ikke høydene.
+        if let Some(heights) = self.heights.as_ref().filter(|_| raised > 0.0)
+            && self.near.follow(heights, &view, UNPACKED)
+        {
+            ctx.request_repaint();
+        }
         // Spilleren har gått bort fra forekomsten når den ligger et stykke
         // fra midten eller utsnittet er mye større eller mindre.
         let home = match &self.travel {
@@ -2210,6 +2223,7 @@ impl Game {
                 terrain: self.terrain.clone(),
                 // Et kart i 2D trenger ikke høydene på skjermkortet.
                 heights: self.heights.clone().filter(|_| raised > 0.0),
+                near: self.near.clone(),
                 shading: theme::shading(palette, smooth(0.0, 1.0, raised)),
                 fade: self.fade.clone(),
                 group_of_unit: self.group_of_unit.clone(),
@@ -3501,6 +3515,7 @@ struct MapCallback {
     map: Arc<LoadedMap>,
     terrain: Option<Arc<LoadedTerrain>>,
     heights: Option<Arc<Heights>>,
+    near: Near,
     shading: Shading,
     fade: Arc<Fade>,
     /// Flaten hver enhet hører til. Grenser tegnes bare mellom ulike flater.
@@ -3559,6 +3574,9 @@ impl egui_wgpu::CallbackTrait for MapCallback {
         };
         if let Some(heights) = new_heights {
             renderer.set_heights(device, queue, Some(heights));
+        }
+        if self.heights.is_some() {
+            renderer.set_near(device, queue, &self.near);
         }
         renderer.set_shading(self.shading);
         let new_map = uploaded.map != self.map_upload;
@@ -3748,7 +3766,10 @@ mod tests {
             .unwrap();
         let heights = folder("terrain", |bytes| Terrain::decode(bytes).unwrap())
             .iter()
-            .find_map(|terrain| crate::heights(terrain.region_for("norge", "norge")?))
+            .find_map(|terrain| {
+                let region = terrain.region_for("norge", "norge")?;
+                Heights::from_map(region.heights.as_ref()?)
+            })
             .map(Arc::new);
         assert!(heights.is_some());
         let pack = Arc::new(pack);
@@ -3789,6 +3810,8 @@ mod tests {
                 };
                 assert!(near.tilt() > 0.5);
                 for camera in [whole, near] {
+                    let heights = heights.as_deref().unwrap();
+                    game.near.follow(heights, &camera, usize::MAX);
                     let at = game.ground(&camera).map_to_screen(anchor);
                     let inside = (0.0..=390.0).contains(&at[0]) && (0.0..=844.0).contains(&at[1]);
                     assert!(inside, "{} er utenfor", game.name(Lang::Nb, feature));

@@ -240,7 +240,9 @@ Oppskrifter finnes bare i pipelinen. Appen leser alltid komplette kartpakker.
 | Innsjøer og elver på kartene | Innsjøer fra N1000 og N250 (Kartverket) og elver fra ELVIS (NVE) i Norge, Norsk Polarinstitutt for Svalbard og Jan Mayen, og Natural Earth ellers | CC BY 4.0, NLOD og fritt | Lagt til 2026-12-28 som terrenglag. Se `data/terrain/POLICY-terreng.md`. |
 | Delstatene i USA | Natural Earth 5.1.2, 1:10 mill., delstater og provinser uten de store innsjøene, og folketall fra U.S. Census Bureau | Fritt, ingen vilkår | Lagt til 2026-12-13. 50 delstater og Washington D.C. Laget har første forvaltningsnivå i alle land. Folketallet er anslaget per 1. juli 2025. |
 | Hav | Natural Earth 5.1.2, `ne_10m_geography_marine_polys`, og navn fra Wikidata | Fritt og CC0 | Lagt til 2026-12-13. 306 flater som dekker alt hav uten overlapp, fra verdenshavene ned til enkeltfjorder. 271 av dem peker til Wikidata. Kartet har 63 av dem som enheter. |
-| Høyde | ETOPO 2022 fra NOAA, 60 og 15 buesekunder | Fritt, ber om å bli sitert | Lagt til 2026-12-07. Én fil for hele verden og fire ruter over Norge. |
+| Høyde | ETOPO 2022 fra NOAA, 60, 30 og 15 buesekunder | Fritt, ber om å bli sitert | Lagt til 2026-12-07. To filer for hele verden og fire ruter over Norge. |
+| Høydene i 3D i Norge | Nasjonal høydemodell (DTM) fra Kartverket, hentet med 50 meter mellom høydene | CC BY 4.0 | Lagt til 2026-12-30. Hentes i 105 ruter fra WCS-tjenesten, 400 MB til sammen. |
+| Høydene i 3D på Svalbard og Jan Mayen | Terrengmodellene DTM 50 og DTM 5 fra Norsk Polarinstitutt | CC BY 4.0 | Lagt til 2026-12-30. Lastes ned fra Geonorge. |
 | Skog og tettbebyggelse | Kartverket, N1000 Kartdata, og byflatene i Natural Earth | CC BY 4.0 og fritt | Lagt til 2026-12-07. Natural Earth har ikke skog. |
 | Flagg, fylkesvåpen og kommunevåpen | Wikimedia Commons, valgt med Wikidata | Offentlig eiendom og CC0, og åtte filer med CC BY eller CC BY-SA | Lagt til 2026-12-09. 233 flagg, 15 fylkesvåpen og 357 kommunevåpen. Opphav og lisens per fil står i `data/emblems/kilder-*.json`. |
 | Landnavn på norsk og engelsk | Unicode CLDR | Unicode-lisensen | Ikke hentet i dag. |
@@ -400,7 +402,7 @@ pub struct Region {
     pub unit: f32,
     pub layers: Vec<Layer>,      // i den rekkefølgen de tegnes
     pub roads: Vec<RoadLayer>,   // elvene først, så veiene, jernbanen og kraftnettet
-    pub heights: Option<HeightMap>, // høydene i et rutenett, for 3D
+    pub heights: Option<HeightMap>, // høydene i lag av fliser, for 3D
 }
 
 pub struct Layer {
@@ -546,7 +548,7 @@ Rekkefølgen er hav, omgivelser, flater, terrenglag, elver, veier, indre grenser
 | Demping rundt brettet | En liten tekstur over hele kartet sier hvor sterkt det tegnes: fullt på brettet og svakere jo lenger unna, og mot kanten av kartet. Den regnes ut fra avstanden til brettet når kartet lastes, og fragmentskyggeren ganger flater, terrenglag, veier og grenser med den. På naturkart regnes avstanden fra alle naturflatene, for landet de ligger i er omgivelser. |
 | Gradnettet bak kartet | Lengde- og breddegrader som streker fra egui, regnet ut fra projeksjonen i kartpakken, så de følger kameraet. Avstanden er en toerpotens i grader, så rutene deles i to når kartet zoomes inn, og de nye strekene kommer gradvis. Strekene har tre styrker: annenhver er vanlig, og hver åttende er en hovedstrek med gradtallet langs venstre og nedre kant av kartet. Polarsirklene og vendekretsene er stiplet og har navn. Gradtallene ligger under kartet og tegnes bare der det er hav. |
 | Krumning | Brettet ligger på en klode som er litt større enn visningen, sett rett ovenfra: avstanden `r` fra midten av visningen blir `R·sin(r/R)`. Kameraet i `kart-core` og hjørneskyggeren regner det samme, så trykk, gradnett og merker treffer kartet. Kloden følger målestokken, så krumningen blir borte når kartet zoomes inn. |
-| Relieff i 3D | Høydene ligger i en tekstur, og fragmentskyggeren lar liene mot nordvest lysne og de andre mørkne. Skyggene erstatter høydetrinnene, som tones ut. |
+| Relieff i 3D | Et grovt rutenett over hele kartet ligger i én tekstur, og tre finere lag i hver sin, med bare flisene rundt det spilleren ser (`Near` i `kart-core`). En flis som ikke er pakket ut ennå, gir et litt mykere terreng og ikke et hull. Fragmentskyggeren lar liene mot nordvest lysne og de andre mørkne. Skyggene erstatter høydetrinnene, som tones ut. |
 | Hevet kart i 3D | Kartet lener seg bakover når spilleren går nærmere. Det tegnes først på skrå, men flatt, til et bilde som er litt større enn visningen. Bildet legges så over et rutenett med ruter på 2,5 skjermpunkter, der hvert hjørne heves til høyden bakken har på stedet. Da følger grenser, veier og farger med uten egen geometri. `Raised` i `kart-core` regner det samme, så trykk, etiketter, prikker og ruter treffer terrenget. |
 | Ringer og nåler | Instanser med avstandsfelt, alltid like store på skjermen. |
 | Etiketter | Tekst fra egui, plassert ved etikettpunktet. |

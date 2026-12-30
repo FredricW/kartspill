@@ -13,7 +13,6 @@ mod minimap;
 mod motion;
 mod power;
 mod practice;
-mod relief;
 mod route;
 mod sheet;
 pub mod text;
@@ -40,7 +39,6 @@ pub use brand::{NAME, app_icon};
 pub use kart_render::MapRenderer;
 use motion::Entrance;
 use power::Filtered;
-pub use relief::{decode_heights, heights};
 pub use route::{PLACE_LEVEL, SUGGESTED, is_town};
 use sheet::Way;
 use text::Lang;
@@ -989,7 +987,8 @@ impl App {
         };
         let key = region.maps.join(" ");
         if self.heights.as_ref().is_none_or(|(of, _)| *of != key) {
-            self.heights = heights(region).map(|heights| (key, Arc::new(heights)));
+            let heights = region.heights.as_ref().and_then(Heights::from_map);
+            self.heights = heights.map(|heights| (key, Arc::new(heights)));
         }
         game::Ground {
             terrain: LoadedTerrain::from_region(region).map(Arc::new),
