@@ -6,8 +6,16 @@
 use crate::pack::{Feature, Pack};
 use crate::route::Route;
 
-/// Et sted ligger langs veien når det er nærmere enn dette, i meter.
+/// Et sted ligger langs veien når det er nærmere enn dette, i meter. En større
+/// by kan ligge lenger unna, se [`reach`].
 const NEAR_ROAD: f32 = 2500.0;
+/// En by med minst så mange innbyggere er stor nok til å ligge lenger unna.
+const LARGE_TOWN: u32 = 5000;
+/// Hvor mange meter lenger unna en by på 1000 innbyggere kunne ligget. Det er
+/// omtrent radien i den, og radien følger roten av folketallet.
+const TOWN_RADIUS: f32 = 400.0;
+/// Ingen by ligger langs veien når den er lenger unna enn dette, i meter.
+const FARTHEST: f32 = 5000.0;
 /// En severdighet nærmere et annet stopp enn dette, i meter langs veien,
 /// faller bort. Hvilken av dem som kommer først, er ikke noe å gjette på.
 const LANDMARK_APART: f32 = 2000.0;
@@ -49,6 +57,18 @@ impl Kind {
     }
 }
 
+/// Hvor langt fra veien et sted kan ligge, i meter. Punktet til et sted er
+/// midt i det, og hovedveien går gjerne utenom en by. Hamar ligger 2,5 km fra
+/// E6, men er byen folk som kjører der kjenner.
+fn reach(kind: Kind, population: Option<u32>) -> f32 {
+    match (kind, population) {
+        (Kind::Town, Some(people)) if people >= LARGE_TOWN => {
+            (NEAR_ROAD + TOWN_RADIUS * (people as f32 / 1000.0).sqrt()).min(FARTHEST)
+        }
+        _ => NEAR_ROAD,
+    }
+}
+
 #[derive(Clone, Copy, Debug)]
 struct Candidate<'a> {
     feature: u32,
@@ -72,10 +92,10 @@ pub fn along(pack: &Pack, map: usize, level: usize, route: &Route, ends: [u32; 2
     let mut frame = [f32::MAX, f32::MAX, f32::MIN, f32::MIN];
     for &[x, y] in &route.points {
         frame = [
-            frame[0].min(x - NEAR_ROAD),
-            frame[1].min(y - NEAR_ROAD),
-            frame[2].max(x + NEAR_ROAD),
-            frame[3].max(y + NEAR_ROAD),
+            frame[0].min(x - FARTHEST),
+            frame[1].min(y - FARTHEST),
+            frame[2].max(x + FARTHEST),
+            frame[3].max(y + FARTHEST),
         ];
     }
     let candidates = level_features
@@ -90,10 +110,11 @@ pub fn along(pack: &Pack, map: usize, level: usize, route: &Route, ends: [u32; 2
                 return None;
             }
             let (away, along) = route.nearest(at);
-            (end || away <= NEAR_ROAD).then(|| Candidate {
+            let kind = if end { Kind::End } else { Kind::of(feature) };
+            (end || away <= reach(kind, feature.facts.population)).then(|| Candidate {
                 feature: index as u32,
                 name: &feature.names.nb,
-                kind: if end { Kind::End } else { Kind::of(feature) },
+                kind,
                 away,
                 along,
             })
@@ -126,7 +147,11 @@ fn choose(mut candidates: Vec<Candidate>) -> Vec<u32> {
     let mut stops: Vec<Candidate> = candidates
         .iter()
         .copied()
-        .filter(|candidate| matches!(candidate.kind, Kind::End | Kind::Town))
+        .filter(|candidate| match candidate.kind {
+            Kind::End => true,
+            Kind::Town => candidate.away <= NEAR_ROAD,
+            _ => false,
+        })
         .collect();
     for candidate in &candidates {
         let apart = stops.iter().all(|stop| {
@@ -137,6 +162,16 @@ fn choose(mut candidates: Vec<Candidate>) -> Vec<u32> {
             (stop.along - candidate.along).abs() >= least
         });
         if candidate.kind == Kind::Landmark && apart {
+            stops.push(*candidate);
+        }
+    }
+    // En større by et stykke unna viker for en severdighet ved veien, som
+    // Ski for Tusenfryd.
+    for candidate in &candidates {
+        let apart = stops.iter().all(|stop| {
+            stop.kind != Kind::Landmark || (stop.along - candidate.along).abs() >= LANDMARK_APART
+        });
+        if candidate.kind == Kind::Town && candidate.away > NEAR_ROAD && apart {
             stops.push(*candidate);
         }
     }
@@ -248,6 +283,35 @@ mod tests {
             at(3, "Nær", Kind::Small(6), 9.0),
         ]);
         assert_eq!(stops, vec![0, 3, 1]);
+    }
+
+    #[test]
+    fn a_larger_town_may_lie_farther_from_the_road() {
+        let town = |people| reach(Kind::Town, people);
+        assert_eq!(town(None), NEAR_ROAD);
+        assert_eq!(town(Some(LARGE_TOWN - 1)), NEAR_ROAD);
+        assert!(town(Some(16_000)) > 4000.0);
+        assert!(town(Some(28_000)) > town(Some(16_000)));
+        assert_eq!(town(Some(700_000)), FARTHEST);
+        // En severdighet og et mindre sted må ligge ved veien.
+        assert_eq!(reach(Kind::Landmark, Some(28_000)), NEAR_ROAD);
+        assert_eq!(reach(Kind::Small(20), Some(28_000)), NEAR_ROAD);
+    }
+
+    #[test]
+    fn a_town_away_from_the_road_gives_way_to_a_landmark_beside_it() {
+        let far = |feature, name, km| Candidate {
+            away: 3900.0,
+            ..at(feature, name, Kind::Town, km)
+        };
+        let stops = choose(vec![
+            at(0, "Oslo", Kind::End, 0.0),
+            at(1, "Tusenfryd", Kind::Landmark, 23.0),
+            far(2, "Ski", 24.0),
+            far(3, "Moss", 59.0),
+            at(4, "Fredrikstad", Kind::End, 90.0),
+        ]);
+        assert_eq!(stops, vec![0, 1, 3, 4]);
     }
 
     #[test]

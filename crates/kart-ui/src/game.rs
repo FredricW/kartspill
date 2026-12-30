@@ -596,7 +596,20 @@ impl Game {
             // Norge. Da hører alle flatene til brettet. Det gjør de også
             // bak streker.
             area_in_board.fill(true);
-        } else if points && board.section != Section::Route {
+        } else if points && board.section == Section::Route {
+            // Kommunene ruten går gjennom hører til brettet, også de som ikke
+            // har noe stopp.
+            let units = route
+                .as_deref()
+                .map(|route| crate::route::units_along(route, &map))
+                .unwrap_or_default();
+            for unit in units {
+                let area = group_of_unit.get(unit as usize).copied();
+                if let Some(on) = area.and_then(|area| area_in_board.get_mut(area as usize)) {
+                    *on = true;
+                }
+            }
+        } else if points {
             // Kommuner uten et sted, eller med stedet i fjæra, hører også til
             // brettet over fylket.
             let units = &pack.levels.get(area_level as usize)?.features;
@@ -3520,6 +3533,64 @@ mod tests {
         {
             assert_eq!(on, unit.code.starts_with("15"), "{}", unit.names.nb);
         }
+    }
+
+    /// Kommunene veien går gjennom har farge på brettet med stedene langs den,
+    /// også når ingen av stoppene ligger i dem.
+    #[test]
+    fn a_road_colors_every_municipality_it_goes_through() {
+        use crate::emblem::tests::folder;
+        let packs: Vec<Arc<Pack>> = folder("packs", |bytes| Pack::decode(bytes).unwrap())
+            .into_iter()
+            .map(Arc::new)
+            .collect();
+        let mut planner = crate::route::Planner::new(&packs, None).unwrap();
+        let mut pack = Pack::clone(&packs[planner.pack]);
+        let level = pack.levels.iter().find(|l| l.id == crate::PLACE_LEVEL);
+        let places = &level.unwrap().features;
+        let code = |name: &str| {
+            let mut towns = places.iter().filter(|place| crate::is_town(place));
+            let town = towns.find(|place| place.names.nb == name);
+            town.unwrap().code.clone()
+        };
+        planner.choose_codes(&pack, &(code("Oslo"), code("Lillehammer")));
+        let route = planner.plan.as_ref().unwrap().route.clone();
+        let boards = planner.boards(&pack);
+        let [through, stops] = &boards[..] else {
+            panic!("ruten har brett med kommuner og med steder");
+        };
+        let map = LoadedMap::from_pack(&pack, stops.map as usize).unwrap();
+        let anchors = &pack.maps[stops.map as usize].anchors[stops.level as usize];
+        let has_stop = |unit: u32| {
+            let mut stops = stops.features.iter();
+            stops.any(|&stop| map.unit_at(anchors[stop as usize]) == Some(unit))
+        };
+        assert!(through.features.iter().any(|&unit| !has_stop(unit)));
+
+        let through = through.features.clone();
+        pack.boards.push(stops.clone());
+        let config = SessionConfig {
+            board: pack.boards.len() - 1,
+            mode: Mode::Find,
+            clue: Clue::Map,
+            count: None,
+            seed: 1,
+            choices: 4,
+            strict_spelling: false,
+            drill: None,
+        };
+        let along = Along {
+            route: Some(route),
+            live: None,
+        };
+        let gallery = Gallery::new(vec![]);
+        let game = Game::new(0, Arc::new(pack), None, config, false, &gallery, along).unwrap();
+        for unit in through {
+            let name = &game.pack.levels[0].features[unit as usize].names.nb;
+            assert!(game.area_in_board[unit as usize], "{name}");
+        }
+        let colored = game.area_in_board.iter().filter(|&&on| on).count();
+        assert!(colored < 20, "{colored} kommuner har farge");
     }
 
     #[test]

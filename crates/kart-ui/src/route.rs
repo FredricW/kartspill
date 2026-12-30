@@ -186,14 +186,7 @@ impl Planner {
             features,
         };
 
-        let mut units: Vec<u32> = Vec::new();
-        for point in plan.route.samples(400.0) {
-            if let Some(unit) = self.loaded.unit_at(point)
-                && !units.contains(&unit)
-            {
-                units.push(unit);
-            }
-        }
+        let units = units_along(&plan.route, &self.loaded);
         let stops = waypoints::along(pack, self.map, self.level as usize, &plan.route, [from, to]);
 
         let mut boards = Vec::new();
@@ -416,6 +409,19 @@ fn pill(ui: &mut egui::Ui, palette: &Palette, text: &str) -> bool {
     ui.add(button).clicked()
 }
 
+/// Enhetene ruten går gjennom, i den rekkefølgen de kommer.
+pub(crate) fn units_along(route: &Route, map: &LoadedMap) -> Vec<u32> {
+    let mut units: Vec<u32> = Vec::new();
+    for point in route.samples(400.0) {
+        if let Some(unit) = map.unit_at(point)
+            && !units.contains(&unit)
+        {
+            units.push(unit);
+        }
+    }
+    units
+}
+
 fn summary(route: &Route, lang: Lang) -> String {
     let minutes = (route.minutes / 5.0).round() as u32 * 5;
     let mut text = format!(
@@ -498,6 +504,12 @@ mod tests {
             .filter(|stop| known.contains(&stop.as_str()))
             .collect();
         assert_eq!(found, known, "{there:?}");
+
+        // Hamar og Eidsvoll ligger lenger fra E6 enn de små stedene får lov
+        // til, men er store nok til å være med.
+        for town in ["Eidsvoll", "Hamar"] {
+            assert!(there.iter().any(|stop| stop == town), "{there:?}");
+        }
 
         // Motsatt vei er det de samme stedene i motsatt rekkefølge.
         planner.swap(&pack);
