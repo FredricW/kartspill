@@ -4,9 +4,17 @@ En rute i veimodusen spør om stedene veien går forbi. Målet er å lære plass
 
 ## Tre slag stopp
 
-- **Byer og tettsteder** er dem N1000 setter navnet på. De er alltid stopp når veien går nærmere enn 2,5 km.
+- **Byer og tettsteder** er dem N1000 setter navnet på. De er alltid stopp når veien går nærmere enn 2,5 km. En større by kan ligge lenger unna, se under.
 - **Severdigheter** er dem i `norge.json` og `underveis.json` i denne mappen. De er stopp også nær tettsteder, men ikke nærmere enn 2 km fra et annet stopp, for da er rekkefølgen ikke noe å gjette på, og ikke de første og siste 8 kilometerne, der de ligger i byen ruten går mellom.
 - **Mindre steder** er resten av tettstedene, tettbebyggelsene, bygdene og grendene i Kartverkets stedsnavnregister. De er bare stopp når det er mer enn 17 km mellom to stopp. Da deles strekningen av det best kjente stedet på den, til den er kort nok.
+
+## Hvor langt unna en større by kan ligge
+
+Punktet til en by er midt i den, og hovedveien går gjerne utenom. Hamar ligger 2,5 km fra E6 og Sandefjord 3,2 km fra E18, men de er byene folk som kjører der kjenner. Har byen minst 5000 innbyggere, får den derfor omtrent sin egen radius i tillegg til de 2,5 kilometerne: 0,4 km ganger roten av folketallet i tusen, og høyst 5 km til sammen.
+
+- **Elverum (16 000) får 4,1 km, Hamar (28 000) 4,6 km og Tønsberg (38 000) 5 km.** Kleppestø (25 000) får 4,5 km og er ikke med på veiene gjennom Bergen, for det ligger på den andre siden av fjorden.
+- **En by som ligger mer enn 2,5 km unna, viker for en severdighet ved veien.** Tusenfryd er stoppet på E6, og ikke Ski, som er 1 km lenger fram og 3,9 km unna.
+- **Et sted uten folketall får bare 2,5 km.** Det gjelder Lillestrøm, som SSB regner som en del av Oslo (`data/datasets/POLICY-steder.md`).
 
 ## Hvor kjent et mindre sted er
 
