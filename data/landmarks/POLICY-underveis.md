@@ -16,6 +16,15 @@ Punktet til en by er midt i den, og hovedveien går gjerne utenom. Hamar ligger 
 - **En by som ligger mer enn 2,5 km unna, viker for en severdighet ved veien.** Tusenfryd er stoppet på E6, og ikke Ski, som er 1 km lenger fram og 3,9 km unna.
 - **Et sted uten folketall får bare 2,5 km.** Det gjelder Lillestrøm, som SSB regner som en del av Oslo (`data/datasets/POLICY-steder.md`).
 
+## Ruter mellom adresser
+
+En rute som er hentet mellom to adresser kan være noen få kilometer, og da er stoppene bydeler og strøk i én by. Avstandene over er for ruter mellom to byer. På en rute som begynner eller slutter på en adresse, krymper de med lengden (`Spacing::local`):
+
+- Er ruten 170 km eller mer, er de som mellom to byer.
+- Er den kortere, er de tilsvarende kortere. På en tur på 10 km fylles strekninger på over 1,2 km, stoppene ligger minst 400–500 meter fra hverandre, og et sted må ligge nærmere enn 1,25 km fra veien.
+- En større by får hele radien sin i tillegg når turen er 50 km eller mer, og mindre på en kortere tur. Radien er like stor uansett hvor langt en kjører, så den krymper ikke like mye som de andre avstandene. Da er Hamar med på 70 km langs E6, men en by noen kilometer unna er ikke med på en tur på 10 km.
+- Steder bak starten og bak målet er ikke med, utenom byen adressen ligger i.
+
 ## Hvor kjent et mindre sted er
 
 Registeret skiller ikke Bjorli fra Øverdalen, som begge er bygdelag. Kjentheten (`known`) er summen av:

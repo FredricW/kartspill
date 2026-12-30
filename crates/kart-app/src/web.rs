@@ -160,6 +160,53 @@ async fn fetch(file: File, asset: &'static Asset) -> Result<Data, Failure> {
     .ok_or(Failure::Stale)
 }
 
+/// Et svar som kom, med nummeret til forespørselen. `None` når det ikke gjorde
+/// det.
+type Answer = (u64, Option<String>);
+
+/// Henter adresser og ruter fra nettet når spilleren ber om det.
+pub struct Online {
+    ctx: egui::Context,
+    inbox: Rc<RefCell<Vec<Answer>>>,
+}
+
+impl Online {
+    pub fn new(ctx: egui::Context) -> Self {
+        Self {
+            ctx,
+            inbox: Rc::default(),
+        }
+    }
+
+    /// Gir appen svarene som har kommet, og sender det den ber om.
+    pub fn pump(&mut self, app: &mut kart_ui::App) {
+        let answers = std::mem::take(&mut *self.inbox.borrow_mut());
+        for (id, text) in answers {
+            app.answer(id, text.as_deref());
+        }
+        let Some(request) = app.take_request() else {
+            return;
+        };
+        let (inbox, ctx) = (self.inbox.clone(), self.ctx.clone());
+        wasm_bindgen_futures::spawn_local(async move {
+            let text = text(&request.url).await;
+            inbox.borrow_mut().push((request.id, text));
+            ctx.request_repaint();
+        });
+    }
+}
+
+/// Teksten på en nettadresse, også når den kommer med en feilstatus. Der står
+/// det hva som var galt.
+async fn text(url: &str) -> Option<String> {
+    let response = JsFuture::from(web_sys::window()?.fetch_with_str(url)).await;
+    let response = response.ok()?.dyn_into::<web_sys::Response>().ok()?;
+    JsFuture::from(response.text().ok()?)
+        .await
+        .ok()?
+        .as_string()
+}
+
 /// En funksjon nettsiden har lagt på `object`.
 pub fn function(object: &JsValue, name: &str) -> Option<js_sys::Function> {
     js_sys::Reflect::get(object, &name.into())

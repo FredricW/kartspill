@@ -31,7 +31,7 @@ Etter Fase 0 kan data, spillkjerne og renderer bygges parallelt. Første spillba
 | Norge med fylker og kommuner | Kartpakken `norge` med nivåene kommune, fylke og landsdel. |
 | Kartversjoner | Utgaver med gyldighetsdato, stabil identitet og endringslogg (kapittel 5). |
 | Landemerker senere | Formatet har plass til punkter fra versjon 1. Spillmodusen kommer i Fase 9. |
-| Fungerer offline | All data ligger i appen. Appen har ingen nettverkskode (kapittel 13). |
+| Fungerer offline | All data ligger i appen. Det eneste som hentes, er ruter mellom adresser, når spilleren ber om det (kapittel 13). |
 
 ### Tolkninger
 
@@ -577,7 +577,7 @@ egui kjenner igjen selve gestene. Kameramatematikken, tregheten og grensene ligg
 | Skjerm | Innhold |
 | --- | --- |
 | Hjem | Temafliser i seksjonene Norge og Verden, og brettene du sist spilte. |
-| Tema | Brettene i ett tema. Et trykk på et brett åpner arket med modusene. Vei har valg av rute i stedet for en liste med brett. Et tema med ett brett åpner arket rett fra forsiden. |
+| Tema | Brettene i ett tema. Et trykk på et brett åpner arket med modusene. Vei har valg av rute i stedet for en liste med brett, og rutene som er hentet og lagret. Et tema med ett brett åpner arket rett fra forsiden. |
 | Modus | Et ark over siden (`kart-ui::sheet`). Innstillingene som gjelder brettet står øverst: antall spørsmål, svarform, og steder eller kommuner på en rute. Under står ett kort per modus brettet kan spilles i, med forklaring, vanskelighetsgrad og beste resultat. Et trykk på et kort starter runden. Arket glir opp fra kanten nederst mens siden bak blir mørkere, og ned igjen når det lukkes eller runden starter. |
 | Spill | Kartet fyller skjermen. Spørsmål øverst, svarvalg nederst, og hvor langt du er kommet i runden i kanten. |
 | Resultat | Ingen egen skjerm. Når runden er ferdig, blir kartet stående med svarene på, og kortene viser poeng og tid og knapper for ny runde og start. Kartet kan flyttes og zoomes, og et trykk på en forekomst viser hvordan det gikk med den. I «Plasser» står nålen der den ble satt. |
@@ -630,9 +630,11 @@ egui kjenner igjen selve gestene. Kameramatematikken, tregheten og grensene ligg
 ## 13. Offline og personvern
 
 - **All data ligger i appen.** Kartpakker, skrift og tekster bygges inn. På web hentes de én gang og lagres.
-- **Appen har ingen nettverkskode utenom dette.** Web-versjonen henter sine egne datafiler fra samme sted som siden, med nettleserens `fetch`. `cargo-deny` forbyr nettverksbiblioteker i avhengighetene til appen, og CI stopper hvis ett kommer inn.
+- **Spillet virker uten nett.** Alle brettene, og rutene mellom steder i kartpakken, er i appen. Web-versjonen henter sine egne datafiler fra samme sted som siden, med nettleserens `fetch`.
+- **Ruter mellom adresser hentes når spilleren ber om det.** Det er en utvidelse av veimodusen, og det eneste spillet bruker nettet til. Et trykk på «Søk etter adressen på nett» sender teksten i feltet til Kartverket, og et trykk på «Hent ruten» sender start og mål til Statens vegvesen. Ingenting sendes mens spilleren skriver, og siden sier hvem som får hva. Ruten lagres på enheten, så den spilles uten nett etterpå, og hentes ikke en gang til. Spilleren kan fjerne den igjen, og da går resultatene på den også.
+- **Appen har ingen nettverksbiblioteker.** `kart-ui` sier hva som skal hentes (`App::take_request`) og leser svaret (`App::answer`), og plattformen henter det. Foreløpig gjør bare web-versjonen det. Der `App::offer_online` ikke er kalt, finnes ikke valget.
 - **Hver utgivelse prøves i flymodus** på alle plattformer.
-- **Ingenting samles inn.** Fremdrift og innstillinger ligger bare på enheten.
+- **Ingenting samles inn.** Fremdrift, innstillinger og lagrede ruter ligger bare på enheten.
 
 ## 14. Kvalitet
 
@@ -943,6 +945,8 @@ Disse står åpne. Planen har et forslag til hver, så arbeidet kan starte uten 
 **Delstatene i USA er en egen pakke.** `usa` har de 50 delstatene og Washington D.C. som enheter, med Canada, Mexico og landene rundt som omgivelser. Kilden er Natural Earths lag for delstater og provinser, som har første forvaltningsnivå i alle land, så oppskriften (`delstater` i `tools/pipeline/build.sh`) kan brukes på flere. Alaska og Hawaii ligger på sin riktige plass, i projeksjonen til «US National Atlas», og ikke i rammer ved siden av de 48: da stemmer lengde- og breddegradene, terrenglagene og avstandene nålemodusen måler. Prisen er at de 48 blir små på en telefon før spilleren zoomer. Brettet spør ikke om Washington D.C. Flisen «Delstater i USA» står under «Verden» på forsiden. Valgene står i `data/datasets/POLICY-usa.md`.
 
 **Veimodus regner ruten i appen.** Europa-, riks- og fylkesveiene i N1000 henger sammen i ett nett med bilferjene, så ruter trenger verken nett eller en betalt tjeneste. Veinettet ligger i `MapGeometry::roads`, og `kart_core::route` finner raskeste vei mellom to steder med grove farter per veislag. Appen lager to brett for ruten og legger dem i pakken med `Section::Route`: kommunene veien går gjennom, og stedene nærmere enn 2,5 km fra den. En større by kan ligge opptil 5 km unna, etter folketallet. På brettet med stedene har alle kommunene veien går gjennom farge, også de uten et stopp. Stedene er punktnivået `sted`. Byene og tettstedene på det, og de best kjente av de mindre stedene, har også hvert sitt brett per fylke, under temaet «Byer og steder» (`data/datasets/POLICY-steder.md`). `kart_core::waypoints` velger dem: byene og tettstedene, severdighetene veien går forbi, og mindre steder på lange strekninger uten tettsteder, med de best kjente først. Severdighetene tegnes som ruter på spissen, og på en reise står teksten om dem i sju sekunder før bilen kjører videre av seg selv. Fra og til kan byttes med én knapp. Valgene står i `data/landmarks/POLICY-underveis.md`.
+
+**En rute kan også gå mellom adresser.** Da hentes den fra ruteplantjenesten til Statens vegvesen, som har alle veiene, og adressene fra adresseregisteret til Kartverket. Begge gir svar rett til nettleseren uten nøkkel. Dokumentasjonen til ruteplantjenesten sier likevel at den krever brukernavn, og høyst 2500 spørsmål i døgnet, så det må avklares med Statens vegvesen før mange tar det i bruk. `kart-ui::online` har spørsmålene og svarene. Streken forenkles til 8 meter og lagres i innstillingene i lengde- og breddegrader (`SavedRoute`), rundt 20 kB for en rute på tvers av landet. En lagret rute huskes på et navn laget av endene (`Key::Saved`), og brettene dens heter `vei-egen-…`. En adresse er ikke et sted det kan spørres om, så den tegnes som en firkant på kartet, og reisen begynner ved det første stoppet. På korte turer ligger stoppene tettere enn mellom to byer (`data/landmarks/POLICY-underveis.md`). Kartet viser ikke gatene rundt, bare ruten selv.
 
 **Fakta når svaret er gitt.** Hver forekomst kan ha `Facts` i pakken: folketall, areal, høyde, hovedstad og hvilke fylker den ligger i. `tools/pipeline/fakta.py` skriver dem til en faktafil per datasett, og `kart-tools pack` leser den. Kommunene har folketall og areal fra SSB, landene folketall fra Natural Earth og areal regnet fra kartet, naturflatene areal fra kartet og fylke fra kommuneflatene, og fjellene høyden fra N1000. Fylkene får summen av kommunene. `kart_ui::trivia` setter linjen sammen og legger til det appen kan regne ut selv: plassen på brettet etter høyde eller areal, kommunen og fylket et sted ligger i, og antall kommuner i et fylke. Linjen vises med svaret og blir stående som «Forrige» mens neste spørsmål stilles, så runden ikke stopper opp. Fjordene har ikke areal, fordi flatene er satt sammen av fjordkatalogens deler, og 339 av 565 fjell har ingen høyde i N1000.
 

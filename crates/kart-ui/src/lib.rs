@@ -11,6 +11,7 @@ mod live;
 mod marks;
 mod minimap;
 mod motion;
+mod online;
 mod power;
 mod practice;
 mod route;
@@ -37,7 +38,10 @@ use serde::{Deserialize, Serialize};
 pub use brand::{NAME, app_icon};
 pub use kart_render::MapRenderer;
 use motion::Entrance;
+pub use online::Request;
+use online::SavedRoute;
 use power::Filtered;
+use route::Key;
 pub use route::{PLACE_LEVEL, SUGGESTED, is_town};
 use sheet::Way;
 use text::Lang;
@@ -60,6 +64,11 @@ pub struct Settings {
     pub layers: Layers,
     /// Kodene til stedene den siste ruten gikk mellom.
     pub route: Option<(String, String)>,
+    /// Navnet på den siste ruten når den gikk mellom adresser.
+    pub saved_route: Option<String>,
+    /// Rutene som er hentet fra nettet, nyeste først.
+    #[serde(deserialize_with = "online::lenient")]
+    pub saved_routes: Vec<SavedRoute>,
     /// Den minste effekten kraftbrettene spør om, i kilowatt. 0 betyr alle.
     pub least_power: u32,
     /// Beste resultat per brett og modus: riktige på første forsøk og antall
@@ -400,6 +409,8 @@ pub struct App {
     /// Ruteplanleggeren lages første gang veisiden vises.
     planner: Option<route::Planner>,
     planner_tried: bool,
+    /// Plattformen kan hente adresser og ruter. Se [`App::offer_online`].
+    online: bool,
     /// Åpningen, til den er ferdig.
     opening: Option<brand::Opening>,
     /// Bildene som er tegnet, opp til [`WARM_FRAMES`].
@@ -447,6 +458,7 @@ impl App {
             sets: Vec::new(),
             planner: None,
             planner_tried: false,
+            online: false,
             opening: Some(brand::Opening::default()),
             frames: 0,
             skipping: false,
@@ -479,6 +491,50 @@ impl App {
     /// enheten ikke kan.
     pub fn position_failed(&mut self) {
         self.device.denied = true;
+    }
+
+    /// Plattformen kan hente fra nettet når spilleren ber om en adresse eller
+    /// en rute. Da kan veitemaet gå mellom adresser. Resten av spillet bruker
+    /// det ikke.
+    pub fn offer_online(&mut self) {
+        self.online = true;
+    }
+
+    /// Det plattformen skal hente nå. Det er bare noe når spilleren nettopp
+    /// har bedt om det.
+    pub fn take_request(&mut self) -> Option<Request> {
+        self.planner.as_mut()?.take_request()
+    }
+
+    /// Svaret på en forespørsel, uansett hvilken status det kom med, eller
+    /// `None` når det ikke kom noe. En rute lagres med en gang.
+    pub fn answer(&mut self, id: u64, answer: Option<&str>) {
+        let planner = self.planner.as_mut();
+        let Some(route) = planner.and_then(|planner| planner.answer(id, answer)) else {
+            return;
+        };
+        let routes = &mut self.settings.saved_routes;
+        routes.retain(|other| other.id != route.id);
+        routes.insert(0, route);
+        self.unsaved = true;
+    }
+
+    /// Glemmer en lagret rute, og det som er husket om den.
+    fn forget_route(&mut self, id: &str) {
+        let settings = &mut self.settings;
+        settings.saved_routes.retain(|route| route.id != id);
+        let on_it = |saved: &Option<String>| saved.as_deref() == Some(id);
+        if on_it(&settings.saved_route) {
+            settings.saved_route = None;
+        }
+        if let Some(round) = &settings.unfinished
+            && on_it(&round.saved_route)
+        {
+            settings.unfinished = None;
+        }
+        let board = format!("vei-egen-{id}-");
+        settings.best.retain(|key, _| !key.contains(&board));
+        self.unsaved = true;
     }
 
     /// Appen trenger posisjonen nå. Plattformen bør bare følge den da, så
@@ -654,7 +710,9 @@ impl App {
                     .map(|pack| &self.packs[pack])
                     .and_then(|pack| Some(&pack.boards[round.board(pack)?]))
                     .is_some_and(|board| board.section == Section::Route);
-                round.route = self.laid_route().filter(|_| on_route);
+                if let Some(key) = self.laid_route().filter(|_| on_route) {
+                    (round.route, round.saved_route) = key.remember();
+                }
                 self.settings.unfinished = Some(*round);
             }
             // Svarene er notert, og resten kommer igjen på øvingssiden.
@@ -720,7 +778,7 @@ impl App {
             resumed: true,
             ..Round::new(pack, board, way, saved.session.clue)
         };
-        if let Some(route) = &saved.route {
+        if let Some(route) = &saved.key() {
             if self.awaits(File::Pack(pack)) {
                 // Ruten kan ikke legges før veinettet er her, så brettet
                 // finnes ikke ennå. Det er pakken runden venter på.
@@ -995,7 +1053,11 @@ impl App {
         }
         if !self.planner_tried {
             self.planner_tried = true;
-            self.planner = route::Planner::new(&self.packs, self.settings.route.as_ref());
+            self.planner = route::Planner::new(
+                &self.packs,
+                self.chosen_route().as_ref(),
+                &self.settings.saved_routes,
+            );
             changed = true;
         }
         let Some(planner) = &mut self.planner else {
@@ -1006,27 +1068,40 @@ impl App {
             return false;
         };
         let pack = self.packs[planner.pack].clone();
-        let outcome = planner.ui(ui, &pack, lang, palette);
+        let saved = &self.settings.saved_routes;
+        let outcome = planner.ui(ui, &pack, saved, self.online, lang, palette);
         changed |= outcome.changed;
+        if let Some(id) = &outcome.forget {
+            self.forget_route(id);
+        }
         if changed {
             self.lay_route();
             if let Some(route) = self.laid_route() {
-                self.settings.route = Some(route);
+                self.choose_route(route);
             }
         }
         outcome.play
     }
 
-    /// Kodene til stedene ruten som er lagt, går mellom.
-    fn laid_route(&self) -> Option<(String, String)> {
+    /// Ruten som er lagt.
+    fn laid_route(&self) -> Option<Key> {
         let plan = self.planner.as_ref()?.plan.as_ref()?;
-        Some((plan.codes[0].clone(), plan.codes[1].clone()))
+        Some(plan.key.clone())
+    }
+
+    /// Ruten spilleren sist valgte på veisiden.
+    fn chosen_route(&self) -> Option<Key> {
+        Key::remembered(&self.settings.route, &self.settings.saved_route)
+    }
+
+    fn choose_route(&mut self, route: Key) {
+        (self.settings.route, self.settings.saved_route) = route.remember();
     }
 
     /// Legger tilbake ruten spilleren valgte på veisiden, når en halvferdig
     /// runde har brukt en annen.
     fn restore_route(&mut self) {
-        if let (Some(laid), Some(chosen)) = (self.laid_route(), self.settings.route.clone())
+        if let (Some(laid), Some(chosen)) = (self.laid_route(), self.chosen_route())
             && laid != chosen
         {
             self.plan_route(&chosen);
@@ -1035,14 +1110,15 @@ impl App {
 
     /// Legger ruten mellom to steder, uten at den blir den spilleren har
     /// valgt på veisiden.
-    fn plan_route(&mut self, codes: &(String, String)) {
+    fn plan_route(&mut self, route: &Key) {
         self.planner_tried = true;
+        let saved = &self.settings.saved_routes;
         match &mut self.planner {
             Some(planner) => {
                 let pack = self.packs[planner.pack].clone();
-                planner.choose_codes(&pack, codes);
+                planner.choose_key(&pack, route, saved);
             }
-            None => self.planner = route::Planner::new(&self.packs, Some(codes)),
+            None => self.planner = route::Planner::new(&self.packs, Some(route), saved),
         }
         self.lay_route();
     }
@@ -1595,6 +1671,9 @@ impl App {
                 lines.push(line);
             }
         }
+        if self.online {
+            lines.extend(online::SOURCES.map(String::from));
+        }
         lines
     }
 }
@@ -1992,6 +2071,16 @@ mod tests {
         lifted
     }
 
+    fn press(key: egui::Key) -> egui::Event {
+        egui::Event::Key {
+            key,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: egui::Modifiers::NONE,
+        }
+    }
+
     fn button(pos: egui::Pos2, pressed: bool) -> egui::Event {
         egui::Event::PointerButton {
             pos,
@@ -2218,13 +2307,6 @@ mod tests {
         app.set_day(100);
         let (ctx, mut time) = (egui::Context::default(), 0.0);
         run(&mut app, &ctx, &mut time, 3.0, Vec::new());
-        let press = |key| egui::Event::Key {
-            key,
-            physical_key: None,
-            pressed: true,
-            repeat: false,
-            modifiers: egui::Modifiers::NONE,
-        };
         let play = |app: &mut App, time: &mut f64| {
             for _ in 0..12 {
                 run(app, &ctx, time, 1.0, vec![press(egui::Key::Num1)]);
@@ -2304,7 +2386,7 @@ mod tests {
     }
 
     /// Kodene til Oslo og Bergen, som en rute går mellom.
-    fn oslo_bergen(pack: &Pack) -> (String, String) {
+    fn oslo_bergen(pack: &Pack) -> Key {
         let mut levels = pack.levels.iter();
         let level = levels.find(|level| level.id == route::PLACE_LEVEL).unwrap();
         let code = |name: &str| {
@@ -2312,7 +2394,7 @@ mod tests {
             let place = places.find(|place| place.names.nb == name && route::is_town(place));
             place.unwrap().code.clone()
         };
-        (code("Oslo"), code("Bergen"))
+        Key::Places(code("Oslo"), code("Bergen"))
     }
 
     #[test]
@@ -2497,7 +2579,7 @@ mod tests {
     fn a_journey_along_a_road_goes_on_when_the_route_is_laid_again() {
         let saved = Some(r#"{"count":4}"#);
         let mut app = App::new(all_packs(), Vec::new(), Vec::new(), saved);
-        let pack = route::Planner::new(&app.packs, None).unwrap().pack;
+        let pack = route::Planner::new(&app.packs, None, &[]).unwrap().pack;
         let ends = oslo_bergen(&app.packs[pack]);
         app.plan_route(&ends);
         let boards = &app.packs[pack].boards;
@@ -2593,7 +2675,7 @@ mod tests {
     fn a_live_journey_goes_on_where_the_player_has_come_to() {
         // Kommunene og stedene langs en vei, og stasjonene på en bane.
         let mut app = App::new(all_packs(), Vec::new(), Vec::new(), None);
-        let pack = route::Planner::new(&app.packs, None).unwrap().pack;
+        let pack = route::Planner::new(&app.packs, None, &[]).unwrap().pack;
         let ends = oslo_bergen(&app.packs[pack]);
         app.plan_route(&ends);
         let boards = &app.packs[pack].boards;
@@ -2714,9 +2796,12 @@ mod tests {
     fn a_resumed_road_round_gives_the_chosen_route_back() {
         let saved = Some(r#"{"count":4}"#);
         let mut app = App::new(all_packs(), Vec::new(), Vec::new(), saved);
-        let pack = route::Planner::new(&app.packs, None).unwrap().pack;
+        let pack = route::Planner::new(&app.packs, None, &[]).unwrap().pack;
         let ends = oslo_bergen(&app.packs[pack]);
-        let back = (ends.1.clone(), ends.0.clone());
+        let Key::Places(from, to) = &ends else {
+            unreachable!()
+        };
+        let back = Key::Places(to.clone(), from.clone());
         app.plan_route(&ends);
         let last = app.packs[pack].boards.len() - 1;
         let (ctx, mut time) = (egui::Context::default(), 0.0);
@@ -2727,7 +2812,7 @@ mod tests {
         app.go(Pending::Show(Screen::Home), time);
 
         // Spilleren velger en annen rute, og fortsetter så runden.
-        app.settings.route = Some(back.clone());
+        app.choose_route(back.clone());
         app.plan_route(&back);
         app.go(Pending::Resume, time);
         run(&mut app, &ctx, &mut time, 1.0, Vec::new());
@@ -2735,11 +2820,8 @@ mod tests {
         run(&mut app, &ctx, &mut time, 0.1, Vec::new());
         assert_eq!(app.laid_route(), Some(ends.clone()));
         let round = app.settings.unfinished.as_ref().unwrap();
-        assert_eq!(
-            (round.session.outcomes.len(), &round.route),
-            (2, &Some(ends))
-        );
-        assert_eq!(app.settings.route.as_ref(), Some(&back));
+        assert_eq!((round.session.outcomes.len(), round.key()), (2, Some(ends)));
+        assert_eq!(app.chosen_route().as_ref(), Some(&back));
 
         app.go(Pending::Show(Screen::Home), time);
         assert_eq!(app.laid_route(), Some(back));
@@ -2750,7 +2832,7 @@ mod tests {
     fn a_resumed_road_round_waits_for_the_road_network() {
         let saved = Some(r#"{"count":4}"#);
         let mut app = App::new(all_packs(), Vec::new(), Vec::new(), saved);
-        let pack = route::Planner::new(&app.packs, None).unwrap().pack;
+        let pack = route::Planner::new(&app.packs, None, &[]).unwrap().pack;
         let ends = oslo_bergen(&app.packs[pack]);
         app.plan_route(&ends);
         let last = app.packs[pack].boards.len() - 1;
@@ -2964,5 +3046,178 @@ mod tests {
         // En mus etterpå gir løftet tilbake.
         frame(&ctx, vec![egui::Event::PointerMoved(pos)]);
         assert!(frame(&ctx, Vec::new()));
+    }
+
+    /// En app på veisiden med ruten Oslo–Lillehammer mellom to adresser
+    /// valgt, men ikke hentet, og svaret nettet ville gitt på den.
+    fn between_addresses() -> (App, [online::Point; 2], String) {
+        let mut app = App::new(all_packs(), Vec::new(), Vec::new(), Some(r#"{"count":4}"#));
+        app.offer_online();
+        app.opening = None;
+        let pack = route::Planner::new(&app.packs, None, &[]).unwrap().pack;
+        let pack = app.packs[pack].clone();
+        let map = pack.maps.iter().find(|map| map.roads.is_some()).unwrap();
+        let network = kart_core::route::RoadNetwork::from_map(map).unwrap();
+        let (oslo, lillehammer) = ([10.7389, 59.9133], [10.4667, 61.115]);
+        let at = |[lon, lat]: [f64; 2]| map.projection.to_map(lon, lat);
+        let road = network.route(at(oslo), at(lillehammer)).unwrap();
+        let line: Vec<[f64; 2]> = road
+            .points
+            .iter()
+            .map(|&point| map.projection.to_geo(point))
+            .collect();
+        let answer = online::tests::answer(&line, f64::from(road.meters), "E6");
+        let ends = [
+            online::tests::point("Karl Johans gate 22, Oslo", oslo[0], oslo[1]),
+            online::tests::point("Storgata 1, Lillehammer", lillehammer[0], lillehammer[1]),
+        ];
+        app.screen = Screen::Theme(home::Theme::Route);
+        (app, ends, answer)
+    }
+
+    /// Henter ruten slik knappen gjør, og gir navnet den er lagret med.
+    fn fetch(app: &mut App, ctx: &egui::Context, time: &mut f64) -> String {
+        let (_, ends, answer) = between_addresses();
+        run(app, ctx, time, 0.1, Vec::new());
+        app.planner.as_mut().unwrap().ask_route(ends);
+        let request = app.take_request().unwrap();
+        assert!(
+            request
+                .url
+                .contains("Stops=10.738900,59.913300;10.466700,61.115000")
+        );
+        app.answer(request.id, Some(&answer));
+        app.settings.saved_routes[0].id.clone()
+    }
+
+    #[test]
+    fn a_fetched_route_is_kept_and_played_without_the_network() {
+        let (mut app, _, _) = between_addresses();
+        let (ctx, mut time) = (egui::Context::default(), 0.0);
+        let id = fetch(&mut app, &ctx, &mut time);
+        assert!(app.take_unsaved());
+        // En lang rute skal ikke fylle lageret i nettleseren.
+        let size = serde_json::to_string(&app.settings.saved_routes).unwrap();
+        assert!(size.len() < 40_000, "{} byte", size.len());
+
+        // Uten nett er ruten der fortsatt, og runden fortsetter på den.
+        let mut app = reopen(&app);
+        let key = Key::Saved(id.clone());
+        app.plan_route(&key);
+        app.choose_route(key.clone());
+        assert_eq!(app.laid_route(), Some(key.clone()));
+        let pack = app.planner.as_ref().unwrap().pack;
+        let boards = &app.packs[pack].boards;
+        let on_road = |board: &usize| boards[*board].section == Section::Route;
+        let boards: Vec<usize> = (0..boards.len()).filter(on_road).collect();
+        assert_eq!(boards.len(), 2, "kommuner og steder");
+        for board in boards {
+            assert!(app.packs[pack].boards[board].id.contains(&id));
+            let mut again = reopen(&app);
+            again.plan_route(&key);
+            leave_and_resume(again, Round::new(pack, board, Way::Journey, Clue::Map));
+        }
+        assert_eq!(app.take_request(), None);
+    }
+
+    #[test]
+    fn a_forgotten_route_takes_its_round_and_results_with_it() {
+        let (mut app, _, _) = between_addresses();
+        let (ctx, mut time) = (egui::Context::default(), 0.0);
+        let id = fetch(&mut app, &ctx, &mut time);
+        app.plan_route(&Key::Saved(id.clone()));
+        app.choose_route(Key::Saved(id.clone()));
+        let pack = app.planner.as_ref().unwrap().pack;
+        let board = app.packs[pack].boards.len() - 1;
+        app.start(Round::new(pack, board, Way::Find, Clue::Map), time);
+        run(&mut app, &ctx, &mut time, 3.0, Vec::new());
+        game(&mut app).give_up(time);
+        run(&mut app, &ctx, &mut time, 0.1, Vec::new());
+        let round = app.settings.unfinished.as_ref().unwrap();
+        assert_eq!(round.key(), Some(Key::Saved(id.clone())));
+        let key = best_key(&app.packs[pack], board, Way::Find, Clue::Map, 0);
+        app.settings.best.insert(key, (1, 2));
+        app.settings.best.insert("noe annet".to_string(), (1, 2));
+
+        app.forget_route(&id);
+        assert!(app.settings.saved_routes.is_empty() && app.settings.unfinished.is_none());
+        assert_eq!((app.chosen_route(), app.settings.best.len()), (None, 1));
+    }
+
+    #[test]
+    fn a_route_that_comes_during_a_round_waits_for_the_page() {
+        let (mut app, ends, answer) = between_addresses();
+        let (ctx, mut time) = (egui::Context::default(), 0.0);
+        run(&mut app, &ctx, &mut time, 0.1, Vec::new());
+        app.planner.as_mut().unwrap().ask_route(ends);
+        let request = app.take_request().unwrap();
+        let (pack, board) = in_norway(&all_packs(), "fylker");
+        app.start(Round::new(pack, board, Way::Find, Clue::Map), time);
+        let before = app.packs[pack].boards.len();
+        app.answer(request.id, Some(&answer));
+        run(&mut app, &ctx, &mut time, 1.0, Vec::new());
+        assert_eq!(app.packs[pack].boards.len(), before);
+        assert_eq!(app.settings.saved_routes.len(), 1);
+        // Et svar til gjør ingenting.
+        app.answer(request.id, Some(&answer));
+        assert_eq!(app.settings.saved_routes.len(), 1);
+    }
+
+    /// Spillet virker uten nett. Å skrive i feltene, velge steder og legge
+    /// ruter mellom dem skal aldri spørre etter noe.
+    #[test]
+    fn nothing_is_asked_for_before_the_player_wants_it() {
+        let (mut app, _, _) = between_addresses();
+        let (ctx, mut time) = (egui::Context::default(), 0.0);
+        run(&mut app, &ctx, &mut time, 1.0, Vec::new());
+        let field = ctx.data(|data| data.get_temp::<TextFields>(egui::Id::NULL));
+        let field = field.unwrap().0[0].center();
+        for pressed in [true, false] {
+            run(&mut app, &ctx, &mut time, 0.1, vec![button(field, pressed)]);
+        }
+        let typed = egui::Event::Text("Storgata 1".to_string());
+        run(&mut app, &ctx, &mut time, 1.0, vec![typed]);
+        assert_eq!(app.take_request(), None);
+        // Linjeskift er å be om det.
+        run(
+            &mut app,
+            &ctx,
+            &mut time,
+            0.1,
+            vec![press(egui::Key::Enter)],
+        );
+        let request = app.take_request().unwrap();
+        assert!(request.url.contains("sok=Storgata%201*"));
+        // Ingen treff kan være en skrivefeil.
+        app.answer(request.id, Some(r#"{"adresser":[]}"#));
+        let request = app.take_request().unwrap();
+        assert!(request.url.contains("fuzzy=true"));
+        app.answer(request.id, None);
+        assert_eq!(app.take_request(), None);
+
+        let pack = app.planner.as_ref().unwrap().pack;
+        app.plan_route(&oslo_bergen(&app.packs[pack].clone()));
+        run(&mut app, &ctx, &mut time, 1.0, Vec::new());
+        assert!(app.laid_route().is_some());
+        assert_eq!(app.take_request(), None);
+    }
+
+    #[test]
+    fn a_saved_route_that_cannot_be_read_leaves_the_rest() {
+        let (mut app, _, _) = between_addresses();
+        let (ctx, mut time) = (egui::Context::default(), 0.0);
+        let id = fetch(&mut app, &ctx, &mut time);
+        let mut saved: serde_json::Value = serde_json::from_str(&app.save()).unwrap();
+        let routes = saved["saved_routes"].as_array_mut().unwrap();
+        routes.insert(0, serde_json::json!({"id": "fra en annen utgave"}));
+        let app = App::new(
+            all_packs(),
+            Vec::new(),
+            Vec::new(),
+            Some(&saved.to_string()),
+        );
+        assert_eq!(app.settings.count, 4);
+        let ids: Vec<&String> = app.settings.saved_routes.iter().map(|r| &r.id).collect();
+        assert_eq!(ids, [&id]);
     }
 }

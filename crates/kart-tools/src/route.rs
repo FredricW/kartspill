@@ -53,7 +53,7 @@ pub fn list(pack_path: &str, ends: &[String]) -> Result<()> {
         let route = network
             .route(anchors[ends[0] as usize], anchors[ends[1] as usize])
             .with_context(|| format!("fant ingen vei fra {from} til {to}"))?;
-        let stops = waypoints::along(&pack, map, level, &route, ends);
+        let stops = waypoints::along(&pack, map, level, &route, ends.map(Some));
         println!(
             "\n{from}–{to}: {:.0} km, {} stopp",
             route.meters / 1000.0,
