@@ -42,6 +42,8 @@ pub enum Step {
     Tap(Pos2),
     /// En finger som drar fra ett punkt til et annet og slipper i fart.
     Drag(Pos2, Pos2),
+    /// Skriver en tekst i feltet som sist ble trykket på.
+    Type(String),
     /// Ruller innholdet under pekeren så mange punkter nedover.
     Scroll(f32),
     /// Zoomer kartet så mange ganger rundt midten av skjermen.
@@ -93,6 +95,8 @@ pub struct Options {
     pub english: bool,
     /// Vis kartet i 2D i stedet for 3D.
     pub flat: bool,
+    /// Appen kan hente adresser og ruter fra nettet, som på web.
+    pub online: bool,
     pub steps: Vec<Step>,
     /// Lag en film av så mange sekunder etter trinnene, i stedet for ett bilde.
     pub film: Option<f32>,
@@ -137,6 +141,9 @@ pub fn screen(out_path: &str, options: &Options) -> Result<()> {
     if located {
         app.offer_position();
     }
+    if options.online {
+        app.offer_online();
+    }
     let gps: std::cell::RefCell<Option<Gps>> = std::cell::RefCell::new(None);
     let app_clear = app.clear_color(options.dark).map(f64::from);
 
@@ -167,6 +174,10 @@ pub fn screen(out_path: &str, options: &Options) -> Result<()> {
         clock.set(clock.get() + f64::from(seconds));
         let time = clock.get();
         app.set_day(day.get());
+        // Tiden på skjermen står mens svaret hentes.
+        if let Some(request) = app.take_request() {
+            app.answer(request.id, download(&request.url).as_deref());
+        }
         if let Some(gps) = gps.borrow_mut().as_mut()
             && time - gps.fixed >= FIX_EVERY
         {
@@ -254,6 +265,10 @@ pub fn screen(out_path: &str, options: &Options) -> Result<()> {
                     Event::PointerGone,
                 ];
                 last = frame(TICK, up, &mut renderer);
+                last = pass(&mut frame, settle, &mut renderer).unwrap_or(last);
+            }
+            Step::Type(text) => {
+                last = frame(TICK, vec![Event::Text(text.clone())], &mut renderer);
                 last = pass(&mut frame, settle, &mut renderer).unwrap_or(last);
             }
             Step::Scroll(down) => {
@@ -352,6 +367,17 @@ pub fn screen(out_path: &str, options: &Options) -> Result<()> {
         }
     }
     Ok(())
+}
+
+/// Teksten på en nettadresse, hentet med `curl`.
+fn download(url: &str) -> Option<String> {
+    let mut curl = std::process::Command::new("curl");
+    curl.args(["--silent", "--compressed", "--max-time", "60", url]);
+    let answer = curl
+        .output()
+        .ok()
+        .filter(|answer| answer.status.success())?;
+    String::from_utf8(answer.stdout).ok()
 }
 
 /// Det ett bilde tegner, og pikslene per punkt.

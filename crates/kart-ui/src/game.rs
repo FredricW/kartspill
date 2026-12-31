@@ -623,7 +623,20 @@ impl Game {
             // Norge. Da hører alle flatene til brettet. Det gjør de også
             // bak streker.
             area_in_board.fill(true);
-        } else if points && board.section != Section::Route {
+        } else if points && board.section == Section::Route {
+            // Kommunene ruten går gjennom hører til brettet, også de som ikke
+            // har noe stopp.
+            let units = route
+                .as_deref()
+                .map(|route| crate::route::units_along(route, &map))
+                .unwrap_or_default();
+            for unit in units {
+                let area = group_of_unit.get(unit as usize).copied();
+                if let Some(on) = area.and_then(|area| area_in_board.get_mut(area as usize)) {
+                    *on = true;
+                }
+            }
+        } else if points {
             // Kommuner uten et sted, eller med stedet i fjæra, hører også til
             // brettet over fylket.
             let units = &pack.levels.get(area_level as usize)?.features;
@@ -636,19 +649,24 @@ impl Game {
                 *on |= unit.parent.is_some_and(|parent| whole.contains(&parent));
             }
         }
-        if let Some(journey) = &journey {
-            // Brettet er reisen, ikke stoppene utenfor den.
-            board_bounds = journey.path.iter().fold(
-                [f32::MAX, f32::MAX, f32::MIN, f32::MIN],
-                |bounds, point| {
-                    [
-                        bounds[0].min(point[0]),
-                        bounds[1].min(point[1]),
-                        bounds[2].max(point[0]),
-                        bounds[3].max(point[1]),
-                    ]
-                },
-            );
+        // Brettet er reisen, ikke stoppene utenfor den. En rute mellom
+        // adresser begynner og slutter gjerne et stykke fra stoppene.
+        let line = match (&journey, &route) {
+            (Some(journey), _) => journey.path.as_slice(),
+            (None, Some(route)) if route.addressed.contains(&true) => route.points.as_slice(),
+            _ => &[],
+        };
+        if !line.is_empty() {
+            board_bounds =
+                line.iter()
+                    .fold([f32::MAX, f32::MAX, f32::MIN, f32::MIN], |bounds, point| {
+                        [
+                            bounds[0].min(point[0]),
+                            bounds[1].min(point[1]),
+                            bounds[2].max(point[0]),
+                            bounds[3].max(point[1]),
+                        ]
+                    });
         }
         if overlaid {
             // Luft rundt de ytterste stedene.
@@ -876,6 +894,7 @@ impl Game {
             board: board.id.clone(),
             name: board.name.clone(),
             route: None,
+            saved_route: None,
             typing: self.typing,
             least_power: self.least_power,
             seconds: self.seconds(now),
@@ -2460,6 +2479,14 @@ impl Game {
             let at = ground.map_to_screen(point);
             pos2(rect.min.x + at[0], rect.min.y + at[1])
         };
+        if let Some(route) = self.route() {
+            let ends = [route.points.first(), route.points.last()];
+            for (index, point) in ends.into_iter().enumerate() {
+                if let Some(&point) = point.filter(|_| route.addressed[index]) {
+                    address(&painter, place(point), index == 1, palette);
+                }
+            }
+        }
         self.tracks(&painter, rect, place, palette);
         let (asked, flashing) = (self.asked(), self.marks.flashing());
         let board = &self.pack.boards[self.session.config.board];
@@ -3385,6 +3412,24 @@ impl Game {
     }
 }
 
+/// Adressen en rute begynner eller slutter på. Den er firkantet, så den ikke
+/// ligner et sted det kan spørres om. Målet er fylt.
+fn address(painter: &egui::Painter, at: egui::Pos2, goal: bool, palette: &Palette) {
+    let mark = Rect::from_center_size(at, vec2(11.0, 11.0));
+    let fill = match goal {
+        true => palette.ink,
+        false => palette.card,
+    };
+    painter.rect_filled(mark.expand(1.5), 2.0, palette.card);
+    painter.rect(
+        mark,
+        1.0,
+        fill,
+        Stroke::new(2.0, palette.ink),
+        egui::StrokeKind::Inside,
+    );
+}
+
 /// Reisen på et brett, hele, langs ruten det er laget for hvis det har en.
 pub(crate) fn board_journey(
     pack: &Pack,
@@ -3729,6 +3774,74 @@ mod tests {
         {
             assert_eq!(on, unit.code.starts_with("15"), "{}", unit.names.nb);
         }
+    }
+
+    /// Kommunene veien går gjennom har farge på brettet med stedene langs den,
+    /// også når ingen av stoppene ligger i dem.
+    #[test]
+    fn a_road_colors_every_municipality_it_goes_through() {
+        use crate::emblem::tests::folder;
+        let packs: Vec<Arc<Pack>> = folder("packs", |bytes| Pack::decode(bytes).unwrap())
+            .into_iter()
+            .map(Arc::new)
+            .collect();
+        let mut planner = crate::route::Planner::new(&packs, None, &[]).unwrap();
+        let mut pack = Pack::clone(&packs[planner.pack]);
+        let level = pack.levels.iter().find(|l| l.id == crate::PLACE_LEVEL);
+        let places = &level.unwrap().features;
+        let code = |name: &str| {
+            let mut towns = places.iter().filter(|place| crate::is_town(place));
+            let town = towns.find(|place| place.names.nb == name);
+            town.unwrap().code.clone()
+        };
+        let key = crate::route::Key::Places(code("Oslo"), code("Lillehammer"));
+        planner.choose_key(&pack, &key, &[]);
+        let route = planner.plan.as_ref().unwrap().route.clone();
+        let boards = planner.boards(&pack);
+        let [through, stops] = &boards[..] else {
+            panic!("ruten har brett med kommuner og med steder");
+        };
+        let map = LoadedMap::from_pack(&pack, stops.map as usize).unwrap();
+        let anchors = &pack.maps[stops.map as usize].anchors[stops.level as usize];
+        let has_stop = |unit: u32| {
+            let mut stops = stops.features.iter();
+            stops.any(|&stop| map.unit_at(anchors[stop as usize]) == Some(unit))
+        };
+        assert!(through.features.iter().any(|&unit| !has_stop(unit)));
+
+        let through = through.features.clone();
+        pack.boards.push(stops.clone());
+        let config = SessionConfig {
+            board: pack.boards.len() - 1,
+            mode: Mode::Find,
+            clue: Clue::Map,
+            count: None,
+            seed: 1,
+            choices: 4,
+            strict_spelling: false,
+            drill: None,
+        };
+        let along = Along {
+            route: Some(route),
+            live: None,
+        };
+        let gallery = Gallery::new(vec![]);
+        let game = Game::new(
+            0,
+            Arc::new(pack),
+            Ground::default(),
+            config,
+            false,
+            &gallery,
+            along,
+        )
+        .unwrap();
+        for unit in through {
+            let name = &game.pack.levels[0].features[unit as usize].names.nb;
+            assert!(game.area_in_board[unit as usize], "{name}");
+        }
+        let colored = game.area_in_board.iter().filter(|&&on| on).count();
+        assert!(colored < 20, "{colored} kommuner har farge");
     }
 
     #[test]

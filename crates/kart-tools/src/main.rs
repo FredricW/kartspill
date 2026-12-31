@@ -171,6 +171,7 @@ fn main() -> Result<()> {
                 dark: true,
                 english: false,
                 flat: false,
+                online: false,
                 steps: Vec::new(),
                 film: None,
             };
@@ -214,6 +215,14 @@ fn main() -> Result<()> {
                         };
                         let (from, to) = (egui::pos2(x1, y1), egui::pos2(x2, y2));
                         options.steps.push(screen::Step::Drag(from, to));
+                    }
+                    "type" => options.steps.push(screen::Step::Type(value.to_string())),
+                    "online" => {
+                        options.online = match value {
+                            "on" => true,
+                            "off" => false,
+                            other => bail!("ukjent valg {other}, bruk on eller off"),
+                        }
                     }
                     "scroll" => {
                         let down = value.parse().context("scroll skal være et tall")?;

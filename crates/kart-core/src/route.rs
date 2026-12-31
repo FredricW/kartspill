@@ -1,5 +1,6 @@
 //! Ruter i veinettet til et kart: korteste kjøretid mellom to steder.
 
+use crate::geo::segment_distance;
 use crate::pack::{MapGeometry, RoadCategory, RoadKind, decode_points};
 use std::cmp::Reverse;
 use std::collections::{BinaryHeap, HashMap};
@@ -51,6 +52,9 @@ pub struct Route {
     /// Veiene ruten følger, i rekkefølge, med lengden på hver.
     pub roads: Vec<(Road, f32)>,
     pub ferries: u32,
+    /// Om ruten begynner og slutter på en adresse. En adresse er ikke et sted
+    /// på kartet, så den må vises med en egen nål.
+    pub addressed: [bool; 2],
 }
 
 /// Fart i km/t. Tallene er grove, men de får ruten til å velge hovedveier
@@ -181,6 +185,7 @@ impl RoadNetwork {
             minutes: best[target as usize] as f32 / 1000.0,
             roads: Vec::new(),
             ferries: 0,
+            addressed: [false; 2],
         };
         let mut on_ferry = false;
         for (index, forward) in steps {
@@ -263,6 +268,36 @@ impl Route {
         }
         best
     }
+}
+
+/// Streken uten punktene den klarer seg uten: ingen av dem ligger lenger enn
+/// `tolerance` fra den nye (Douglas og Peucker). Endene blir alltid med.
+pub fn simplify(points: &[[f32; 2]], tolerance: f32) -> Vec<[f32; 2]> {
+    let mut kept = vec![false; points.len()];
+    let mut spans = vec![(0, points.len().saturating_sub(1))];
+    while let Some((from, to)) = spans.pop() {
+        for end in [from, to] {
+            if let Some(kept) = kept.get_mut(end) {
+                *kept = true;
+            }
+        }
+        let farthest = (from + 1..to)
+            .map(|index| {
+                let away = segment_distance(points[index], points[from], points[to]);
+                (away, index)
+            })
+            .max_by(|a, b| a.0.total_cmp(&b.0));
+        if let Some((away, index)) = farthest
+            && away > tolerance
+        {
+            spans.extend([(from, index), (index, to)]);
+        }
+    }
+    let points = points.iter().zip(kept);
+    points
+        .filter(|(_, kept)| *kept)
+        .map(|(at, _)| *at)
+        .collect()
 }
 
 fn distance(a: [f32; 2], b: [f32; 2]) -> f32 {
@@ -356,5 +391,25 @@ mod tests {
         assert_eq!(samples[1], [2_500.0, 0.0]);
         let (away, along) = route.nearest([4_000.0, 300.0]);
         assert_eq!((away, along), (300.0, 4_000.0));
+    }
+
+    #[test]
+    fn a_simplified_line_keeps_its_ends_and_its_bends() {
+        let line = [
+            [0.0, 0.0],
+            [50.0, 3.0],
+            [100.0, 0.0],
+            [100.0, 80.0],
+            [101.0, 100.0],
+        ];
+        assert_eq!(
+            simplify(&line, 10.0),
+            [[0.0, 0.0], [100.0, 0.0], [101.0, 100.0]]
+        );
+        // En runde som ender der den begynte, blir ikke borte.
+        let round = [[0.0, 0.0], [100.0, 0.0], [100.0, 100.0], [0.0, 0.0]];
+        assert_eq!(simplify(&round, 10.0), round);
+        assert!(simplify(&[], 10.0).is_empty());
+        assert_eq!(simplify(&line[..1], 10.0), line[..1]);
     }
 }

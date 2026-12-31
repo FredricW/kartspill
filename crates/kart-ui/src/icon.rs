@@ -353,6 +353,9 @@ pub(crate) static SWAP: Icon = Icon::new(
     ],
 );
 
+/// Fjerner noe fra en liste.
+pub(crate) static REMOVE: Icon = Icon::new(SMALL, &[Part::Line("M7 7l10 10M17 7L7 17")]);
+
 const LAND: &str = "M8 22l16-10 18 4 14 14-6 20-22 6-16-10z";
 
 /// «Finn»: et område på et kart, truffet av et trykk.
@@ -681,7 +684,7 @@ pub(crate) static STATES: Icon = Icon::new(
 mod tests {
     use super::*;
 
-    const ALL: [&Icon; 28] = [
+    const ALL: [&Icon; 29] = [
         &FIND,
         &NAME,
         &PIN,
@@ -690,6 +693,7 @@ mod tests {
         &GPS,
         &BACK,
         &SWAP,
+        &REMOVE,
         &SETTINGS,
         &COUNTIES,
         &MUNICIPALITIES,

@@ -38,7 +38,8 @@ preview pack board out="target/preview.png" *flags:
 # `--theme light|dark` velger utseende og `--lang nb|en` språk. `--settle 0`
 # og `--wait 0.5` tar bildet midt i en bevegelse, og `--film 2` lager en film.
 # `--days 1` lar en dag gå, så det som skal øves på kommer. `--view 2d` viser
-# kartet flatt.
+# kartet flatt. `--online on` lar appen hente adresser og ruter, og
+# `--type tekst` skriver i et felt.
 [doc("Tegner en skjerm i spillet til bilde uten skjerm.")]
 screen out="target/screen.png" *flags:
     cargo run --release -p kart-tools -- screen {{out}} {{flags}}
