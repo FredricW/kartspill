@@ -19,6 +19,7 @@ use kart_core::map::{CONTEXT, LoadedMap};
 use kart_core::outline::Ring;
 use kart_core::pack::Side;
 use kart_core::projection::Projection;
+use kart_core::sea::Sea;
 use kart_core::snow;
 use kart_core::terrain::{LoadedTerrain, RoadClass};
 use std::sync::Arc;
@@ -130,6 +131,15 @@ struct Globals {
     haze: f32,
     rock: f32,
     padding_after: [f32; 2],
+    sea_shallow: [f32; 4],
+    sea_deep: [f32; 4],
+    sea_origin: [f32; 2],
+    sea_per_unit: [f32; 2],
+    sea_fade_origin: [f32; 2],
+    sea_fade_per_unit: [f32; 2],
+    sea_relief: f32,
+    sea_glitter: f32,
+    padding_last: [f32; 2],
 }
 
 impl Globals {
@@ -221,6 +231,37 @@ impl Shading {
 
     fn steepness(self, unit_per_point: f32) -> f32 {
         self.steep * (unit_per_point / 200.0).max(1.0).powf(self.growth)
+    }
+}
+
+/// Hvordan havet rundt kartet farges, se [`MapRenderer::set_sea`].
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct SeaStyle {
+    /// Fargen der det er grunnest og der det er dypest. Med alfa 0 i begge
+    /// tegnes ikke havet.
+    pub shallow: [f32; 4],
+    pub deep: [f32; 4],
+    /// Hvor tydelig formene på havbunnen er.
+    pub relief: f32,
+    /// Hvor sterkt havet glitrer. Glitteret endrer seg bare når kartet flytter
+    /// seg, så et stille kart trenger ikke tegnes på nytt.
+    pub glitter: f32,
+    /// Kartet har havene som flater. Da tegnes formene på bunnen oppå flatene,
+    /// og havet bare der flatene er gjennomsiktige.
+    pub over_units: bool,
+}
+
+impl SeaStyle {
+    pub const NONE: Self = Self {
+        shallow: [0.0; 4],
+        deep: [0.0; 4],
+        relief: 0.0,
+        glitter: 0.0,
+        over_units: false,
+    };
+
+    fn is_visible(self) -> bool {
+        self.shallow[3] > 0.0 || self.deep[3] > 0.0
     }
 }
 
@@ -395,6 +436,10 @@ impl Gathering {
 }
 
 pub struct MapRenderer {
+    sea_pipeline: wgpu::RenderPipeline,
+    erase_pipeline: wgpu::RenderPipeline,
+    seabed_pipeline: wgpu::RenderPipeline,
+    sea_under_pipeline: wgpu::RenderPipeline,
     fill_pipeline: wgpu::RenderPipeline,
     line_pipeline: wgpu::RenderPipeline,
     road_pipeline: wgpu::RenderPipeline,
@@ -404,6 +449,7 @@ pub struct MapRenderer {
     fade_layout: wgpu::BindGroupLayout,
     fade_sampler: wgpu::Sampler,
     fade: FadeScene,
+    sea_fade: FadeScene,
     gathering: Gathering,
     floods: [Flood; FLOODS],
     glint: Glint,
@@ -425,6 +471,8 @@ pub struct MapRenderer {
     relief_layout: wgpu::BindGroupLayout,
     relief: ReliefScene,
     shading: Shading,
+    sea: Option<SeaScene>,
+    sea_style: SeaStyle,
     raised: Raised,
     light: Light,
     /// Det skyggeren fikk i siste [`Self::set_camera`].
@@ -451,6 +499,14 @@ struct ReliefScene {
     /// Det samme for det fineste laget, også når det ikke er i bruk.
     finest: f32,
     levels: u32,
+}
+
+/// Dybdene i havet som er lastet opp for kartet.
+struct SeaScene {
+    bind_group: wgpu::BindGroup,
+    /// Hjørnet til teksturen i kartenheter, og én delt på størrelsen.
+    origin: [f32; 2],
+    per_unit: [f32; 2],
 }
 
 /// Flisene i et finere lag på skjermkortet.
@@ -711,7 +767,8 @@ impl MapRenderer {
         let pipeline = |label: &str,
                         vertex_entry: &str,
                         fragment_entry: &str,
-                        buffers: &[Option<wgpu::VertexBufferLayout<'_>>]| {
+                        buffers: &[Option<wgpu::VertexBufferLayout<'_>>],
+                        blend: wgpu::BlendState| {
             device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
                 label: Some(label),
                 layout: Some(&layout),
@@ -733,7 +790,7 @@ impl MapRenderer {
                     compilation_options: Default::default(),
                     targets: &[Some(wgpu::ColorTargetState {
                         format: target_format,
-                        blend: Some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING),
+                        blend: Some(blend),
                         write_mask: wgpu::ColorWrites::ALL,
                     })],
                 }),
@@ -741,23 +798,60 @@ impl MapRenderer {
                 cache: None,
             })
         };
-        let fill_pipeline = pipeline(
-            "map fill",
-            "vs_fill",
-            "fs_fill",
-            &[Some(wgpu::VertexBufferLayout {
-                array_stride: size_of::<FillVertex>() as u64,
-                step_mode: wgpu::VertexStepMode::Vertex,
-                attributes: &wgpu::vertex_attr_array![0 => Float32x2, 1 => Uint32],
-            })],
-        );
+        let over = wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING;
+        // Tar bort det som ligger der, uten å legge noe på.
+        let away = {
+            let component = wgpu::BlendComponent {
+                src_factor: wgpu::BlendFactor::Zero,
+                dst_factor: wgpu::BlendFactor::OneMinusSrcAlpha,
+                operation: wgpu::BlendOperation::Add,
+            };
+            wgpu::BlendState {
+                color: component,
+                alpha: component,
+            }
+        };
+        // Farger bare det som alt er tegnet, og ikke bakgrunnen.
+        let onto = wgpu::BlendState {
+            color: wgpu::BlendComponent {
+                src_factor: wgpu::BlendFactor::DstAlpha,
+                ..over.color
+            },
+            alpha: wgpu::BlendComponent {
+                src_factor: wgpu::BlendFactor::Zero,
+                dst_factor: wgpu::BlendFactor::One,
+                operation: wgpu::BlendOperation::Add,
+            },
+        };
+        // Fyller bak det som alt er tegnet.
+        let behind = {
+            let component = wgpu::BlendComponent {
+                src_factor: wgpu::BlendFactor::OneMinusDstAlpha,
+                dst_factor: wgpu::BlendFactor::One,
+                operation: wgpu::BlendOperation::Add,
+            };
+            wgpu::BlendState {
+                color: component,
+                alpha: component,
+            }
+        };
+        let sea_under_pipeline = pipeline("map sea under", "vs_light", "fs_sea", &[], behind);
+        let sea_pipeline = pipeline("map sea", "vs_light", "fs_sea", &[], over);
+        let seabed_pipeline = pipeline("map seabed", "vs_light", "fs_seabed", &[], onto);
+        let fill_buffers = [Some(wgpu::VertexBufferLayout {
+            array_stride: size_of::<FillVertex>() as u64,
+            step_mode: wgpu::VertexStepMode::Vertex,
+            attributes: &wgpu::vertex_attr_array![0 => Float32x2, 1 => Uint32],
+        })];
+        let fill_pipeline = pipeline("map fill", "vs_fill", "fs_fill", &fill_buffers, over);
+        let erase_pipeline = pipeline("map erase", "vs_fill", "fs_erase", &fill_buffers, away);
         let line_buffers = [Some(wgpu::VertexBufferLayout {
             array_stride: size_of::<LineInstance>() as u64,
             step_mode: wgpu::VertexStepMode::Instance,
             attributes: &wgpu::vertex_attr_array![0 => Float32x4, 1 => Float32, 2 => Unorm8x4],
         })];
-        let line_pipeline = pipeline("map lines", "vs_line", "fs_line", &line_buffers);
-        let road_pipeline = pipeline("map roads", "vs_road", "fs_line", &line_buffers);
+        let line_pipeline = pipeline("map lines", "vs_line", "fs_line", &line_buffers, over);
+        let road_pipeline = pipeline("map roads", "vs_road", "fs_line", &line_buffers, over);
         let rail_pipeline = pipeline(
             "map rails",
             "vs_rail",
@@ -770,6 +864,7 @@ impl MapRenderer {
                     4 => Float32
                 ],
             })],
+            over,
         );
         let outline_pipeline = pipeline(
             "map outline",
@@ -785,6 +880,7 @@ impl MapRenderer {
                     3 => Float32,
                 ],
             })],
+            over,
         );
         let light = {
             let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
@@ -949,6 +1045,10 @@ impl MapRenderer {
             }
         };
         Self {
+            sea_pipeline,
+            erase_pipeline,
+            seabed_pipeline,
+            sea_under_pipeline,
             fill_pipeline,
             line_pipeline,
             road_pipeline,
@@ -956,6 +1056,7 @@ impl MapRenderer {
             outline_pipeline,
             bind_group_layout,
             fade: FadeScene::new(device, &fade_layout, &fade_sampler, None),
+            sea_fade: FadeScene::new(device, &fade_layout, &fade_sampler, None),
             fade_layout,
             fade_sampler,
             gathering: Gathering::DONE,
@@ -975,6 +1076,8 @@ impl MapRenderer {
             relief: ReliefScene::empty(device, &relief_layout),
             relief_layout,
             shading: Shading::NONE,
+            sea: None,
+            sea_style: SeaStyle::NONE,
             raised,
             light,
             seen: bytemuck::Zeroable::zeroed(),
@@ -1016,6 +1119,52 @@ impl MapRenderer {
     /// [`Self::set_camera`].
     pub fn set_shading(&mut self, shading: Shading) {
         self.shading = shading;
+    }
+
+    /// Laster opp dybdene i havet rundt kartet, eller fjerner dem. Uten dem
+    /// tegnes ikke havet.
+    pub fn set_sea(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, sea: Option<&Sea>) {
+        self.sea = sea.map(|sea| {
+            let [width, height] = sea.size;
+            let texture = device.create_texture_with_data(
+                queue,
+                &wgpu::TextureDescriptor {
+                    label: Some("map sea"),
+                    size: wgpu::Extent3d {
+                        width,
+                        height,
+                        depth_or_array_layers: 1,
+                    },
+                    mip_level_count: 1,
+                    sample_count: 1,
+                    dimension: wgpu::TextureDimension::D2,
+                    format: wgpu::TextureFormat::Rgba8Unorm,
+                    usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+                    view_formats: &[],
+                },
+                wgpu::util::TextureDataOrder::LayerMajor,
+                bytemuck::cast_slice(&sea.texels),
+            );
+            let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
+            let light = &self.light;
+            let [min_x, min_y, max_x, max_y] = sea.bounds;
+            SeaScene {
+                bind_group: image_bind_group(
+                    device,
+                    "map sea",
+                    &light.layout,
+                    &view,
+                    &light.sampler,
+                ),
+                origin: [min_x, min_y],
+                per_unit: [1.0 / (max_x - min_x), 1.0 / (max_y - min_y)],
+            }
+        });
+    }
+
+    /// Setter hvordan havet farges. Gjelder fra neste [`Self::set_camera`].
+    pub fn set_sea_style(&mut self, style: SeaStyle) {
+        self.sea_style = style;
     }
 
     /// Laster opp et kart. `line_style` bestemmer hvilke grenser som tegnes og hvordan.
@@ -1202,12 +1351,18 @@ impl MapRenderer {
     /// Setter hvor sterkt kartet tegnes på hvert sted, eller full styrke
     /// overalt. Styrken gjelder flater, terrenglag, veier og grenser.
     pub fn set_fade(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, fade: Option<&Fade>) {
-        self.fade = FadeScene::new(
-            device,
-            &self.fade_layout,
-            &self.fade_sampler,
-            fade.map(|fade| (queue, fade)),
-        );
+        let scene = |fade: Option<([f32; 4], [u32; 2], &[u8])>| {
+            let fade = fade.map(|(bounds, size, values)| Strengths {
+                queue,
+                bounds,
+                size,
+                values,
+            });
+            FadeScene::new(device, &self.fade_layout, &self.fade_sampler, fade)
+        };
+        let sea = fade.map(|Fade { sea, .. }| (sea.bounds, sea.size, &sea.values[..]));
+        let fade = fade.map(|fade| (fade.bounds, fade.size, &fade.values[..]));
+        (self.fade, self.sea_fade) = (scene(fade), scene(sea));
     }
 
     /// Laster opp terrenglagene som tegnes oppå flatene og under grensene,
@@ -1432,6 +1587,7 @@ impl MapRenderer {
         let (tie_period, tie_fade) = self.ties.spacing(camera.scale);
         let tilt = camera.tilt();
         let overscan = if tilt > 0.0 { OVERSCAN } else { [1.0; 2] };
+        let covering = |[r, g, b, a]: [f32; 4]| [r * a, g * a, b * a, a];
         let unit_per_point = 1.0 / camera.scale.max(f32::MIN_POSITIVE);
         let globals = Globals {
             center: camera.center,
@@ -1504,6 +1660,15 @@ impl MapRenderer {
             haze: self.shading.haze,
             rock: self.shading.rock,
             padding_after: [0.0; 2],
+            sea_shallow: covering(self.sea_style.shallow),
+            sea_deep: covering(self.sea_style.deep),
+            sea_origin: self.sea.as_ref().map_or([0.0; 2], |sea| sea.origin),
+            sea_per_unit: self.sea.as_ref().map_or([1.0; 2], |sea| sea.per_unit),
+            sea_fade_origin: self.sea_fade.origin,
+            sea_fade_per_unit: self.sea_fade.per_unit,
+            sea_relief: self.sea_style.relief,
+            sea_glitter: self.sea_style.glitter,
+            padding_last: [0.0; 2],
         };
         self.seen = globals;
         queue.write_buffer(&self.globals, 0, bytemuck::bytes_of(&globals));
@@ -1512,9 +1677,10 @@ impl MapRenderer {
     }
 
     /// Tegner lyset over terrenget, og kartet til det egne flerpunktsmålet. En
-    /// renderer fra [`Self::new`] trenger målet bare når kartet er hevet.
+    /// renderer fra [`Self::new`] trenger målet bare når kartet er hevet eller
+    /// har hav.
     /// `size` er kartvisningen i fysiske piksler, og `clear` er fargen bak
-    /// kartet.
+    /// kartet. Den skal være gjennomsiktig når havet tegnes.
     pub fn render_resolved(
         &mut self,
         device: &wgpu::Device,
@@ -1523,7 +1689,7 @@ impl MapRenderer {
         clear: [f32; 4],
     ) {
         self.render_light(device, encoder);
-        if !self.always_resolved && !self.tilted {
+        if !self.resolves() {
             return;
         }
         let resolved = &mut self.resolved;
@@ -1721,9 +1887,21 @@ impl MapRenderer {
         pass.draw_indexed(0..target.index_count, 0, 0..1);
     }
 
+    /// Om kartet tegnes til det egne målet før det kopieres inn. Havet må vite
+    /// hvor landet ligger, og der er bakgrunnen gjennomsiktig.
+    fn resolves(&self) -> bool {
+        self.always_resolved || self.tilted || self.shown_sea().is_some()
+    }
+
+    fn shown_sea(&self) -> Option<&SeaScene> {
+        self.sea
+            .as_ref()
+            .filter(|_| self.sea_style.is_visible() && self.scene.is_some())
+    }
+
     /// Tegner kartet inn i et renderpass der viewporten alt er satt til kartvisningen.
     pub fn paint(&self, pass: &mut wgpu::RenderPass<'_>) {
-        if !self.always_resolved && !self.tilted {
+        if !self.resolves() {
             self.draw(pass);
         } else if let Some(target) = &self.resolved.target {
             pass.set_pipeline(&self.resolved.pipeline);
@@ -1735,12 +1913,34 @@ impl MapRenderer {
     fn draw(&self, pass: &mut wgpu::RenderPass<'_>) {
         let Some(scene) = &self.scene else { return };
         pass.set_bind_group(0, &scene.bind_group, &[]);
+        let sea = self.shown_sea().filter(|_| !self.sea_style.over_units);
+        if let Some(sea) = sea {
+            pass.set_bind_group(1, &self.sea_fade.bind_group, &[]);
+            pass.set_bind_group(2, &sea.bind_group, &[]);
+            pass.set_pipeline(&self.sea_pipeline);
+            pass.draw(0..3, 0..1);
+        }
         pass.set_bind_group(1, &self.fade.bind_group, &[]);
         pass.set_bind_group(2, &self.light.bind_group, &[]);
-        pass.set_pipeline(&self.fill_pipeline);
         pass.set_vertex_buffer(0, scene.vertices.slice(..));
         pass.set_index_buffer(scene.indices.slice(..), wgpu::IndexFormat::Uint32);
+        if sea.is_some() {
+            pass.set_pipeline(&self.erase_pipeline);
+            pass.draw_indexed(0..scene.index_count, 0, 0..1);
+        }
+        pass.set_pipeline(&self.fill_pipeline);
         pass.draw_indexed(0..scene.index_count, 0, 0..1);
+        if let Some(sea) = self.shown_sea().filter(|_| self.sea_style.over_units) {
+            pass.set_bind_group(2, &sea.bind_group, &[]);
+            pass.set_pipeline(&self.seabed_pipeline);
+            pass.draw(0..3, 0..1);
+            pass.set_bind_group(1, &self.sea_fade.bind_group, &[]);
+            pass.set_pipeline(&self.sea_under_pipeline);
+            pass.draw(0..3, 0..1);
+            pass.set_bind_group(1, &self.fade.bind_group, &[]);
+            pass.set_bind_group(2, &self.light.bind_group, &[]);
+            pass.set_pipeline(&self.fill_pipeline);
+        }
         if let Some(terrain) = &self.terrain
             && terrain.visible.contains(&true)
         {
@@ -2230,6 +2430,14 @@ fn half(value: f32) -> u16 {
     sign | rounded.min(0x7bff) as u16
 }
 
+/// Styrken i et rutenett, og køen den lastes opp med.
+struct Strengths<'a> {
+    queue: &'a wgpu::Queue,
+    bounds: [f32; 4],
+    size: [u32; 2],
+    values: &'a [u8],
+}
+
 impl FadeScene {
     /// Teksturen har det som er borte, altså det motsatte av styrken. En ny
     /// tekstur er nullet, så uten `fade` har kartet full styrke overalt.
@@ -2237,14 +2445,14 @@ impl FadeScene {
         device: &wgpu::Device,
         layout: &wgpu::BindGroupLayout,
         sampler: &wgpu::Sampler,
-        fade: Option<(&wgpu::Queue, &Fade)>,
+        fade: Option<Strengths<'_>>,
     ) -> Self {
-        let fade = fade.filter(|(_, fade)| {
+        let fade = fade.filter(|fade| {
             fade.size[0] * fade.size[1] > 0
                 && fade.values.len() as u32 == fade.size[0] * fade.size[1]
         });
         let (size, bounds) = match fade {
-            Some((_, fade)) => (fade.size, fade.bounds),
+            Some(ref fade) => (fade.size, fade.bounds),
             None => ([1, 1], [0.0, 0.0, 1.0, 1.0]),
         };
         let descriptor = wgpu::TextureDescriptor {
@@ -2262,10 +2470,10 @@ impl FadeScene {
             view_formats: &[],
         };
         let texture = match fade {
-            Some((queue, fade)) => {
+            Some(fade) => {
                 let gone: Vec<u8> = fade.values.iter().map(|strength| 255 - strength).collect();
                 device.create_texture_with_data(
-                    queue,
+                    fade.queue,
                     &descriptor,
                     wgpu::util::TextureDataOrder::LayerMajor,
                     &gone,

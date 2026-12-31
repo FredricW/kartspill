@@ -4,7 +4,7 @@
 //! samme på prosessoren, så et trykk treffer det spilleren ser.
 
 use crate::camera::Camera;
-use crate::terrain::HeightMap;
+use crate::terrain::{HeightLayer, HeightMap};
 use crate::wavelet;
 use std::sync::Arc;
 
@@ -120,6 +120,39 @@ impl Level {
     }
 }
 
+impl HeightLayer {
+    /// Tallene i alle flisene, rad for rad fra toppen. Gir `None` når flisene
+    /// ikke fyller et rutenett på `size`.
+    pub fn unpack(&self, size: [u32; 2]) -> Option<Vec<f32>> {
+        let [width, height] = size;
+        // Et rutenett uten rimelig størrelse kommer fra en ødelagt fil.
+        if width == 0 || height == 0 || width > 1 << 14 || height > 1 << 14 {
+            return None;
+        }
+        let tiles = size.map(|side| side.div_ceil(TILE));
+        if self.tiles.len() as u32 != tiles[0] * tiles[1] {
+            return None;
+        }
+        let mut all = vec![0.0; (width * height) as usize];
+        for (index, packed) in self.tiles.iter().enumerate() {
+            if packed.is_empty() {
+                continue;
+            }
+            let [left, top] = [index as u32 % tiles[0], index as u32 / tiles[0]]
+                .map(|place| (place * TILE) as usize);
+            let values = wavelet::unpack([TILE; 2], packed, self.step);
+            for (y, row) in values.as_chunks::<{ TILE as usize }>().0.iter().enumerate() {
+                if top + y >= height as usize {
+                    break;
+                }
+                let row = &row[..row.len().min(width as usize - left)];
+                all[(top + y) * width as usize + left..][..row.len()].copy_from_slice(row);
+            }
+        }
+        Some(all)
+    }
+}
+
 impl Heights {
     /// `meters` er høydene rad for rad fra toppen. Gir `None` når de ikke
     /// fyller rutenettet.
@@ -156,31 +189,11 @@ impl Heights {
     /// Gir `None` når lagene ikke passer sammen.
     pub fn from_map(map: &HeightMap) -> Option<Self> {
         let (whole, finer) = map.layers.split_first()?;
-        let [width, height] = map.size;
-        // Et rutenett uten rimelig størrelse kommer fra en ødelagt fil.
-        if width == 0 || height == 0 || width > 1 << 14 || height > 1 << 14 {
-            return None;
-        }
         let tiles = |finer: usize| map.size.map(|side| (side << finer).div_ceil(TILE));
-        let mut meters = vec![0.0; (width * height) as usize];
-        if whole.tiles.len() as u32 != tiles(0)[0] * tiles(0)[1] || finer.len() > DETAILS {
+        if finer.len() > DETAILS {
             return None;
         }
-        for (index, packed) in whole.tiles.iter().enumerate() {
-            if packed.is_empty() {
-                continue;
-            }
-            let [left, top] = [index as u32 % tiles(0)[0], index as u32 / tiles(0)[0]]
-                .map(|place| (place * TILE) as usize);
-            let values = wavelet::unpack([TILE; 2], packed, whole.step);
-            for (y, row) in values.as_chunks::<{ TILE as usize }>().0.iter().enumerate() {
-                if top + y >= height as usize {
-                    break;
-                }
-                let row = &row[..row.len().min(width as usize - left)];
-                meters[(top + y) * width as usize + left..][..row.len()].copy_from_slice(row);
-            }
-        }
+        let meters = whole.unpack(map.size)?;
         let mut heights = Self::new(map.bounds, map.size, meters)?;
         heights.highest = map.highest;
         for (index, layer) in finer.iter().enumerate() {

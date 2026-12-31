@@ -14,7 +14,7 @@ use serde::{Deserialize, Serialize};
 use crate::pack::{Names, Source, decode_points};
 
 pub const MAGIC: &[u8; 8] = b"KARTTERR";
-pub const FORMAT_VERSION: u16 = 7;
+pub const FORMAT_VERSION: u16 = 8;
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Terrain {
@@ -40,6 +40,8 @@ pub struct Region {
     pub roads: Vec<RoadLayer>,
     /// Høydene under kartet, som skygger og hever det i 3D.
     pub heights: Option<HeightMap>,
+    /// Dybdene i havet rundt, som farger det i 3D.
+    pub depths: Option<DepthMap>,
 }
 
 /// Meter over havet i et rutenett over et utsnitt, og finere lag med det som
@@ -64,6 +66,20 @@ pub struct HeightLayer {
     /// Fliser på [`crate::heights::TILE`] ruter hver vei, rad for rad, pakket
     /// med [`crate::wavelet::pack`]. En flis uten bytes er bare nuller.
     pub tiles: Vec<Vec<u8>>,
+}
+
+/// Dybdene i et rutenett over et utsnitt, som kvadratroten av antall meter.
+/// Null er land.
+/// Da er det like mange trinn på grunnene langs kysten som i dyphavet. De
+/// fortsetter litt inn under landet, for kysten på kartet er finere enn rutene.
+/// Se [`crate::sea`].
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct DepthMap {
+    /// Min x, min y, maks x og maks y i kartenheter.
+    pub bounds: [f32; 4],
+    /// Antall ruter hver vei.
+    pub size: [u32; 2],
+    pub layer: HeightLayer,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -199,6 +215,7 @@ impl Terrain {
                         layers: Vec::new(),
                         ..heights.clone()
                     }),
+                    depths: None,
                 })
                 .collect(),
         }
@@ -408,6 +425,14 @@ mod tests {
                         tiles: vec![vec![1, 2, 3]],
                     }],
                 }),
+                depths: Some(DepthMap {
+                    bounds: [0.0, 0.0, 10.0, 10.0],
+                    size: [10, 10],
+                    layer: HeightLayer {
+                        step: 0.5,
+                        tiles: vec![vec![4, 5]],
+                    },
+                }),
             }],
         }
     }
@@ -576,6 +601,7 @@ mod tests {
             }],
             roads: vec![],
             heights: None,
+            depths: None,
         };
         let loaded = LoadedTerrain::from_region(&region).unwrap();
         assert_eq!(loaded.indices, indices);

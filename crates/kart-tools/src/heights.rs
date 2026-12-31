@@ -7,7 +7,8 @@ use anyhow::{Context, Result, ensure};
 use kart_core::heights::{Heights, Near, TILE};
 use kart_core::map::{CONTEXT, LoadedMap};
 use kart_core::pack::Pack;
-use kart_core::terrain::{HeightLayer, HeightMap, Terrain};
+use kart_core::sea::SHALLOWEST;
+use kart_core::terrain::{DepthMap, HeightLayer, HeightMap, Terrain};
 use kart_core::wavelet;
 use serde_json::Value;
 use std::path::Path;
@@ -20,7 +21,7 @@ const GONE: f32 = 0.06;
 /// Så mange av de groveste rutene bruker overgangen til en annen høydemodell.
 const BLENDED: f32 = 12.0;
 
-/// Bytter ut høydene og kildene i en terrengfil som alt er bygd. Lagene røres
+/// Bytter ut høydene, dybdene og kildene i en terrengfil som alt er bygd. Lagene røres
 /// ikke.
 pub fn replace(definition_path: &str, terrain_path: &str) -> Result<()> {
     let definition: Value = serde_json::from_str(&std::fs::read_to_string(definition_path)?)?;
@@ -39,6 +40,7 @@ pub fn replace(definition_path: &str, terrain_path: &str) -> Result<()> {
             .find(|built| built.maps == maps)
             .with_context(|| format!("{terrain_path} mangler {}", maps.join(", ")))?;
         built.heights = for_region(region)?;
+        built.depths = depths_for_region(region)?;
     }
     terrain.sources = crate::terrain::sources(&definition);
     let bytes = terrain.encode();
@@ -47,33 +49,174 @@ pub fn replace(definition_path: &str, terrain_path: &str) -> Result<()> {
     Ok(())
 }
 
+/// Et rutenett fra `tools/pipeline/build.sh hoyder` eller `dybder`: bildene, og
+/// en beskrivelse av dem.
+struct Grid<'a> {
+    path: &'a str,
+    header: Value,
+    bounds: [f32; 4],
+    /// Meter per trinn i bildene.
+    step: f32,
+    /// Ett trinn for hvert lag, fra det groveste til det fineste.
+    rounding: Vec<f32>,
+}
+
+impl<'a> Grid<'a> {
+    fn open(path: &'a str) -> Result<Self> {
+        let header: Value = serde_json::from_str(
+            &std::fs::read_to_string(path).with_context(|| path.to_string())?,
+        )?;
+        let numbers = |name: &str| -> Vec<f32> {
+            let values = header[name].as_array().into_iter().flatten();
+            values
+                .filter_map(|value| value.as_f64().map(|value| value as f32))
+                .collect()
+        };
+        let bounds: [f32; 4] = numbers("bounds")
+            .try_into()
+            .map_err(|_| anyhow::anyhow!("{path}: bounds skal ha fire tall"))?;
+        let step = header["step"]
+            .as_f64()
+            .with_context(|| format!("{path} mangler step"))? as f32;
+        let rounding = numbers("rounding");
+        ensure!(!rounding.is_empty(), "{path} mangler rounding");
+        Ok(Self {
+            path,
+            bounds,
+            step,
+            rounding,
+            header,
+        })
+    }
+
+    /// Størrelsen på et av bildene, og tallene i meter rad for rad.
+    fn image(&self, name: &str) -> Result<([u32; 2], Vec<f32>)> {
+        let file = self.header[name]
+            .as_str()
+            .with_context(|| format!("{} mangler {name}", self.path))?;
+        let (size, steps) = read(&Path::new(self.path).with_file_name(file))?;
+        let meters = steps.into_iter().map(|value| f32::from(value) * self.step);
+        Ok((size, meters.collect()))
+    }
+}
+
+/// Dybdene i havet rundt et utsnitt, eller `None` når det ikke har noen.
+pub fn depths_for_region(region: &Value) -> Result<Option<DepthMap>> {
+    let Some(path) = region["depths"].as_str() else {
+        return Ok(None);
+    };
+    let grid = Grid::open(path)?;
+    let (size, meters) = grid.image("image")?;
+    let mut roots: Vec<f32> = meters.into_iter().map(f32::sqrt).collect();
+    let land = grid.header["land"]
+        .as_array()
+        .and_then(|land| {
+            Some([
+                land.first()?.as_f64()? as f32,
+                land.get(1)?.as_f64()? as f32,
+            ])
+        })
+        .with_context(|| format!("{path}: land skal ha to tall"))?;
+    let mut inland: Vec<f32> = roots
+        .iter()
+        .map(|&root| if root > 0.0 { 0.0 } else { f32::MAX })
+        .collect();
+    spread(size, &mut inland);
+    fill_land(size, &mut roots);
+    let name = region["maps"][0]
+        .as_str()
+        .context("et utsnitt mangler maps")?;
+    let projection = load_map(name)?.projection;
+    for (at, (root, &inland)) in roots.iter_mut().zip(&inland).enumerate() {
+        // Kartet over hele verden er rundt, og hjørnene er ikke noe sted.
+        let place = [at as u32 % size[0], at as u32 / size[0]];
+        let place = [0, 1].map(|axis| {
+            let [from, to] = [grid.bounds[axis], grid.bounds[axis + 2]];
+            from + (to - from) * (place[axis] as f32 + 0.5) / size[axis] as f32
+        });
+        let [lon, lat] = projection.to_geo(place);
+        let back = projection.to_map(lon, lat);
+        let cell = (grid.bounds[2] - grid.bounds[0]) / size[0] as f32;
+        if lat.abs() > 90.0 || (back[0] - place[0]).hypot(back[1] - place[1]) > cell {
+            *root = 0.0;
+            continue;
+        }
+        // Null betyr land, så selv det grunneste havet er dypere enn det.
+        let left = ((land[1] - inland) / (land[1] - land[0])).clamp(0.0, 1.0);
+        *root = root.max(SHALLOWEST) * left;
+    }
+    let mut map = layers(grid.bounds, size, roots, &grid.rounding[..1])?;
+    let layer = map.layers.pop().context("mangler lag")?;
+    println!(
+        "  havdybder        {:>5} x {} ruter, {:>4.0} kB",
+        size[0],
+        size[1],
+        layer.tiles.iter().map(Vec::len).sum::<usize>() as f64 / 1000.0
+    );
+    Ok(Some(DepthMap {
+        bounds: grid.bounds,
+        size,
+        layer,
+    }))
+}
+
+/// Fyller rutene uten dybde med snittet av havet rundt. Kysten på kartet er
+/// finere enn rutene, så fargen må fortsette litt innenfor den.
+fn fill_land(size: [u32; 2], depths: &mut [f32]) {
+    if !depths.contains(&0.0) {
+        return;
+    }
+    if size[0].min(size[1]) < 2 {
+        let there = depths.iter().filter(|depth| **depth > 0.0);
+        let mean = there.clone().sum::<f32>() / there.count().max(1) as f32;
+        depths.iter_mut().for_each(|depth| {
+            if *depth <= 0.0 {
+                *depth = mean;
+            }
+        });
+        return;
+    }
+    let [width, height] = size.map(|side| side as usize);
+    let half = size.map(|side| side.div_ceil(2));
+    let mut sums = vec![(0.0, 0.0); (half[0] * half[1]) as usize];
+    for (at, &depth) in depths.iter().enumerate().filter(|(_, depth)| **depth > 0.0) {
+        let (sum, count) = &mut sums[at / width / 2 * half[0] as usize + at % width / 2];
+        *sum += depth;
+        *count += 1.0;
+    }
+    let mut coarse: Vec<f32> = sums
+        .into_iter()
+        .map(|(sum, count)| sum / f32::max(count, 1.0))
+        .collect();
+    fill_land(half, &mut coarse);
+    // Midt mellom de fire nærmeste grove rutene, så det ikke blir trapper.
+    let read = |x: isize, y: isize| {
+        let [x, y] = [(x, half[0]), (y, half[1])].map(|(at, side)| at.clamp(0, side as isize - 1));
+        coarse[y as usize * half[0] as usize + x as usize]
+    };
+    for y in 0..height {
+        for x in 0..width {
+            let depth = &mut depths[y * width + x];
+            if *depth > 0.0 {
+                continue;
+            }
+            let [cx, cy] = [x, y].map(|at| at as isize / 2);
+            let [dx, dy] = [x, y].map(|at| if at % 2 == 0 { -1 } else { 1 });
+            let near = 9.0 * read(cx, cy) + 3.0 * (read(cx + dx, cy) + read(cx, cy + dy));
+            *depth = (near + read(cx + dx, cy + dy)) / 16.0;
+        }
+    }
+}
+
 /// Høydene til et utsnitt i en terrengdefinisjon, eller `None` når det ikke
 /// har noen.
 pub fn for_region(region: &Value) -> Result<Option<HeightMap>> {
     let Some(path) = region["heights"].as_str() else {
         return Ok(None);
     };
-    let header: Value =
-        serde_json::from_str(&std::fs::read_to_string(path).with_context(|| path.to_string())?)?;
-    let numbers = |name: &str| -> Vec<f32> {
-        let values = header[name].as_array().into_iter().flatten();
-        values
-            .filter_map(|value| value.as_f64().map(|value| value as f32))
-            .collect()
-    };
-    let bounds: [f32; 4] = numbers("bounds")
-        .try_into()
-        .map_err(|_| anyhow::anyhow!("{path}: bounds skal ha fire tall"))?;
-    let step = header["step"].as_f64().context("høydene mangler step")? as f32;
-    // Ett trinn for hvert lag, fra det groveste til det fineste.
-    let rounding = numbers("rounding");
-    ensure!(!rounding.is_empty(), "{path} mangler rounding");
-    let image = |name: &str| -> Result<([u32; 2], Vec<f32>)> {
-        let file = header[name].as_str().context("høydene mangler et bilde")?;
-        let (size, steps) = read(&Path::new(path).with_file_name(file))?;
-        let meters = steps.into_iter().map(|value| f32::from(value) * step);
-        Ok((size, meters.collect()))
-    };
+    let grid = Grid::open(path)?;
+    let (bounds, rounding) = (grid.bounds, &grid.rounding);
+    let image = |name: &str| grid.image(name);
     let (finest, mut meters) = image("image")?;
     let halvings = rounding.len() - 1;
     let size = finest.map(|side| side >> halvings);
@@ -89,7 +232,7 @@ pub fn for_region(region: &Value) -> Result<Option<HeightMap>> {
         mark_units(name, bounds, size, &mut near, &mut around)?;
     }
     ensure!(near.contains(&0.0), "{path} dekker ikke kartet");
-    if header["fill"].is_string() {
+    if grid.header["fill"].is_string() {
         let (filled, fill) = image("fill")?;
         ensure!(filled == size, "{path}: fill skal ha de groveste rutene");
         let fill = Heights::new(bounds, size, fill).context("fill er tomt")?;
@@ -106,7 +249,7 @@ pub fn for_region(region: &Value) -> Result<Option<HeightMap>> {
         *meters *= whole.at(&Near::default(), place, 0.0) / 1000.0;
     });
 
-    let heights = layers(bounds, finest, meters, &rounding)?;
+    let heights = layers(bounds, finest, meters, rounding)?;
     println!(
         "  høyder           {:>5} x {} ruter, {} lag, {:>4.0} kB",
         finest[0],
@@ -255,7 +398,7 @@ fn layers(
         count += 1.0;
     });
     println!(
-        "  høydene er i snitt {:.1} m feil",
+        "  snittfeilen er {:.1}",
         (squares / f64::max(count, 1.0)).sqrt()
     );
     Ok(map)
@@ -296,6 +439,19 @@ fn read(path: &Path) -> Result<([u32; 2], Vec<u16>)> {
     Ok(([info.width, info.height], steps))
 }
 
+/// Kartet `name`, som er skrevet som datasett/kart.
+fn load_map(name: &str) -> Result<LoadedMap> {
+    let (dataset, map_id) = name.split_once('/').context("maps er datasett/kart")?;
+    std::fs::read_dir(PACK_DIR)?
+        .filter_map(|entry| Pack::decode(&std::fs::read(entry.ok()?.path()).ok()?).ok())
+        .filter(|pack| pack.meta.dataset == dataset)
+        .find_map(|pack| {
+            let index = pack.maps.iter().position(|map| map.id == map_id)?;
+            LoadedMap::from_pack(&pack, index)
+        })
+        .with_context(|| format!("fant ikke kartet {name} i {PACK_DIR}"))
+}
+
 /// Setter avstanden til null i rutene som ligger i en enhet på kartet, og i
 /// `around` for landet rundt.
 fn mark_units(
@@ -305,18 +461,10 @@ fn mark_units(
     near: &mut [f32],
     around: &mut [f32],
 ) -> Result<()> {
-    let (dataset, map_id) = name.split_once('/').context("maps er datasett/kart")?;
-    let map = std::fs::read_dir(PACK_DIR)?
-        .filter_map(|entry| Pack::decode(&std::fs::read(entry.ok()?.path()).ok()?).ok())
-        .filter(|pack| pack.meta.dataset == dataset)
-        .find_map(|pack| {
-            let index = pack.maps.iter().position(|map| map.id == map_id)?;
-            LoadedMap::from_pack(&pack, index)
-        })
-        .with_context(|| format!("fant ikke kartet {name} i {PACK_DIR}"))?;
+    let map = load_map(name)?;
     let cell = [0, 1].map(|axis| (bounds[axis + 2] - bounds[axis]) / size[axis] as f32);
     // Kartet over havene har ingen enheter på land. Da er alt land med.
-    let has_land = dataset != "verden-natur";
+    let has_land = !name.starts_with("verden-natur/");
     for corners in map.indices.as_chunks::<3>().0 {
         let outside = has_land && map.vertex_units[corners[0] as usize] == CONTEXT;
         let marked = if outside { &mut *around } else { &mut *near };
@@ -377,6 +525,17 @@ fn spread([width, height]: [u32; 2], near: &mut [f32]) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_sea_continues_under_the_land() {
+        // Hav til venstre, land til høyre.
+        let mut depths: Vec<f32> = (0..64 * 32)
+            .map(|at| if at % 64 < 20 { 10.0 } else { 0.0 })
+            .collect();
+        fill_land([64, 32], &mut depths);
+        let row = &depths[16 * 64..][..64];
+        assert!(row.iter().all(|depth| (depth - 10.0).abs() < 1e-3));
+    }
 
     #[test]
     fn distances_spread_in_every_direction() {

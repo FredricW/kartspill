@@ -68,6 +68,32 @@ legger det i filen.
   kilometer bred. Et større utsnitt hever dem mer og et mindre hever dem
   mindre, for ellers ville de ikke synes, eller fylt hele skjermen.
 
+## Havet i 3D
+
+I 3D er havet lyst på grunnene og mørkere på dypet, og formene på bunnen synes
+svakt. I 2D er havet bakgrunnen, som før. `tools/pipeline/build.sh dybder` lager
+rutenettene, og de ligger i samme fil som høydene.
+
+- **Kilde.** Dybdene i ETOPO 2022 med 30 buesekunder, og 15 rundt Norge,
+  Svalbard og Jan Mayen.
+- **Rutene** er rundt 1/800 av den lengste siden av kartet: 2 km i Norge, 6 i
+  Europa og 22 på kartet over hele verden. Fargene er myke, så finere ruter
+  ville knapt synes. I byene er de 300 meter, og dybdemodellen er grovere enn
+  det, så fjordene der er bare omtrent riktige.
+- **Kvadratroten av dybden lagres.** Da er det like mange trinn på
+  kontinentalsokkelen som i dyphavet, og det er på sokkelen kysten vår er.
+- **Snittet i en fjord er av bare fjorden,** og ikke av landet rundt. Ellers
+  ble Sognefjorden like lys som en strand.
+- **Havet fortsetter inn under landet,** for kysten på kartet er finere enn
+  rutene. Fem til ni ruter inne på land er det borte. Et sted der kartet
+  slutter midt i landet, som Russland ved Ural, får derfor ikke hav utenfor.
+- **Havet når lenger ut enn kartet** og svinner hen med avstanden fra brettet.
+- **Glitteret er pynt.** Det endrer seg når kartet flytter seg, og ligger
+  stille ellers, så et stille kart ikke bruker strøm.
+- **På brettene over havene** ligger formene på bunnen oppå flatene det spørres
+  om, med et svakt slør i havfargen. Havene brettet ikke spør om, ser ut som
+  havet på de andre kartene.
+
 ## Isbreer
 
 Isen er et eget lag på Svalbard og Jan Mayen, der den dekker over halvparten
@@ -77,9 +103,11 @@ ikke laget: breene med navn er flater det spørres om på naturkartet.
 
 ## Skog
 
-Flatene med skog i Kartverkets N1000, forenklet til omtrent 600 meter.
-Skogholt og lysninger under 4 km² er tatt bort. Natural Earth har ikke skog,
-så verdensdelene har ikke dette laget.
+Flatene med skog i Kartverkets N250, forenklet til omtrent 150 meter.
+Skogholt og lysninger under 0,25 km² er tatt bort. Den første utgaven brukte
+N1000 og 600 meter, og på nært hold ble skogen store kantete flak som ikke
+fulgte dalene. Laget er på 2,2 MB, sju ganger så mye som før. Natural Earth har
+ikke skog, så verdensdelene har ikke dette laget.
 
 ## Tettbebyggelse
 
@@ -92,10 +120,12 @@ så verdensdelene har ikke dette laget.
 Innsjøene er på til vanlig. De tegnes over de andre flatene med en dekkende
 farge, den samme som elvene, så vannet henger sammen.
 
-- **Norge.** Innsjøene i N1000 som er minst 0,5 km², forenklet til omtrent
-  150 meter. Innsjøene med navn har flaten de har på naturkartet, så de
-  fyller hullene i de andre lagene.
-- **Verdensdelene.** Innsjøene i Natural Earth. De minste er på 18 km² i
+- **Norge.** Innsjøene i N250 som er minst 0,2 km², forenklet til omtrent
+  80 meter. Innsjøene med navn er grovere på naturkartet. De andre lagene har
+  hull bare der det er vann begge steder, så det ikke blir en bar stripe langs
+  bredden.
+- **Verdensdelene.** Innsjøene i Natural Earth, forenklet til omtrent en
+  tidel av rutene høydelagene bygger på: 300 meter i Europa og 600 i Asia. De minste er på 18 km² i
   Europa og USA, 50 i de andre verdensdelene, 72 i Asia og 288 på kartet over
   hele verden. Mindre innsjøer synes ikke i den målestokken.
 - **Brett som spør om innsjøer viser dem ikke.** Der er innsjøene flatene
@@ -111,7 +141,7 @@ farge, den samme som elvene, så vannet henger sammen.
 Elvene er streker i én klasse, og er på til vanlig. De ligger under veiene.
 
 - **Norge.** Hovedelvene i elvenettet til NVE (ELVIS) som har et nedbørfelt på
-  minst 500 km², forenklet til omtrent 200 meter. Det gir rundt 180 elver.
+  minst 500 km², forenklet til omtrent 80 meter, som innsjøene. Det gir rundt 180 elver.
   Med lavere grense ble hele landet blått på en telefon. N1000 har også elver,
   men deler dem i korte stykker etter bredden, uten navn eller størrelse, så
   de store lar seg ikke skille ut som hele elver.

@@ -100,6 +100,17 @@ struct Globals {
     haze: f32,
     // Hvor mye fjellet mørkner fra lavlandet og opp mot snøen.
     rock: f32,
+    // Fargen på havet der det er grunnest og dypest, med alfa ganget inn.
+    sea_shallow: vec4<f32>,
+    sea_deep: vec4<f32>,
+    // Hjørnet til teksturen med dybdene i kartenheter, og én delt på størrelsen.
+    sea_origin: vec2<f32>,
+    sea_per_unit: vec2<f32>,
+    // Hvor tydelig formene på havbunnen er, og hvor sterkt havet glitrer.
+    sea_fade_origin: vec2<f32>,
+    sea_fade_per_unit: vec2<f32>,
+    sea_relief: f32,
+    sea_glitter: f32,
 };
 
 @group(0) @binding(0) var<uniform> globals: Globals;
@@ -136,6 +147,11 @@ struct Globals {
 // grønt, snøen i blått og det bare fjellet i alfa. Flatene og terrenglagene leser det samme bildet.
 @group(2) @binding(0) var light: texture_2d<f32>;
 @group(2) @binding(1) var light_sampler: sampler;
+
+// Havet: hvor dypt det er i rødt, og hvor mye dypere det blir mot høyre og
+// nedover på kartet i grønt og blått. Alfa er null inne på land. Se `Sea` i kart-core.
+@group(2) @binding(0) var sea: texture_2d<f32>;
+@group(2) @binding(1) var sea_sampler: sampler;
 
 // Hvor mye av hver farge skyggen tar. Den tar minst av det blå, som himmelen
 // lyser opp i en virkelig skygge. På snø er skyggen enda blåere.
@@ -212,14 +228,19 @@ fn to_fade(position: vec2<f32>) -> vec2<f32> {
     return (position - globals.fade_origin) * globals.fade_per_unit;
 }
 
-// `pixel` er pikselen som tegnes. Der kartet er delvis borte får fargen litt
+// Der kartet er delvis borte får fargen litt
 // støy, mindre enn ett trinn i en fargekanal. Uten den avrundes de jevne
 // overgangene til synlige striper.
+// `pixel` er pikselen som tegnes.
 fn faded(color: vec4<f32>, at: vec2<f32>, pixel: vec2<f32>) -> vec4<f32> {
     var gone = textureSampleLevel(fade_amount, fade_sampler, at, 0.0).r;
     if globals.tilt.x > 0.0 {
         gone = max(gone, over_horizon(at / globals.fade_per_unit + globals.fade_origin));
     }
+    return dithered(color, gone, pixel);
+}
+
+fn dithered(color: vec4<f32>, gone: f32, pixel: vec2<f32>) -> vec4<f32> {
     if gone <= 0.0 {
         return color;
     }
@@ -433,6 +454,13 @@ fn fs_fill(in: FillOutput) -> @location(0) vec4<f32> {
     let flat = sunlit(flooded(in.color, in.before, in.flood, in.at), in.sun);
     let color = glinted(flat, in.at, takes);
     return faded(color * in.shown, in.fade, in.position.xy);
+}
+
+// Fjerner havet under en flate før den tegnes. Ellers skinner det gjennom
+// landet der kartet tones ut.
+@fragment
+fn fs_erase(in: FillOutput) -> @location(0) vec4<f32> {
+    return vec4<f32>(0.0, 0.0, 0.0, in.shown);
 }
 
 struct LineOutput {
@@ -830,6 +858,128 @@ fn patches(at: vec2<f32>) -> f32 {
     let top = mix(scattered(corner).x, scattered(corner + vec2<i32>(1, 0)).x, s.x);
     let bottom = mix(scattered(corner + vec2<i32>(0, 1)).x, scattered(corner + vec2<i32>(1, 1)).x, s.x);
     return mix(top, bottom, s.y);
+}
+
+// Dybden og hellingen på et sted. Rutene er mye bredere enn en piksel, så de
+// jevnes ut med en kubisk kurve. Fire lesninger mellom rutene gir det samme som
+// seksten i dem.
+fn sea_at(map: vec2<f32>) -> vec4<f32> {
+    let size = vec2<f32>(textureDimensions(sea));
+    let at = (map - globals.sea_origin) * globals.sea_per_unit * size - 0.5;
+    let first = floor(at);
+    let t = at - first;
+    let w0 = (1.0 - t) * (1.0 - t) * (1.0 - t) / 6.0;
+    let w1 = (4.0 - 6.0 * t * t + 3.0 * t * t * t) / 6.0;
+    let w3 = t * t * t / 6.0;
+    let w2 = 1.0 - w0 - w1 - w3;
+    let left = w0 + w1;
+    let right = w2 + w3;
+    let a = (first - 0.5 + w1 / left) / size;
+    let b = (first + 1.5 + w3 / right) / size;
+    return (textureSampleLevel(sea, sea_sampler, a, 0.0) * left.x
+        + textureSampleLevel(sea, sea_sampler, vec2<f32>(b.x, a.y), 0.0) * right.x) * left.y
+        + (textureSampleLevel(sea, sea_sampler, vec2<f32>(a.x, b.y), 0.0) * left.x
+        + textureSampleLevel(sea, sea_sampler, b, 0.0) * right.x) * right.y;
+}
+
+// Glitteret på havet: korte blink på bølgene. Bølgene ligger fast på kartet, og
+// hvor på skjermen de er avgjør om de blinker. Da glitrer havet når kartet
+// flytter seg, og ligger stille ellers. `pixel` er bredden av en piksel i
+// kartenheter.
+const WAVES: f32 = 24.0;
+
+fn glitter(at: vec2<f32>, on_screen: vec2<f32>, pixel: f32) -> f32 {
+    // Bølgene holder omtrent samme avstand på skjermen. Mellom to størrelser
+    // glir den ene over i den andre.
+    let scale = log2(pixel * WAVES * globals.pixels_per_point);
+    var sum = 0.0;
+    for (var octave = 0; octave < 2; octave++) {
+        let level = floor(scale) + f32(octave);
+        let width = exp2(level);
+        let share = 1.0 - abs(scale - level);
+        let from_corner = (at - globals.sea_origin) / width;
+        let cell = floor(from_corner);
+        // Glitteret ligger i flekker, som der vinden krusner havet.
+        let ruffled = smoothstep(0.4, 0.7, patches(from_corner / 5.0));
+        let luck = scattered(vec2<i32>(cell));
+        let more = scattered(vec2<i32>(cell) + vec2<i32>(7919, 104729));
+        let away = (from_corner - cell - 0.25 - 0.5 * luck) * vec2<f32>(1.0, 4.0);
+        let size = 0.1 + 0.16 * more.y * more.y;
+        let shape = 1.0 - smoothstep(0.3 * size, size, length(away));
+        let turn = more.x + dot(on_screen, vec2<f32>(2.3, 3.7));
+        let blink = max(cos(turn * 6.2831853), 0.0);
+        sum += ruffled * shape * blink * blink * clamp(share, 0.0, 1.0);
+    }
+    return sum;
+}
+
+// Fargen på havet uten lys. Den endrer seg mest på grunnene, der det er mest å
+// se.
+fn sea_color(depth: f32) -> vec4<f32> {
+    return mix(globals.sea_shallow, globals.sea_deep, (1.0 - exp(-3.2 * depth)) / 0.959);
+}
+
+// Så brede er rutene med dybder, i skjermpunkter, når formene på bunnen begynner
+// å tones ut.
+const SMOOTH: f32 = 12.0;
+// Hvor mye av hver farge skyggene på bunnen tar.
+const SEA_SHADE: vec3<f32> = vec3<f32>(1.0, 0.8, 0.6);
+
+// Hvor mye bunnen lyses opp eller skygges, fra samme kant som fjellene. På nært
+// hold er rutene så brede at formene bare ville sett ut som flekker.
+fn bottom_light(here: vec4<f32>, pixel: f32) -> f32 {
+    let slope = (here.yz * 255.0 - 128.0) / 127.0;
+    let cell = 1.0 / (globals.sea_per_unit.x * f32(textureDimensions(sea).x));
+    let sharp = clamp(SMOOTH * globals.pixels_per_point * pixel / cell, 0.3, 1.0);
+    return clamp(dot(slope, globals.sun.xy) * globals.sea_relief * sharp, -0.6, 0.6);
+}
+
+// Havet ligger under hele kartet. Landet tegnes oppå, så kysten blir skarp.
+@fragment
+fn fs_sea(in: LightOutput) -> @location(0) vec4<f32> {
+    let ground = ground_at(in.pixel);
+    if !ground.hit {
+        return vec4<f32>(0.0);
+    }
+    let here = sea_at(ground.map);
+    var color = sea_color(here.x);
+    let away = 1.0 + (ground.place.y * globals.tilt.x) / globals.eye;
+    let pixel = 2.0 * away / (globals.clip_per_unit.x * globals.viewport_px.x);
+    let sun = bottom_light(here, pixel);
+    let lit = color.rgb * (1.0 + sun * select(SEA_SHADE, vec3<f32>(1.0), sun > 0.0));
+    color = vec4<f32>(min(lit, vec3<f32>(color.a)), color.a);
+    if globals.sea_glitter > 0.0 {
+        let light = glitter(ground.map, in.pixel / globals.viewport_px, pixel);
+        color = mix(color, vec4<f32>(color.a), light * globals.sea_glitter);
+    }
+    // `fade_amount` er her styrken til havet, som når lenger ut enn kartet.
+    let far = (ground.map - globals.sea_fade_origin) * globals.sea_fade_per_unit;
+    let gone = max(
+        textureSampleLevel(fade_amount, fade_sampler, far, 0.0).r,
+        over_horizon(ground.map),
+    );
+    return dithered(color * inked(ground.map) * here.a, gone, in.position.xy);
+}
+
+// Hvor mye av havfargen som legges oppå havene det spørres om.
+const VEIL: f32 = 0.2;
+
+// Formene på havbunnen, som skygger og lys oppå havene det spørres om.
+@fragment
+fn fs_seabed(in: LightOutput) -> @location(0) vec4<f32> {
+    let ground = ground_at(in.pixel);
+    if !ground.hit {
+        return vec4<f32>(0.0);
+    }
+    let here = sea_at(ground.map);
+    let away = 1.0 + (ground.place.y * globals.tilt.x) / globals.eye;
+    let sun = bottom_light(here, 2.0 * away / (globals.clip_per_unit.x * globals.viewport_px.x));
+    let dark = max(-sun, 0.0) * 0.8;
+    let bright = max(sun, 0.0) * 0.6;
+    let lit = vec4<f32>(vec3<f32>(bright), bright + dark * (1.0 - bright));
+    // Et slør i havfargen, så dyphavet skiller seg fra grunnene.
+    let shade = lit + sea_color(here.x) * VEIL * (1.0 - lit.a);
+    return faded(shade * inked(ground.map) * here.a, to_fade(ground.map), in.position.xy);
 }
 
 // Så mange steder mot sola letes det etter fjell som skygger, og så mye lenger

@@ -5,7 +5,7 @@
   },
   "sources": [
     {
-      "name": "ETOPO 2022 (høyde)",
+      "name": "ETOPO 2022 (høyde og havdybde)",
       "license": "Fritt",
       "attribution": "NOAA National Centers for Environmental Information",
       "url": "https://doi.org/10.25921/fd45-gt74"
@@ -47,6 +47,7 @@
       "unit": 20.0,
       "layers": ".cache/work/terreng-svalbard.geojson",
       "heights": ".cache/work/hoyder-svalbard.json",
+      "depths": ".cache/work/dybder-svalbard.json",
       "rivers": ".cache/work/terreng-svalbard-elver.geojson",
       "roads": ".cache/work/terreng-svalbard-veier.geojson"
     },
@@ -55,6 +56,7 @@
       "unit": 5.0,
       "layers": ".cache/work/terreng-jan-mayen.geojson",
       "heights": ".cache/work/hoyder-jan-mayen.json",
+      "depths": ".cache/work/dybder-jan-mayen.json",
       "roads": ".cache/work/terreng-jan-mayen-veier.geojson"
     }
   ]

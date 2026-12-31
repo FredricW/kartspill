@@ -16,6 +16,7 @@ pub mod pack;
 pub mod practice;
 pub mod projection;
 pub mod route;
+pub mod sea;
 pub mod snow;
 pub mod terrain;
 pub mod tint;

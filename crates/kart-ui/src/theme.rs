@@ -7,9 +7,9 @@ use egui::{Color32, Stroke};
 use kart_core::camera::Lean;
 use kart_core::fade::Fade;
 use kart_core::map::LoadedMap;
-use kart_core::pack::Side;
+use kart_core::pack::{Pack, Side};
 use kart_core::terrain::{LayerKind, LoadedTerrain, RoadClass};
-use kart_render::{LineStyle, RoadThinning, Shading, Ties};
+use kart_render::{LineStyle, RoadThinning, SeaStyle, Shading, Ties};
 use serde::{Deserialize, Serialize};
 
 use crate::Layers;
@@ -99,6 +99,9 @@ pub struct Palette {
     /// Innsjøene og elvene. Fargen er dekkende og den samme for begge, så en
     /// elv går i ett med innsjøen den renner ut i.
     pub water: [u8; 4],
+    /// Havet i 3D, der det er grunnest og der det er dypest.
+    pub sea_shallow: Color32,
+    pub sea_deep: Color32,
     /// Hovedveiene og de mindre veiene. Fargene er dekkende, og ligger nær
     /// flatene, så veiene ikke tar oppmerksomheten fra grensene.
     pub road: [u8; 4],
@@ -159,6 +162,8 @@ pub static DARK: Palette = Palette {
     forest: veil(0x9ece6a, 36),
     urban: veil(0xe0af68, 150),
     water: map(0x2f6690),
+    sea_shallow: rgb(0x173447),
+    sea_deep: rgb(0x080e1f),
     road: map(0xa88c62),
     road_minor: map(0x6e6557),
     rail: map(0xe8e4d8),
@@ -200,6 +205,8 @@ pub static LIGHT: Palette = Palette {
     forest: veil(0x2f7d3a, 50),
     urban: veil(0x8a4b2a, 140),
     water: map(0x86b7dc),
+    sea_shallow: rgb(0xd8ecf2),
+    sea_deep: rgb(0x90b9d6),
     road: map(0xab6a47),
     road_minor: map(0xc4a48c),
     rail: map(0x2b2f3a),
@@ -430,6 +437,31 @@ pub fn shading(palette: &Palette, raised: f32) -> Shading {
         haze: 0.35,
         rock: raised * if dark { 0.15 } else { 0.25 },
         ..Shading::NONE
+    }
+}
+
+/// Om kartene i pakken har havene som flater.
+pub fn has_oceans(pack: &Pack) -> bool {
+    pack.levels.iter().any(|level| level.id == "hav")
+}
+
+/// Hvordan havet farges i 3D. Det er lyst på grunnene langs kysten og mørkere
+/// ute på dypet, men svakere enn flatene på brettet. `raised` er som i
+/// [`shading`]. Når havene er flatene det spørres om, som `oceans` sier, vises
+/// bare formene på bunnen.
+pub fn sea(palette: &Palette, raised: f32, oceans: bool) -> SeaStyle {
+    let dark = std::ptr::eq(palette, &DARK);
+    let color = |color: Color32| {
+        let [r, g, b, _] = color.to_array().map(|part| f32::from(part) / 255.0);
+        // Gradnettet under skal så vidt synes.
+        [r, g, b, 0.85 * raised]
+    };
+    SeaStyle {
+        shallow: color(palette.sea_shallow),
+        deep: color(palette.sea_deep),
+        relief: raised * if dark { 0.8 } else { 0.3 } * if oceans { 1.4 } else { 1.0 },
+        glitter: if dark { 0.5 } else { 0.95 },
+        over_units: oceans,
     }
 }
 

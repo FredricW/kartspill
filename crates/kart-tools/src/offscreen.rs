@@ -6,6 +6,7 @@ use kart_core::camera::Camera;
 use kart_core::heights::{Heights, Near};
 use kart_core::map::LoadedMap;
 use kart_core::pack::{Pack, Section, Side};
+use kart_core::sea::Sea;
 use kart_core::terrain::{LoadedTerrain, Terrain};
 use kart_render::{LineStyle, MapRenderer};
 use kart_ui::theme::{self, Palette};
@@ -91,6 +92,7 @@ pub fn preview(pack_path: &str, board_id: &str, out_path: &str, options: &Option
     // Terrenglagene tegnes med spillets farger, så de gir et utseende.
     let mut terrain = None;
     let mut heights = None;
+    let mut sea = None;
     for path in &options.terrain {
         let file = Terrain::decode(&std::fs::read(path).with_context(|| path.clone())?)
             .map_err(|error| anyhow::anyhow!("{path}: {error}"))?;
@@ -102,6 +104,8 @@ pub fn preview(pack_path: &str, board_id: &str, out_path: &str, options: &Option
             );
             let map = region.heights.as_ref().filter(|_| options.raised);
             heights = map.and_then(Heights::from_map);
+            let map = region.depths.as_ref().filter(|_| options.raised);
+            sea = map.and_then(Sea::from_map);
         }
     }
     let palette = options
@@ -124,7 +128,10 @@ pub fn preview(pack_path: &str, board_id: &str, out_path: &str, options: &Option
     let raised = if heights.is_some() { 1.0 } else { 0.0 };
     if let Some(heights) = &heights {
         renderer.set_heights(&device, &queue, Some((heights, &map.projection)));
-        renderer.set_shading(theme::shading(palette.unwrap_or(&theme::LIGHT), raised));
+        let palette = palette.unwrap_or(&theme::LIGHT);
+        renderer.set_shading(theme::shading(palette, raised));
+        renderer.set_sea(&device, &queue, sea.as_ref());
+        renderer.set_sea_style(theme::sea(palette, raised, theme::has_oceans(&pack)));
     }
     // Et stillbilde har ingen brikker å samle.
     let still = |_| None;

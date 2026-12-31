@@ -33,6 +33,7 @@ use kart_core::journey::{Journey, Locator};
 use kart_core::map::LoadedMap;
 use kart_core::pack::{Pack, Section};
 use kart_core::practice::{Drill, Progress, Set};
+use kart_core::sea::Sea;
 use kart_core::terrain::{LayerKind, LoadedTerrain, RoadClass, Terrain};
 use serde::{Deserialize, Serialize};
 
@@ -406,7 +407,7 @@ pub struct App {
     terrain: Vec<Terrain>,
     /// Høydene under kartet som sist ble spilt, og hvilket kart det var. Det
     /// tar tid å pakke dem ut, og neste runde er ofte på det samme.
-    heights: Option<(String, Arc<Heights>)>,
+    heights: Option<(String, Arc<Heights>, Option<Arc<Sea>>)>,
     gallery: emblem::Gallery,
     pub settings: Settings,
     screen: Screen,
@@ -1044,13 +1045,19 @@ impl App {
             return game::Ground::default();
         };
         let key = region.maps.join(" ");
-        if self.heights.as_ref().is_none_or(|(of, _)| *of != key) {
+        if self.heights.as_ref().is_none_or(|(of, ..)| *of != key) {
             let heights = region.heights.as_ref().and_then(Heights::from_map);
-            self.heights = heights.map(|heights| (key, Arc::new(heights)));
+            let sea = region.depths.as_ref().and_then(Sea::from_map);
+            self.heights = heights.map(|heights| (key, Arc::new(heights), sea.map(Arc::new)));
         }
+        let (heights, sea) = match &self.heights {
+            Some((_, heights, sea)) => (Some(heights.clone()), sea.clone()),
+            None => (None, None),
+        };
         game::Ground {
             terrain: LoadedTerrain::from_region(region).map(Arc::new),
-            heights: self.heights.as_ref().map(|(_, heights)| heights.clone()),
+            heights,
+            sea,
         }
     }
 

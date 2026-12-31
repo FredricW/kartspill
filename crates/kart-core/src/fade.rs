@@ -22,6 +22,16 @@ pub struct Fade {
     pub size: [u32; 2],
     /// Én verdi per rute, rad for rad fra `min_y`. 255 er full styrke.
     pub values: Vec<u8>,
+    /// Hvor tydelig havet tegnes. Landet på kartet slutter i en kant, men
+    /// havet fortsetter utenfor den og svinner hen med avstanden fra brettet.
+    pub sea: SeaFade,
+}
+
+/// Styrken til havet, i like store ruter som [`Fade`] og et stykke utenfor.
+pub struct SeaFade {
+    pub bounds: [f32; 4],
+    pub size: [u32; 2],
+    pub values: Vec<u8>,
 }
 
 impl Fade {
@@ -35,8 +45,12 @@ impl Fade {
         let (nx, ny) = (count(max_x - min_x), count(max_y - min_y));
         let to_cells = |point: [f32; 2]| [(point[0] - min_x) / cell, (point[1] - min_y) / cell];
 
+        // Havet når så langt utenfor kartet.
+        let around = (nx.max(ny) as f32 * (REACH + clear.max(0.0)) + START).ceil() as usize + 1;
+        let (wide, high) = (nx + 2 * around, ny + 2 * around);
+
         // Rutene brettet berører, og utstrekningen til brettet i ruter.
-        let mut distance = vec![FAR; nx * ny];
+        let mut distance = vec![FAR; wide * high];
         let mut extent = [f32::MAX, f32::MAX, f32::MIN, f32::MIN];
         for corners in map.indices.as_chunks::<3>().0 {
             let unit = map.vertex_units[corners[0] as usize];
@@ -65,7 +79,7 @@ impl Fade {
             for y in y0..=y1 {
                 for x in x0..=x1 {
                     if (x0 == x1 && y0 == y1) || touches(triangle, x as f32, y as f32) {
-                        distance[y * nx + x] = 0.0;
+                        distance[(y + around) * wide + x + around] = 0.0;
                     }
                 }
             }
@@ -77,31 +91,54 @@ impl Fade {
             min_y + ny as f32 * cell,
         ];
         let size = [nx as u32, ny as u32];
+        let past = around as f32 * cell;
+        let sea = |strength: &dyn Fn(usize) -> f32| SeaFade {
+            bounds: [
+                bounds[0] - past,
+                bounds[1] - past,
+                bounds[2] + past,
+                bounds[3] + past,
+            ],
+            size: [wide as u32, high as u32],
+            values: (0..wide * high)
+                .map(|index| (strength(index) * 255.0).round() as u8)
+                .collect(),
+        };
         if extent[0] > extent[2] {
             return Self {
                 bounds,
                 size,
                 values: vec![255; nx * ny],
+                sea: sea(&|index| {
+                    let outside = |at: usize, count: usize| {
+                        around
+                            .saturating_sub(at)
+                            .max((at + 1).saturating_sub(around + count))
+                    };
+                    let away = [outside(index % wide, nx), outside(index / wide, ny)];
+                    let away = (away[0] as f32).hypot(away[1] as f32);
+                    1.0 - smoothstep(0.0, around as f32, away)
+                }),
             };
         }
 
         // Kvadrert avstand til brettet, først nedover og så bortover.
-        let longest = nx.max(ny);
+        let longest = wide.max(high);
         let mut line = vec![0.0; longest];
         let mut result = vec![0.0; longest];
         let mut scratch = Scratch::new(longest);
-        for x in 0..nx {
-            for y in 0..ny {
-                line[y] = distance[y * nx + x];
+        for x in 0..wide {
+            for y in 0..high {
+                line[y] = distance[y * wide + x];
             }
-            scratch.distances(&line[..ny], &mut result[..ny]);
-            for y in 0..ny {
-                distance[y * nx + x] = result[y];
+            scratch.distances(&line[..high], &mut result[..high]);
+            for y in 0..high {
+                distance[y * wide + x] = result[y];
             }
         }
-        for row in distance.chunks_mut(nx) {
-            scratch.distances(row, &mut result[..nx]);
-            row.copy_from_slice(&result[..nx]);
+        for row in distance.chunks_mut(wide) {
+            scratch.distances(row, &mut result[..wide]);
+            row.copy_from_slice(&result[..wide]);
         }
 
         let longest = (extent[2] - extent[0]).max(extent[3] - extent[1]);
@@ -110,12 +147,11 @@ impl Fade {
         // Kartet slutter ved kanten av rutenettet, så omgivelsene svinner hen
         // mot den også. Nær brettet teller ikke kanten.
         let margin = reach * 0.5;
-        let values = distance
-            .iter()
-            .enumerate()
-            .map(|(index, squared)| {
-                let (x, y) = ((index % nx) as f32, (index / nx) as f32);
-                let from_board = squared.sqrt();
+        let values = (0..nx * ny)
+            .map(|index| {
+                let (x, y) = (index % nx, index / nx);
+                let from_board = distance[(y + around) * wide + x + around].sqrt();
+                let (x, y) = (x as f32, y as f32);
                 let from_edge = x.min(y).min(nx as f32 - 1.0 - x).min(ny as f32 - 1.0 - y);
                 let near_edge = 1.0 - smoothstep(0.0, margin, from_edge);
                 let outside = smoothstep(START, START + margin, from_board);
@@ -128,6 +164,7 @@ impl Fade {
             bounds,
             size,
             values,
+            sea: sea(&|index| 1.0 - smoothstep(start, start + reach, distance[index].sqrt())),
         }
     }
 
@@ -242,6 +279,15 @@ mod tests {
         assert!(strengths[0] > strengths[3]);
         assert!(strengths[1] > 0 && strengths[1] < 255);
         assert_eq!(strengths[4], 0);
+
+        // Havet fortsetter utenfor kartet, og er borte ytterst.
+        let sea = &fade.sea;
+        let [width, height] = sea.size.map(|side| side as usize);
+        assert_eq!(sea.values.len(), width * height);
+        assert!(sea.bounds[0] < fade.bounds[0] && sea.bounds[3] > fade.bounds[3]);
+        let row = &sea.values[height / 2 * width..][..width];
+        assert_eq!((row[0], row[width - 1]), (0, 0));
+        assert!(row.contains(&255));
 
         // Med klaring holder styrken seg et stykke ut fra brettet.
         let clear = Fade::around(&map, |unit| unit == 0, 0.1);

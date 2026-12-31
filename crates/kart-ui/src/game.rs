@@ -18,8 +18,9 @@ use kart_core::outline::{self, Ring};
 use kart_core::pack::{Pack, Precision, Section, Side, Story};
 use kart_core::practice::{self, Drill};
 use kart_core::route::Route;
+use kart_core::sea::Sea;
 use kart_core::terrain::LoadedTerrain;
-use kart_render::{FLOODS, Flood, Gathering, Glint, MapRenderer, OutlineStyle, Shading};
+use kart_render::{FLOODS, Flood, Gathering, Glint, MapRenderer, OutlineStyle, SeaStyle, Shading};
 
 use crate::emblem::{self, Gallery, Picture, Slot};
 use crate::flood::Recolor;
@@ -265,6 +266,8 @@ pub struct Game {
     terrain: Option<Arc<LoadedTerrain>>,
     /// Høydene under kartet, hvis det har noen. Uten dem finnes bare 2D.
     heights: Option<Arc<Heights>>,
+    /// Havet rundt, som tegnes i 3D.
+    sea: Option<Arc<Sea>>,
     /// De finere høydene rundt det spilleren ser.
     near: Near,
     /// Hvor langt kartet er kommet fra 2D til 3D: 0 er flatt, 1 er hevet.
@@ -410,6 +413,7 @@ pub struct Game {
 pub(crate) struct Ground {
     pub terrain: Option<Arc<LoadedTerrain>>,
     pub heights: Option<Arc<Heights>>,
+    pub sea: Option<Arc<Sea>>,
 }
 
 /// Det en runde går langs: ruten brettet er laget for, og reisen herfra når
@@ -478,7 +482,11 @@ impl Game {
     pub fn new(
         pack_index: usize,
         pack: Arc<Pack>,
-        Ground { terrain, heights }: Ground,
+        Ground {
+            terrain,
+            heights,
+            sea,
+        }: Ground,
         config: SessionConfig,
         typing: bool,
         gallery: &Gallery,
@@ -750,6 +758,7 @@ impl Game {
             map,
             terrain,
             heights,
+            sea,
             near: Near::default(),
             raised: None,
             layers: Layers::default(),
@@ -2226,7 +2235,24 @@ impl Game {
             self.outline_upload = next_upload();
         }
         let clear = self.clear.map_or(rect, |clear| clear.intersect(rect));
-        self.grid(ui, rect, clear, &view, palette, lang);
+        // I 3D dekker havet det som er under det. Da står gradtallene oppå.
+        let sea = self.sea.clone().filter(|_| raised > 0.0);
+        let labels = self.grid(ui, rect, clear, &view, palette, lang);
+        let (under, over) = match sea {
+            Some(_) => (Vec::new(), labels),
+            None => (labels, Vec::new()),
+        };
+        let write = |labels: Vec<GridLabel>, over: f32| {
+            let mut painter = ui.painter_at(rect);
+            painter.set_opacity(smooth(0.0, 0.3, self.presence));
+            for GridLabel { at, galley, ink } in labels {
+                let color = palette.grid_text.lerp_to_gamma(palette.ink_soft, over);
+                let color = palette.bg.lerp_to_gamma(color, ink);
+                let color = color.gamma_multiply(1.0 - over * (1.0 - ink));
+                painter.galley_with_override_text_color(at, galley, color);
+            }
+        };
+        write(under, 0.0);
         let (origin, reach) = self.gather;
         ui.painter().add(egui_wgpu::Callback::new_paint_callback(
             rect,
@@ -2242,6 +2268,12 @@ impl Game {
                 terrain: self.terrain.clone(),
                 // Et kart i 2D trenger ikke høydene på skjermkortet.
                 heights: self.heights.clone().filter(|_| raised > 0.0),
+                sea,
+                sea_style: theme::sea(
+                    palette,
+                    smooth(0.0, 1.0, raised),
+                    theme::has_oceans(&self.pack),
+                ),
                 near: self.near.clone(),
                 shading: theme::shading(palette, smooth(0.0, 1.0, raised)),
                 fade: self.fade.clone(),
@@ -2266,6 +2298,7 @@ impl Game {
             },
         ));
 
+        write(over, smooth(0.0, 1.0, raised));
         self.overlays(ui, rect, &view, lang, palette);
         let safe = ctx.content_rect().intersect(rect);
         let (quit, prompt) = self.prompt(ui, safe, lang, palette, gallery);
@@ -2364,7 +2397,7 @@ impl Game {
         camera: &Camera,
         palette: &Palette,
         lang: Lang,
-    ) {
+    ) -> Vec<GridLabel> {
         /// Avstanden fra kanten av feltet til gradtallene.
         const EDGE: f32 = 8.0;
         let mut painter = ui.painter_at(rect);
@@ -2387,8 +2420,8 @@ impl Game {
             if ink > 0.05
                 && let Some(text) = grid_label(line, lang)
             {
-                let color = palette.bg.lerp_to_gamma(palette.grid_text, ink);
-                let galley = painter.layout_no_wrap(text, FontId::proportional(9.5), color);
+                let font = FontId::proportional(9.5);
+                let galley = painter.layout_no_wrap(text, font, palette.grid_text);
                 // Breddegradene står langs venstre kant og lengdegradene langs
                 // den nedre.
                 let (axis, along) = match line.axis {
@@ -2406,7 +2439,7 @@ impl Game {
                     clear.contains_rect(plate).then_some(plate)
                 });
                 if let Some(plate) = plate {
-                    labels.push((line.level, plate, galley, color));
+                    labels.push((line.level, plate, galley, ink));
                 }
             }
             if line.circle.is_some_and(|circle| circle != Circle::Equator) {
@@ -2423,7 +2456,8 @@ impl Game {
             self.fade.at(point) > 8 && self.map.unit_at(point).is_some()
         };
         let mut placed: Vec<Rect> = self.view_button.into_iter().collect();
-        for (_, plate, galley, color) in labels.into_iter().rev() {
+        let mut shown = Vec::new();
+        for (_, plate, galley, ink) in labels.into_iter().rev() {
             let corners = [
                 plate.left_top(),
                 plate.right_top(),
@@ -2437,9 +2471,11 @@ impl Game {
                 continue;
             }
             painter.rect_filled(plate, 0.0, palette.bg);
-            painter.galley(plate.center() - galley.size() / 2.0, galley, color);
+            let at = plate.center() - galley.size() / 2.0;
+            shown.push(GridLabel { at, galley, ink });
             placed.push(plate.expand(6.0));
         }
+        shown
     }
 
     /// Ringer rundt små enheter, prikker på steder og navnelapper på dem som
@@ -3538,12 +3574,21 @@ fn grid_label(line: &graticule::Line, lang: Lang) -> Option<String> {
     Some(text)
 }
 
+/// Et gradtall som er plassert.
+struct GridLabel {
+    at: egui::Pos2,
+    galley: Arc<egui::Galley>,
+    /// Hvor tydelig det er, fra 0 til 1.
+    ink: f32,
+}
+
 /// Det rendereren sist lastet opp, som numre fra [`next_upload`].
 #[derive(Clone, Default)]
 struct Uploaded {
     /// Høydene som ligger på skjermkortet. De holdes i live her, så adressen
     /// ikke kan brukes om igjen av andre høyder.
     heights: Option<Arc<Heights>>,
+    sea: Option<Arc<Sea>>,
     map: u64,
     colors: u64,
     outline: u64,
@@ -3562,6 +3607,8 @@ struct MapCallback {
     heights: Option<Arc<Heights>>,
     near: Near,
     shading: Shading,
+    sea: Option<Arc<Sea>>,
+    sea_style: SeaStyle,
     fade: Arc<Fade>,
     /// Flaten hver enhet hører til. Grenser tegnes bare mellom ulike flater.
     group_of_unit: Arc<Vec<u32>>,
@@ -3606,8 +3653,13 @@ impl egui_wgpu::CallbackTrait for MapCallback {
             let last = uploaded.heights.as_ref();
             !last.is_some_and(|last| Arc::ptr_eq(last, heights))
         });
+        let new_sea = self.sea.as_ref().filter(|sea| {
+            let last = uploaded.sea.as_ref();
+            !last.is_some_and(|last| Arc::ptr_eq(last, sea))
+        });
         resources.insert(Uploaded {
             heights: new_heights.cloned().or(uploaded.heights),
+            sea: new_sea.cloned().or(uploaded.sea),
             map: self.map_upload,
             colors: self.colors_upload,
             outline: self.outline_upload,
@@ -3624,6 +3676,14 @@ impl egui_wgpu::CallbackTrait for MapCallback {
             renderer.set_near(device, queue, &self.near);
         }
         renderer.set_shading(self.shading);
+        if new_sea.is_some() {
+            renderer.set_sea(device, queue, new_sea.map(Arc::as_ref));
+        }
+        // Et kart uten dybder skal ikke få havet til det forrige.
+        renderer.set_sea_style(match self.sea {
+            Some(_) => self.sea_style,
+            None => SeaStyle::NONE,
+        });
         let new_map = uploaded.map != self.map_upload;
         if new_map {
             let group = |unit: u32| self.group_of_unit.get(unit as usize).copied();
@@ -3904,8 +3964,8 @@ mod tests {
                 drill: None,
             };
             let ground = Ground {
-                terrain: None,
                 heights: heights.clone(),
+                ..Default::default()
             };
             let (gallery, along) = (Gallery::new(vec![]), Along::default());
             let mut game =
