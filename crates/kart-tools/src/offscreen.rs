@@ -123,7 +123,7 @@ pub fn preview(pack_path: &str, board_id: &str, out_path: &str, options: &Option
     let mut renderer = MapRenderer::new(&device, FORMAT, SAMPLES);
     let raised = if heights.is_some() { 1.0 } else { 0.0 };
     if let Some(heights) = &heights {
-        renderer.set_heights(&device, &queue, Some(heights));
+        renderer.set_heights(&device, &queue, Some((heights, &map.projection)));
         renderer.set_shading(theme::shading(palette.unwrap_or(&theme::LIGHT), raised));
     }
     // Et stillbilde har ingen brikker å samle.

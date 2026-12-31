@@ -56,7 +56,15 @@ legger det i filen.
   overgangen ville riksgrensen sett ut som et stup.
 - **Over grensen tar ETOPO over.** Kartverkets modell slutter et stykke inn i
   nabolandene. Der glir den over i ETOPO over ti kilometer.
-- **Fjellene er høyere enn i virkeligheten**, tre ganger når visningen er 120
+- **Snøen er pynt.** Den ligger over en grense som følger breddegraden, omtrent
+  der det er snø tidlig på sommeren (`kart-core::snow`). I Tibet er grensen
+  flyttet opp, for der er det for tørt til at vidda er hvit. Topper og rygger
+  får snø før viddene, så fargene på brettet synes mellom dem. På Svalbard er
+  det mindre snø enn i virkeligheten av samme grunn.
+- **De minste rennene i liene er tegnet** av skyggeren, og finnes ikke i
+  høydene. De følger fallet, og begynner der høydene ikke har flere detaljer.
+  De er bare skygge, så de flytter ikke terrenget.
+- **Fjellene er høyere enn i virkeligheten**, 3,6 ganger når visningen er 120
   kilometer bred. Et større utsnitt hever dem mer og et mindre hever dem
   mindre, for ellers ville de ikke synes, eller fylt hele skjermen.
 

@@ -3573,7 +3573,7 @@ impl egui_wgpu::CallbackTrait for MapCallback {
             return Vec::new();
         };
         if let Some(heights) = new_heights {
-            renderer.set_heights(device, queue, Some(heights));
+            renderer.set_heights(device, queue, Some((heights, &self.map.projection)));
         }
         if self.heights.is_some() {
             renderer.set_near(device, queue, &self.near);

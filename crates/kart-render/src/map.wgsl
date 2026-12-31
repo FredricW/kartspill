@@ -86,6 +86,20 @@ struct Globals {
     // kartenheter fra hjørnet av høydene.
     near_scale: array<vec4<f32>, 3>,
     near_window: array<vec4<f32>, 3>,
+    // Fargen på snøen, og hvor godt den dekker.
+    snow: vec4<f32>,
+    // Bredden på rutene i det fineste laget, i kartenheter. Lien får renner
+    // som er for smale for høydene, og bredden på dem regnes herfra.
+    finest: f32,
+    // Hvor dype rennene er, hvor mørk en slagskygge er, og hvor mye dalene
+    // mørkner og ryggene lysner.
+    gullies: f32,
+    shadow: f32,
+    depth: f32,
+    // Hvor mye det som ligger lengst unna, forsvinner i disen.
+    haze: f32,
+    // Hvor mye fjellet mørkner fra lavlandet og opp mot snøen.
+    rock: f32,
 };
 
 @group(0) @binding(0) var<uniform> globals: Globals;
@@ -115,11 +129,21 @@ struct Globals {
 @group(2) @binding(3) var near_1: texture_2d<f32>;
 @group(2) @binding(4) var near_2: texture_2d<f32>;
 @group(2) @binding(5) var near_sampler: sampler;
+// Høyden snøen begynner på i meter, over hele kartet.
+@group(2) @binding(6) var snow_line: texture_2d<f32>;
+
+// Lyset over det som er på skjermen, fra `fs_light`: skyggen i rødt, lyset i
+// grønt, snøen i blått og det bare fjellet i alfa. Flatene og terrenglagene leser det samme bildet.
+@group(2) @binding(0) var light: texture_2d<f32>;
+@group(2) @binding(1) var light_sampler: sampler;
 
 // Hvor mye av hver farge skyggen tar. Den tar minst av det blå, som himmelen
-// lyser opp i en virkelig skygge.
+// lyser opp i en virkelig skygge. På snø er skyggen enda blåere.
 const SHADE: vec3<f32> = vec3<f32>(1.0, 0.94, 0.8);
-const DARKEST: f32 = 0.7;
+const SNOW_SHADE: vec3<f32> = vec3<f32>(1.0, 0.84, 0.56);
+const DARKEST: f32 = 0.75;
+// Hvor mye av hver farge det bare fjellet tar.
+const ROCK: vec3<f32> = vec3<f32>(1.0, 1.0, 0.78);
 
 // Hvor mye av et finere lag som er med på et sted. `at` er i kartenheter fra
 // hjørnet av høydene. Laget tones ut mot kanten av vinduet.
@@ -161,28 +185,27 @@ fn slope_at(at: vec2<f32>, level: f32) -> vec2<f32> {
     ) / (2.0 * reach);
 }
 
-// Lyset over terrenget. `at` er stedet på kartet. En flat slette beholder
-// fargen sin, en li mot sola blir lysere og en li i skyggen mørkere.
-fn sunlit(color: vec4<f32>, at: vec2<f32>) -> vec4<f32> {
+// Lyset og snøen på et sted, fra bildet `fs_light` tegnet. `lit` er stedet i
+// det, i klippekoordinater. En flat slette beholder fargen sin, en li mot sola
+// blir lysere og en li i skyggen mørkere.
+//
+// Alt her er en vekt og et tillegg på fargen. Da blir det likt om et
+// gjennomsiktig lag lyses opp før eller etter at det er lagt på kartet.
+fn sunlit(color: vec4<f32>, lit: vec3<f32>) -> vec4<f32> {
     if globals.relief_strength <= 0.0 || color.a <= 0.0 {
         return color;
     }
-    // De store formene sammen med de små: uten dem ser fjellene ut som en
-    // jevn rynkete flate, og ikke som massiver med daler mellom.
-    let fine = slope_at(at, globals.relief_level);
-    let broad = slope_at(at, globals.relief_level + 2.0);
-    let slope = (fine * 0.6 + broad * 0.8) * globals.relief_steep;
-    let normal = normalize(vec3<f32>(-slope, 1.0));
-    let light = dot(normal, globals.sun) - globals.sun.z;
-    // Skyggen flater ut mot DARKEST, så en stupbratt li fortsatt har farge og
-    // former i seg.
-    let dark = DARKEST * (1.0 - exp(min(light, 0.0) * globals.relief_strength / DARKEST));
-    let bright = clamp(light * globals.relief_strength * globals.relief_glow, 0.0, 1.0);
-    let shaded = vec4<f32>(color.rgb * (1.0 - dark * SHADE), color.a);
+    let uv = lit.xy / lit.z * vec2<f32>(0.5, -0.5) + 0.5;
+    let here = textureSampleLevel(light, light_sampler, uv, 0.0);
+    let covered = here.b * globals.snow.a;
+    // Fjellet under snøen er bart og mørkere enn lavlandet.
+    let bare = color.rgb * (1.0 - globals.rock * here.a * ROCK);
+    let ground = mix(bare, globals.snow.rgb * color.a, covered);
+    let shaded = vec4<f32>(ground * (1.0 - here.r * mix(SHADE, SNOW_SHADE, covered)), color.a);
     // Lyset gjør fargen sterkere, og bare litt hvitere. Da synes det også på
     // de mørke fargene.
-    let lifted = min(shaded * vec4<f32>(vec3<f32>(1.0 + 1.6 * bright), 1.0), vec4<f32>(color.a));
-    return mix(lifted, vec4<f32>(color.a), 0.2 * bright);
+    let lifted = min(shaded * vec4<f32>(vec3<f32>(1.0 + 1.6 * here.g), 1.0), vec4<f32>(color.a));
+    return mix(lifted, vec4<f32>(color.a), 0.2 * here.g);
 }
 
 fn to_fade(position: vec2<f32>) -> vec2<f32> {
@@ -357,6 +380,9 @@ struct FillOutput {
     @location(5) at: vec2<f32>,
     // Om lysningen faller på flaten.
     @location(6) @interpolate(flat) lit: f32,
+    // Stedet i bildet med lyset, i klippekoordinater. En brikke som er på vei
+    // på plass, har med seg lyset den skal ha der.
+    @location(7) sun: vec3<f32>,
 };
 
 @vertex
@@ -397,13 +423,14 @@ fn vs_fill(@location(0) position: vec2<f32>, @location(1) feature: u32) -> FillO
     out.fade = to_fade(position);
     out.at = position;
     out.shown = shown;
+    out.sun = to_clip(position).xyw;
     return out;
 }
 
 @fragment
 fn fs_fill(in: FillOutput) -> @location(0) vec4<f32> {
     let takes = in.lit * undimmed(in.fade);
-    let flat = sunlit(flooded(in.color, in.before, in.flood, in.at), in.at);
+    let flat = sunlit(flooded(in.color, in.before, in.flood, in.at), in.sun);
     let color = glinted(flat, in.at, takes);
     return faded(color * in.shown, in.fade, in.position.xy);
 }
@@ -662,65 +689,255 @@ fn fs_outline(in: OutlineOutput) -> @location(0) vec4<f32> {
 struct RaisedOutput {
     @builtin(position) position: vec4<f32>,
     @location(0) uv: vec2<f32>,
+    // Hvor langt unna øyet stedet ligger. 1 er midten av kartet.
+    @location(1) away: f32,
 };
+
+// Stedet på kartet under en piksel i det flate bildet. `pixel` er i fysiske
+// piksler fra midten, med y oppover.
+struct Ground {
+    hit: bool,
+    // Kartpunktet, stedet på kloden og retningen rett opp fra det.
+    map: vec2<f32>,
+    place: vec3<f32>,
+    up: vec3<f32>,
+};
+
+fn ground_at(pixel: vec2<f32>) -> Ground {
+    let s = globals.tilt.x;
+    let c = globals.tilt.y;
+    // Strålen går fra øyet gjennom pikselen, og regnes fra pikselen. Øyet er
+    // nesten uendelig langt unna når kartet ses rett ovenfra, og tallene
+    // derfra ville vært for grove.
+    let from_eye = vec3<f32>(0.0, -s, c) * globals.eye;
+    let start = vec3<f32>(pixel.x, pixel.y * c, pixel.y * s);
+    let ray = normalize(start - from_eye);
+    let pixels = globals.clip_per_unit * globals.viewport_px * 0.5;
+    var out: Ground;
+    out.up = vec3<f32>(0.0, 0.0, 1.0);
+    out.hit = ray.z < 0.0;
+    var offset = vec2<f32>(0.0);
+    if globals.curve > 0.0 {
+        let radius = pixels.x / globals.curve;
+        let b = -dot(start + vec3<f32>(0.0, 0.0, radius), ray);
+        let k = dot(start, start) + 2.0 * radius * start.z;
+        let inside = b * b - k;
+        out.hit = inside > 0.0 && b > 0.0;
+        if out.hit {
+            out.place = start + ray * (k / (b + sqrt(inside)));
+            out.up = (out.place + vec3<f32>(0.0, 0.0, radius)) / radius;
+            let sine = length(out.place.xy) / radius;
+            var flat = 1.0;
+            if sine > 1e-3 {
+                flat = asin(min(sine, 1.0)) / sine;
+            }
+            offset = out.place.xy * flat;
+        }
+    } else if out.hit {
+        out.place = start - ray * (start.z / ray.z);
+        offset = out.place.xy;
+    }
+    out.map = globals.center + offset / pixels;
+    return out;
+}
 
 @vertex
 fn vs_raised(@location(0) corner: vec2<f32>) -> RaisedOutput {
     let half = globals.viewport_px * 0.5;
     let pixel = (corner * 2.0 - 1.0) * half;
-    let s = globals.tilt.x;
-    let c = globals.tilt.y;
-    // Strålen fra øyet gjennom pikselen, og der den treffer kloden.
-    let eye = vec3<f32>(0.0, -s, c) * globals.eye;
-    let ray = vec3<f32>(pixel.x, pixel.y * c, pixel.y * s) - eye;
-    let pixels = globals.clip_per_unit * half;
-    var place = vec3<f32>(0.0);
-    var up = vec3<f32>(0.0, 0.0, 1.0);
-    var offset = vec2<f32>(0.0);
-    var hit = true;
-    if globals.curve > 0.0 {
-        let radius = pixels.x / globals.curve;
-        let a = dot(ray, ray);
-        let b = dot(eye, ray) + radius * ray.z;
-        let k = dot(eye, eye) + 2.0 * radius * eye.z;
-        let inside = b * b - a * k;
-        hit = inside > 0.0 && b < 0.0;
-        if hit {
-            place = eye + ray * (k / (sqrt(inside) - b));
-            up = (place + vec3<f32>(0.0, 0.0, radius)) / radius;
-            let sine = length(place.xy) / radius;
-            var flat = 1.0;
-            if sine > 1e-3 {
-                flat = asin(min(sine, 1.0)) / sine;
-            }
-            offset = place.xy * flat;
-        }
-    } else {
-        hit = ray.z < 0.0;
-        if hit {
-            place = eye - ray * (eye.z / ray.z);
-            offset = place.xy;
-        }
-    }
+    let ground = ground_at(pixel);
     var out: RaisedOutput;
     out.uv = vec2<f32>(corner.x, 1.0 - corner.y);
-    if !hit {
+    if !ground.hit {
         // Over horisonten er bildet tomt.
         out.position = vec4<f32>(pixel / half * globals.overscan, 1.0, 1.0);
         return out;
     }
-    let map = globals.center + offset / pixels;
-    let height = height_at(map, globals.lift_level);
-    let at = seen(place + up * height * globals.lift);
+    let height = height_at(ground.map, globals.lift_level);
+    let at = seen(ground.place + ground.up * height * globals.lift);
     // Dybden går fra 0 ved NEAR til 1 ved FAR.
     let depth = (at.z - NEAR) * FAR / (FAR - NEAR);
     out.position = vec4<f32>(at.xy / half * globals.overscan, depth, at.z);
+    out.away = at.z;
     return out;
 }
 
 const FAR: f32 = 20.0;
+// Så langt unna øyet begynner disen, og så langt unna er den tettest. 1 er
+// midten av kartet.
+const HAZE_FROM: f32 = 1.05;
+const HAZE_TO: f32 = 1.7;
 
+// Det som ligger langt unna, blekner mot bakgrunnen, som i virkelig luft.
 @fragment
 fn fs_raised(in: RaisedOutput) -> @location(0) vec4<f32> {
-    return textureSample(image, image_sampler, in.uv);
+    let haze = globals.haze * smoothstep(HAZE_FROM, HAZE_TO, in.away);
+    return textureSample(image, image_sampler, in.uv) * (1.0 - haze);
+}
+
+// Lyset over kartet. Det regnes ut én gang for hver piksel før kartet tegnes,
+// for hvert terrenglag dekker de samme pikslene om igjen.
+
+struct LightOutput {
+    @builtin(position) position: vec4<f32>,
+    @location(0) pixel: vec2<f32>,
+};
+
+// Én trekant som dekker hele bildet.
+@vertex
+fn vs_light(@builtin(vertex_index) index: u32) -> LightOutput {
+    let corner = vec2<f32>(f32((index << 1u) & 2u), f32(index & 2u)) * 2.0 - 1.0;
+    var out: LightOutput;
+    out.position = vec4<f32>(corner, 0.0, 1.0);
+    out.pixel = corner * globals.viewport_px * 0.5;
+    return out;
+}
+
+// To tilfeldige tall fra 0 til 1 for en rute.
+fn scattered(cell: vec2<i32>) -> vec2<f32> {
+    var n = bitcast<vec2<u32>>(cell) * vec2<u32>(1597334677u, 3812015801u);
+    let mixed = (n.x ^ n.y) * 1597334677u;
+    n = vec2<u32>(mixed, mixed * 3812015801u) >> vec2<u32>(8u);
+    return vec2<f32>(n) / 16777216.0;
+}
+
+// Renner og rygger som følger fallet. `side` går på tvers av det, og `at` er
+// stedet målt i bredden av en renne. Gir høyden fra -1 til 1, og hvor mye den
+// endrer seg langs `side`. Hver rute har sine renner ut fra et punkt nær
+// midten, og de fire nærmeste rutene glir over i hverandre.
+fn gullies(at: vec2<f32>, side: vec2<f32>) -> vec2<f32> {
+    let corner = floor(at - 0.5);
+    let inside = at - 0.5 - corner;
+    var sum = vec2<f32>(0.0);
+    var weights = 1e-3;
+    for (var index = 0; index < 4; index++) {
+        let cell = vec2<i32>(index & 1, index >> 1u);
+        let away = inside - vec2<f32>(cell);
+        let near = max(1.0 - dot(away, away), 0.0);
+        let weight = near * near;
+        let turn = (dot(away, side) + scattered(vec2<i32>(corner) + cell).x) * 6.2831853;
+        sum += vec2<f32>(cos(turn), -sin(turn)) * weight;
+        weights += weight;
+    }
+    return sum / weights;
+}
+
+// Myk støy fra 0 til 1.
+fn patches(at: vec2<f32>) -> f32 {
+    let corner = vec2<i32>(floor(at));
+    let t = fract(at);
+    let s = t * t * (3.0 - 2.0 * t);
+    let top = mix(scattered(corner).x, scattered(corner + vec2<i32>(1, 0)).x, s.x);
+    let bottom = mix(scattered(corner + vec2<i32>(0, 1)).x, scattered(corner + vec2<i32>(1, 1)).x, s.x);
+    return mix(top, bottom, s.y);
+}
+
+// Så mange steder mot sola letes det etter fjell som skygger, og så mye lenger
+// er hvert skritt enn det forrige.
+const STEPS: i32 = 6;
+const STRIDE: f32 = 2.0;
+// Så høyt sola står når skyggene faller, som stigning. Den er lavere enn den
+// som lyser på liene, så skyggene blir lange nok til å synes.
+const LOW_SUN: f32 = 0.62;
+
+@fragment
+fn fs_light(in: LightOutput) -> @location(0) vec4<f32> {
+    let ground = ground_at(in.pixel);
+    if !ground.hit {
+        return vec4<f32>(0.0);
+    }
+    let at = ground.map;
+    let level = globals.relief_level;
+    // Ingenting tegnes på havet og der kartet er tonet helt ut.
+    if height_at(at, level + 3.0) <= 0.0
+        || textureSampleLevel(fade_amount, fade_sampler, to_fade(at), 0.0).r >= 1.0 {
+        return vec4<f32>(0.0);
+    }
+    let cell = globals.relief_cell * exp2(level);
+    // De store formene sammen med de små: uten dem ser fjellene ut som en
+    // jevn rynkete flate, og ikke som massiver med daler mellom.
+    var fine = slope_at(at, level);
+    let broad = slope_at(at, level + 2.0);
+    let height = height_at(at, level);
+
+    // Rennene. Høydene viser ikke noe så smalt, så de tegnes bare når spilleren
+    // er så nær at det ellers ville vært tomt der, og bare i lier.
+    var carved = 0.0;
+    let away = 1.0 + (ground.place.y * globals.tilt.x) / globals.eye;
+    let pixel = 2.0 * away / (globals.clip_per_unit.x * globals.viewport_px.x);
+    let steep = length(fine);
+    if globals.gullies > 0.0 && steep * globals.relief_steep > 0.08 {
+        let from_corner = at - globals.relief_origin;
+        let cut = steep * globals.gullies * smoothstep(0.08, 0.4, steep * globals.relief_steep);
+        var width = globals.finest * 6.0;
+        var strength = 1.0;
+        for (var octave = 0; octave < 2; octave++) {
+            let seen = strength * smoothstep(8.0, 24.0, width / pixel);
+            if seen <= 0.0 {
+                break;
+            }
+            let side = normalize(vec2<f32>(-fine.y, fine.x));
+            let found = gullies(from_corner / width, side);
+            fine += side * found.y * cut * seen;
+            carved += found.x * seen;
+            width *= 0.5;
+            strength *= 0.55;
+        }
+    }
+
+    let slope = (fine * 0.6 + broad * 0.8) * globals.relief_steep;
+    let normal = normalize(vec3<f32>(-slope, 1.0));
+    var sun = dot(normal, globals.sun) - globals.sun.z;
+
+    // Slagskyggene. Lenger unna leses høydene fra et grovere nivå, så skyggen
+    // er skarp ved fjellet og myk ytterst.
+    if globals.shadow > 0.0 {
+        let toward = normalize(globals.sun.xy);
+        var reach = cell * 1.5;
+        var hidden = 0.0;
+        for (var step = 0; step < STEPS; step++) {
+            let other = height_at(at + toward * reach, level + log2(reach / cell) * 0.6);
+            let over = (other - height) * globals.relief_steep / reach - LOW_SUN;
+            hidden = max(hidden, over);
+            reach *= STRIDE;
+        }
+        let shadow = smoothstep(0.0, 0.35, hidden);
+        sun = mix(sun, min(sun, 0.0) - globals.shadow, shadow);
+    }
+
+    // Dalene får mindre av himmelen enn ryggene. Et sted er en dal når det
+    // ligger lavere enn gjennomsnittet rundt.
+    let near_mean = height_at(at, level + 2.0) - height;
+    let far_mean = height_at(at, level + 4.0) - height;
+    let sunk = (near_mean / 4.0 + far_mean / 16.0) * globals.relief_steep / cell;
+    sun -= globals.depth * clamp(sunk - 0.05 * carved * globals.gullies, -0.6, 0.8);
+
+    // Skyggen flater ut mot DARKEST, så en stupbratt li fortsatt har farge og
+    // former i seg.
+    let dark = DARKEST * (1.0 - exp(min(sun, 0.0) * globals.relief_strength / DARKEST));
+    let bright = clamp(sun * globals.relief_strength * globals.relief_glow, 0.0, 1.0);
+
+    // Snøen ligger over snøgrensen, men ikke i de bratteste veggene. Toppene
+    // og ryggene får snø før viddene, så fargene på brettet synes mellom dem.
+    // Kanten er ujevn.
+    let on_map = (at - globals.relief_origin) * globals.relief_per_unit;
+    let line = textureSampleLevel(snow_line, relief_sampler, on_map, 0.0).r;
+    let around = height_at(at, max(level, log2(globals.finest * 40.0 / globals.relief_cell)));
+    let above = height - line + clamp((height - around) * 0.9, -0.25 * line, 0.2 * line);
+    let spread = 40.0 + 0.07 * line;
+    let cliff = smoothstep(0.8, 1.6, length(fine) * globals.relief_steep);
+    var edge = above / spread;
+    // Langt fra kanten har ujevnheten ikke noe å si.
+    if abs(edge) < 2.5 {
+        let from_corner = at - globals.relief_origin;
+        for (var size = 4.0; size < 60.0; size *= 3.4) {
+            let width = globals.finest * size;
+            edge += (patches(from_corner / width) - 0.5) * 1.2
+                * smoothstep(3.0, 8.0, width / pixel);
+        }
+        edge -= carved * 0.25;
+    }
+    let snow = smoothstep(-0.5, 0.7, edge) * (1.0 - 0.8 * cliff);
+    let rock = max(smoothstep(0.2, 0.95, height / max(line, 1.0)), cliff);
+    return vec4<f32>(dark, bright, snow, rock);
 }

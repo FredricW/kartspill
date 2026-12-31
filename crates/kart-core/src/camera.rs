@@ -29,7 +29,7 @@ const NEAR: f32 = 0.05;
 /// Så mange ganger høyere enn i virkeligheten er fjellene når visningen er
 /// [`LIFT_SPAN`] kartenheter på den korteste siden. Et større utsnitt trenger
 /// høyere fjell for at de skal synes, og et mindre trenger lavere.
-const LIFT: f32 = 3.0;
+const LIFT: f32 = 3.6;
 const LIFT_SPAN: f32 = 120_000.0;
 const LIFT_GROWTH: f32 = 0.75;
 /// Størrelsen på rutene i det hevede kartet, i skjermpunkter.

@@ -406,16 +406,29 @@ pub fn lean(map: &LoadedMap, viewport: [f32; 2], raised: f32) -> Option<Lean> {
 pub fn shading(palette: &Palette, raised: f32) -> Shading {
     // De lyse fargene tåler lite lys før de blir hvite, og de mørke trenger
     // mer av både lys og skygge.
-    let (strength, glow, steep) = if std::ptr::eq(palette, &DARK) {
+    let dark = std::ptr::eq(palette, &DARK);
+    let (strength, glow, steep) = if dark {
         (0.9, 1.1, 1.2)
     } else {
-        (0.75, 0.25, 1.4)
+        (0.95, 0.3, 1.4)
+    };
+    // Snøen er dempet i det mørke utseendet, som i måneskinn.
+    let snow = if dark {
+        [0.74, 0.81, 0.95, 0.75 * raised]
+    } else {
+        [1.0, 1.0, 1.0, 0.86 * raised]
     };
     Shading {
         strength: strength * raised,
         glow,
         steep,
         growth: 0.5,
+        snow,
+        gullies: 0.45,
+        shadow: 0.35,
+        depth: 0.5,
+        haze: 0.35,
+        rock: raised * if dark { 0.15 } else { 0.25 },
         ..Shading::NONE
     }
 }
