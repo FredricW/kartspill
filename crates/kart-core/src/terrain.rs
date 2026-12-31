@@ -14,7 +14,7 @@ use serde::{Deserialize, Serialize};
 use crate::pack::{Names, Source, decode_points};
 
 pub const MAGIC: &[u8; 8] = b"KARTTERR";
-pub const FORMAT_VERSION: u16 = 5;
+pub const FORMAT_VERSION: u16 = 8;
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Terrain {
@@ -38,6 +38,48 @@ pub struct Region {
     /// elvene først, så de minste veiene, de største, jernbanen og
     /// kraftnettet øverst.
     pub roads: Vec<RoadLayer>,
+    /// Høydene under kartet, som skygger og hever det i 3D.
+    pub heights: Option<HeightMap>,
+    /// Dybdene i havet rundt, som farger det i 3D.
+    pub depths: Option<DepthMap>,
+}
+
+/// Meter over havet i et rutenett over et utsnitt, og finere lag med det som
+/// skiller dem fra de grovere. Se [`crate::heights`].
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct HeightMap {
+    /// Min x, min y, maks x og maks y i kartenheter.
+    pub bounds: [f32; 4],
+    /// Antall ruter hver vei i det groveste laget.
+    pub size: [u32; 2],
+    /// Det høyeste stedet, i meter.
+    pub highest: f32,
+    /// Det groveste laget først. Hvert lag har dobbelt så mange ruter hver
+    /// vei som det forrige. Tomt i en katalog.
+    pub layers: Vec<HeightLayer>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct HeightLayer {
+    /// Trinnet tallene er rundet av til, i meter.
+    pub step: f32,
+    /// Fliser på [`crate::heights::TILE`] ruter hver vei, rad for rad, pakket
+    /// med [`crate::wavelet::pack`]. En flis uten bytes er bare nuller.
+    pub tiles: Vec<Vec<u8>>,
+}
+
+/// Dybdene i et rutenett over et utsnitt, som kvadratroten av antall meter.
+/// Null er land.
+/// Da er det like mange trinn på grunnene langs kysten som i dyphavet. De
+/// fortsetter litt inn under landet, for kysten på kartet er finere enn rutene.
+/// Se [`crate::sea`].
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct DepthMap {
+    /// Min x, min y, maks x og maks y i kartenheter.
+    pub bounds: [f32; 4],
+    /// Antall ruter hver vei.
+    pub size: [u32; 2],
+    pub layer: HeightLayer,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -169,6 +211,11 @@ impl Terrain {
                             lines: Vec::new(),
                         })
                         .collect(),
+                    heights: region.heights.as_ref().map(|heights| HeightMap {
+                        layers: Vec::new(),
+                        ..heights.clone()
+                    }),
+                    depths: None,
                 })
                 .collect(),
         }
@@ -198,6 +245,11 @@ impl Terrain {
             .iter()
             .flat_map(|region| &region.layers)
             .any(|layer| core::mem::discriminant(&layer.kind) == core::mem::discriminant(&kind))
+    }
+
+    /// Om minst ett utsnitt har høyder, så kartet kan vises i 3D.
+    pub fn has_heights(&self) -> bool {
+        self.regions.iter().any(|region| region.heights.is_some())
     }
 
     /// Om minst ett utsnitt har veier.
@@ -364,6 +416,23 @@ mod tests {
                         ],
                     ),
                 ],
+                heights: Some(HeightMap {
+                    bounds: [0.0, 0.0, 10.0, 10.0],
+                    size: [10, 10],
+                    highest: 700.0,
+                    layers: vec![HeightLayer {
+                        step: 5.0,
+                        tiles: vec![vec![1, 2, 3]],
+                    }],
+                }),
+                depths: Some(DepthMap {
+                    bounds: [0.0, 0.0, 10.0, 10.0],
+                    size: [10, 10],
+                    layer: HeightLayer {
+                        step: 0.5,
+                        tiles: vec![vec![4, 5]],
+                    },
+                }),
             }],
         }
     }
@@ -531,6 +600,8 @@ mod tests {
                 triangles: encode_triangles(&indices),
             }],
             roads: vec![],
+            heights: None,
+            depths: None,
         };
         let loaded = LoadedTerrain::from_region(&region).unwrap();
         assert_eq!(loaded.indices, indices);

@@ -294,6 +294,7 @@ mod tests {
             scale,
             viewport,
             curve: 0.0,
+            lean: None,
         };
         let lines = lines(&camera, &projection, 24.0);
         let mut crossing = 0;
@@ -361,6 +362,7 @@ mod tests {
                 scale,
                 viewport: [800.0, 600.0],
                 curve: 0.0,
+                lean: None,
             };
             lines(&camera, &utm, 24.0)
                 .iter()
@@ -402,6 +404,7 @@ mod tests {
             scale: 0.0005,
             viewport: [800.0, 600.0],
             curve: 0.0,
+            lean: None,
         };
         let lines = lines(&camera, &laea, 24.0);
         let pole = camera.map_to_screen(laea.to_map(0.0, 90.0));

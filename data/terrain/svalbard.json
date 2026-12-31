@@ -5,10 +5,22 @@
   },
   "sources": [
     {
-      "name": "ETOPO 2022 (høyde)",
+      "name": "ETOPO 2022 (høyde og havdybde)",
       "license": "Fritt",
       "attribution": "NOAA National Centers for Environmental Information",
       "url": "https://doi.org/10.25921/fd45-gt74"
+    },
+    {
+      "name": "Terrengmodell Svalbard, DTM 50 (høydene i 3D)",
+      "license": "CC BY 4.0",
+      "attribution": "© Norsk Polarinstitutt",
+      "url": "https://kartkatalog.geonorge.no/metadata/svalbard-dtm-50/3a83e0a7-113e-4850-8fed-1646838acb02"
+    },
+    {
+      "name": "Terrengmodell Jan Mayen, DTM 5 (høydene i 3D)",
+      "license": "CC BY 4.0",
+      "attribution": "© Norsk Polarinstitutt",
+      "url": "https://kartkatalog.geonorge.no/metadata/jan-mayen-dtm-5/731a0602-d262-483d-aaa6-474cef68e82a"
     },
     {
       "name": "Kartdata Svalbard 1:1 000 000 (S1000), isbreer, innsjøer og elver",
@@ -34,6 +46,8 @@
       "maps": ["svalbard/svalbard"],
       "unit": 20.0,
       "layers": ".cache/work/terreng-svalbard.geojson",
+      "heights": ".cache/work/hoyder-svalbard.json",
+      "depths": ".cache/work/dybder-svalbard.json",
       "rivers": ".cache/work/terreng-svalbard-elver.geojson",
       "roads": ".cache/work/terreng-svalbard-veier.geojson"
     },
@@ -41,6 +55,8 @@
       "maps": ["svalbard/jan-mayen"],
       "unit": 5.0,
       "layers": ".cache/work/terreng-jan-mayen.geojson",
+      "heights": ".cache/work/hoyder-jan-mayen.json",
+      "depths": ".cache/work/dybder-jan-mayen.json",
       "roads": ".cache/work/terreng-jan-mayen-veier.geojson"
     }
   ]

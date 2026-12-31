@@ -5,7 +5,7 @@
   },
   "sources": [
     {
-      "name": "ETOPO 2022 (høyde)",
+      "name": "ETOPO 2022 (høyde og havdybde)",
       "license": "Fritt",
       "attribution": "NOAA National Centers for Environmental Information",
       "url": "https://doi.org/10.25921/fd45-gt74"
@@ -22,6 +22,8 @@
       "maps": ["usa/usa"],
       "unit": 200.0,
       "layers": ".cache/work/terreng-usa.geojson",
+      "heights": ".cache/work/hoyder-usa.json",
+      "depths": ".cache/work/dybder-usa.json",
       "rivers": ".cache/work/terreng-usa-elver.geojson",
       "roads": ".cache/work/terreng-usa-veier.geojson"
     }

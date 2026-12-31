@@ -3,8 +3,10 @@
 
 use anyhow::{Context, Result};
 use kart_core::camera::Camera;
+use kart_core::heights::{Heights, Near};
 use kart_core::map::LoadedMap;
 use kart_core::pack::{Pack, Section, Side};
+use kart_core::sea::Sea;
 use kart_core::terrain::{LoadedTerrain, Terrain};
 use kart_render::{LineStyle, MapRenderer};
 use kart_ui::theme::{self, Palette};
@@ -31,6 +33,9 @@ pub struct Options {
     /// krummer mot kantene. Spillet gir brettet litt mindre plass, så
     /// krumningen er ikke helt den samme. Tidsmålingen bruker et flatt kart.
     pub globe: bool,
+    /// Vis kartet i 3D, som i spillet: fjellene får skygger, og kartet lener
+    /// seg bakover når utsnittet er nært nok.
+    pub raised: bool,
 }
 
 pub fn preview(pack_path: &str, board_id: &str, out_path: &str, options: &Options) -> Result<()> {
@@ -86,6 +91,8 @@ pub fn preview(pack_path: &str, board_id: &str, out_path: &str, options: &Option
 
     // Terrenglagene tegnes med spillets farger, så de gir et utseende.
     let mut terrain = None;
+    let mut heights = None;
+    let mut sea = None;
     for path in &options.terrain {
         let file = Terrain::decode(&std::fs::read(path).with_context(|| path.clone())?)
             .map_err(|error| anyhow::anyhow!("{path}: {error}"))?;
@@ -95,6 +102,10 @@ pub fn preview(pack_path: &str, board_id: &str, out_path: &str, options: &Option
                 LoadedTerrain::from_region(region)
                     .with_context(|| format!("{path} kan ikke pakkes ut"))?,
             );
+            let map = region.heights.as_ref().filter(|_| options.raised);
+            heights = map.and_then(Heights::from_map);
+            let map = region.depths.as_ref().filter(|_| options.raised);
+            sea = map.and_then(Sea::from_map);
         }
     }
     let palette = options
@@ -114,6 +125,14 @@ pub fn preview(pack_path: &str, board_id: &str, out_path: &str, options: &Option
     };
     let started = Instant::now();
     let mut renderer = MapRenderer::new(&device, FORMAT, SAMPLES);
+    let raised = if heights.is_some() { 1.0 } else { 0.0 };
+    if let Some(heights) = &heights {
+        renderer.set_heights(&device, &queue, Some((heights, &map.projection)));
+        let palette = palette.unwrap_or(&theme::LIGHT);
+        renderer.set_shading(theme::shading(palette, raised));
+        renderer.set_sea(&device, &queue, sea.as_ref());
+        renderer.set_sea_style(theme::sea(palette, raised, theme::has_oceans(&pack)));
+    }
     // Et stillbilde har ingen brikker å samle.
     let still = |_| None;
     renderer.set_map(&device, &queue, &map, still, |sides| {
@@ -148,7 +167,7 @@ pub fn preview(pack_path: &str, board_id: &str, out_path: &str, options: &Option
     });
     renderer.set_terrain(&device, &queue, terrain.as_ref());
     if let (Some(terrain), Some(palette)) = (&terrain, palette) {
-        let colors = theme::terrain_colors(palette, options.layers, terrain);
+        let colors = theme::terrain_colors(palette, options.layers, terrain, 1.0 - raised);
         renderer.set_terrain_colors(&queue, &colors);
         renderer.set_roads(
             &device,
@@ -227,14 +246,21 @@ pub fn preview(pack_path: &str, board_id: &str, out_path: &str, options: &Option
             ];
         }
     }
-    let fit = Camera::fit(
+    let mut fit = Camera::fit(
         [bounds[0], bounds[1]],
         [bounds[2], bounds[3]],
         [width as f32, height as f32],
     );
-    let draw = |camera: &Camera| {
+    fit.lean = theme::lean(&map, fit.viewport, raised);
+    let mut near = Near::default();
+    let mut draw = |camera: &Camera| {
+        if let Some(heights) = &heights {
+            near.follow(heights, camera, usize::MAX);
+            renderer.set_near(&device, &queue, &near);
+        }
         renderer.set_camera(&queue, camera, 2.0);
         let mut encoder = device.create_command_encoder(&Default::default());
+        renderer.render_resolved(&device, &mut encoder, [width, height], [0.0; 4]);
         {
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: None,

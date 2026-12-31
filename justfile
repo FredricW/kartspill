@@ -28,7 +28,7 @@ check:
 # Valg kommer etter bildefilen: `--theme light|dark` gir spillets farger,
 # `--layers elevation,ice,forest,urban,lakes,rivers,roads` tegner terrenglag (`all-roads` gir
 # alle veiene og ikke bare hovedveiene), og `--zoom 4 --at 0.2,0.8` går
-# nærmere et sted på brettet.
+# nærmere et sted på brettet. `--view 3d` viser brettet i 3D, som i spillet.
 [doc("Tegner et brett til bilde uten skjerm og måler GPU-tid.")]
 preview pack board out="target/preview.png" *flags:
     cargo run --release -p kart-tools -- preview assets/packs/{{pack}}.kartpack {{board}} {{out}} {{flags}}
@@ -37,8 +37,9 @@ preview pack board out="target/preview.png" *flags:
 # `--tap 103,170` og `--scroll 300` spilles av i rekkefølge før bildet tas,
 # `--theme light|dark` velger utseende og `--lang nb|en` språk. `--settle 0`
 # og `--wait 0.5` tar bildet midt i en bevegelse, og `--film 2` lager en film.
-# `--days 1` lar en dag gå, så det som skal øves på kommer. `--online on` lar
-# appen hente adresser og ruter, og `--type tekst` skriver i et felt.
+# `--days 1` lar en dag gå, så det som skal øves på kommer. `--view 2d` viser
+# kartet flatt. `--online on` lar appen hente adresser og ruter, og
+# `--type tekst` skriver i et felt.
 [doc("Tegner en skjerm i spillet til bilde uten skjerm.")]
 screen out="target/screen.png" *flags:
     cargo run --release -p kart-tools -- screen {{out}} {{flags}}
@@ -63,7 +64,7 @@ icons:
 # Rutedataene fra Entur er 110 MB og pakkes ut til 1 GB.
 [doc("Henter kildedataene til .cache/sources. Trengs bare når kartdata skal bygges.")]
 data-fetch:
-    mkdir -p .cache/sources/ne .cache/sources/ne_admin1_lakes .cache/sources/census .cache/sources/ne_places .cache/sources/ne_urban .cache/sources/ne_roads .cache/sources/ne_marine .cache/sources/ne_lakes .cache/sources/ne_rivers .cache/sources/stedsnavn .cache/sources/fjordkatalogen .cache/sources/etopo .cache/sources/grunnkretser .cache/sources/n250 .cache/sources/banenettverk .cache/sources/entur .cache/sources/npolar .cache/sources/nve
+    mkdir -p .cache/sources/ne .cache/sources/ne_admin1_lakes .cache/sources/census .cache/sources/ne_places .cache/sources/ne_urban .cache/sources/ne_roads .cache/sources/ne_marine .cache/sources/ne_lakes .cache/sources/ne_rivers .cache/sources/stedsnavn .cache/sources/fjordkatalogen .cache/sources/etopo .cache/sources/grunnkretser .cache/sources/n250 .cache/sources/banenettverk .cache/sources/entur .cache/sources/npolar .cache/sources/nve .cache/sources/nhm
     cd .cache/sources && curl -sSf -o n1000.zip https://nedlasting.geonorge.no/geonorge/Basisdata/N1000Kartdata/FGDB/Basisdata_0000_Norge_25833_N1000Kartdata_FGDB.zip && unzip -o -q n1000.zip
     cd .cache/sources && curl -sSf -o stedsnavn.zip https://nedlasting.geonorge.no/geonorge/Basisdata/Stedsnavn/FGDB/Basisdata_0000_Norge_25833_Stedsnavn_FGDB.zip && unzip -o -q stedsnavn.zip -d stedsnavn
     cd .cache/sources && curl -sSf -o grunnkretser.zip https://nedlasting.geonorge.no/geonorge/Basisdata/Grunnkretser/FGDB/Basisdata_0000_Norge_25833_Grunnkretser_FGDB.zip && unzip -o -q grunnkretser.zip -d grunnkretser
@@ -82,6 +83,9 @@ data-fetch:
     cd .cache/sources/npolar && curl -sSf -o J50_SHP.zip https://api.npolar.no/dataset/3d1b17f3-a22e-478e-8e5d-4a1118a1e8b0/attachment/e7722be4-0734-4a1d-95f1-064d99d8dbf9/_blob && unzip -o -q J50_SHP.zip -d J50_SHP
     cd .cache/sources/npolar && curl -sSf -o NP_S0_Stedsnavn_FileGDB.zip https://api.npolar.no/dataset/f8e14c1b-a91b-45db-9a27-7ec652a801c9/attachment/96565f6f-93d4-4e8f-accb-4d03f0cc92dc/_blob && unzip -o -q NP_S0_Stedsnavn_FileGDB.zip -d NP_S0_Stedsnavn_FileGDB
     cd .cache/sources/npolar && curl -sSf -o NP_J0_Stedsnavn_FileGDB.zip https://api.npolar.no/dataset/3534b12b-cdbb-469e-90ba-b50b797ded36/attachment/93938daa-cae7-48e1-995f-08d377f6c827/_blob && unzip -o -q NP_J0_Stedsnavn_FileGDB.zip -d NP_J0_Stedsnavn_FileGDB
+    cd .cache/sources/npolar && curl -sSf -o SvalbardDTM50.zip https://nedlasting.geonorge.no/geonorge/Basisdata/SvalbardDTM50/TIFF/Basisdata_2100_Svalbard_25833_SvalbardDTM50_TIFF.zip && unzip -o -q SvalbardDTM50.zip -d SvalbardDTM50
+    cd .cache/sources/npolar && curl -sSf -o JanMayenDTM5.zip https://nedlasting.geonorge.no/geonorge/Basisdata/JanMayenDTM5/TIFF/Basisdata_2211_Jan_Mayen_25829_JanMayenDTM5_TIFF.zip && unzip -o -q JanMayenDTM5.zip -d JanMayenDTM5
+    tools/pipeline/hoydemodell.sh .cache/sources/nhm
     cd .cache/sources && curl -sSf -o fjordkatalogen.zip "https://kart.miljodirektoratet.no/geoserver/fjordkatalogen/ows?service=WFS&version=1.0.0&request=GetFeature&typeName=fjordkatalogen_omrade&outputformat=SHAPE-ZIP" && unzip -o -q fjordkatalogen.zip -d fjordkatalogen
     cd .cache/sources && curl -sSf -o ne_countries.zip https://naciscdn.org/naturalearth/10m/cultural/ne_10m_admin_0_countries_swe.zip && unzip -o -q ne_countries.zip -d ne
     cd .cache/sources && curl -sSf -o ne_admin1_lakes.zip https://naciscdn.org/naturalearth/10m/cultural/ne_10m_admin_1_states_provinces_lakes.zip && unzip -o -q ne_admin1_lakes.zip -d ne_admin1_lakes
@@ -93,6 +97,7 @@ data-fetch:
     cd .cache/sources && curl -sSf -o ne_lakes.zip https://naciscdn.org/naturalearth/10m/physical/ne_10m_lakes.zip && unzip -o -q ne_lakes.zip -d ne_lakes
     cd .cache/sources && curl -sSf -o ne_rivers.zip https://naciscdn.org/naturalearth/10m/physical/ne_10m_rivers_lake_centerlines.zip && unzip -o -q ne_rivers.zip -d ne_rivers
     cd .cache/sources/etopo && curl -sSf -O https://www.ngdc.noaa.gov/mgg/global/relief/ETOPO2022/data/60s/60s_surface_elev_gtif/ETOPO_2022_v1_60s_N90W180_surface.tif
+    cd .cache/sources/etopo && curl -sSf -O https://www.ngdc.noaa.gov/mgg/global/relief/ETOPO2022/data/30s/30s_surface_elev_gtif/ETOPO_2022_v1_30s_N90W180_surface.tif
     cd .cache/sources/etopo && for tile in N60E000 N75E000 N75E015 N75E030 N75W015 N90E000 N90E015 N90E030; do curl -sSf -O "https://www.ngdc.noaa.gov/mgg/global/relief/ETOPO2022/data/15s/15s_surface_elev_gtif/ETOPO_2022_v1_15s_${tile}_surface.tif"; done
     cd .cache/sources && curl -sSf -o cldr_nb.json https://raw.githubusercontent.com/unicode-org/cldr-json/main/cldr-json/cldr-localenames-full/main/nb/territories.json
     cd .cache/sources && curl -sSf -o cldr_en.json https://raw.githubusercontent.com/unicode-org/cldr-json/main/cldr-json/cldr-localenames-full/main/en/territories.json

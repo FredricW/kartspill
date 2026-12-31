@@ -12,12 +12,17 @@
 
 use std::ops::Range;
 
-use kart_core::camera::Camera;
+use kart_core::camera::{Camera, GRID_CELL};
 use kart_core::fade::Fade;
+use kart_core::heights::{self, DETAILS, Heights, Near, TILE, Tile};
 use kart_core::map::{CONTEXT, LoadedMap};
 use kart_core::outline::Ring;
 use kart_core::pack::Side;
+use kart_core::projection::Projection;
+use kart_core::sea::Sea;
+use kart_core::snow;
 use kart_core::terrain::{LoadedTerrain, RoadClass};
+use std::sync::Arc;
 use wgpu::util::DeviceExt as _;
 
 /// Hvordan en grense eller en vei tegnes.
@@ -71,7 +76,7 @@ struct OutlineInstance {
 }
 
 #[repr(C)]
-#[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
+#[derive(Clone, Copy, PartialEq, bytemuck::Pod, bytemuck::Zeroable)]
 struct Globals {
     center: [f32; 2],
     clip_per_unit: [f32; 2],
@@ -101,8 +106,163 @@ struct Globals {
     tie_fade: f32,
     tie_thick: f32,
     tie_reach: f32,
-    /// Fyller ut til størrelsen skyggeren regner med.
-    padding: f32,
+    relief_strength: f32,
+    relief_origin: [f32; 2],
+    relief_per_unit: [f32; 2],
+    sun: [f32; 3],
+    relief_steep: f32,
+    relief_level: f32,
+    lift_level: f32,
+    tilt: [f32; 2],
+    eye: f32,
+    lift: f32,
+    overscan: [f32; 2],
+    relief_glow: f32,
+    relief_cell: f32,
+    /// Fyller ut til en firedel av størrelsen skyggeren regner med.
+    padding: [f32; 2],
+    near_scale: [[f32; 4]; DETAILS],
+    near_window: [[f32; 4]; DETAILS],
+    snow: [f32; 4],
+    finest: f32,
+    gullies: f32,
+    shadow: f32,
+    depth: f32,
+    haze: f32,
+    rock: f32,
+    padding_after: [f32; 2],
+    sea_shallow: [f32; 4],
+    sea_deep: [f32; 4],
+    sea_origin: [f32; 2],
+    sea_per_unit: [f32; 2],
+    sea_fade_origin: [f32; 2],
+    sea_fade_per_unit: [f32; 2],
+    sea_relief: f32,
+    sea_glitter: f32,
+    padding_last: [f32; 2],
+}
+
+impl Globals {
+    /// Det samme uten det som ikke har noe å si for lyset over terrenget.
+    fn for_light(&self) -> Self {
+        let mut kept: Self = bytemuck::Zeroable::zeroed();
+        kept.center = self.center;
+        kept.clip_per_unit = self.clip_per_unit;
+        kept.viewport_px = self.viewport_px;
+        kept.curve = self.curve;
+        kept.relief_strength = self.relief_strength;
+        kept.sun = self.sun;
+        kept.relief_steep = self.relief_steep;
+        kept.relief_level = self.relief_level;
+        kept.tilt = self.tilt;
+        kept.eye = self.eye;
+        kept.relief_glow = self.relief_glow;
+        kept.near_scale = self.near_scale;
+        kept.near_window = self.near_window;
+        kept.snow = self.snow;
+        kept.gullies = self.gullies;
+        kept.shadow = self.shadow;
+        kept.depth = self.depth;
+        kept
+    }
+}
+
+/// Hvor mye større enn visningen bildet av et hevet kart er, i bredden og i
+/// høyden. Et fjell heves oppover på skjermen, så det nederst i visningen
+/// hentes fra under den.
+const OVERSCAN: [f32; 2] = [1.08, 1.24];
+
+/// Hvordan høydene skygger kartet, se [`MapRenderer::set_heights`].
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Shading {
+    /// 0 gir et kart uten skygger.
+    pub strength: f32,
+    /// Hvor mye liene mot sola lysner, mot hvor mye de i skyggen mørkner. De
+    /// lyse fargene tåler lite før de blir hvite, og de mørke trenger mer.
+    pub glow: f32,
+    /// Hvor mye brattere bakken er i skyggene når et skjermpunkt er 200 meter.
+    pub steep: f32,
+    /// Hvor mye brattheten vokser når kartet vises lenger unna, som eksponent
+    /// av målestokken. Store områder er flate, så uten den ble hele landet
+    /// uten skygger.
+    pub growth: f32,
+    /// Retningen lyset kommer fra i grader med klokka fra oppover på kartet,
+    /// og hvor høyt det står.
+    pub azimuth: f32,
+    pub altitude: f32,
+    /// Fargen på snøen på toppene, og hvor godt den dekker.
+    pub snow: [f32; 4],
+    /// Hvor dype rennene i liene er. De er tegnet, og finnes ikke i høydene.
+    pub gullies: f32,
+    /// Hvor mørke skyggene fjellene kaster på hverandre er.
+    pub shadow: f32,
+    /// Hvor mye dalene mørkner og ryggene lysner.
+    pub depth: f32,
+    /// Hvor mye det som ligger lengst unna, blekner når kartet lener seg.
+    pub haze: f32,
+    /// Hvor mye fjellet mørkner fra lavlandet og opp mot snøen.
+    pub rock: f32,
+}
+
+impl Shading {
+    pub const NONE: Self = Self {
+        strength: 0.0,
+        glow: 1.0,
+        steep: 1.0,
+        growth: 0.0,
+        azimuth: 315.0,
+        altitude: 45.0,
+        snow: [0.0; 4],
+        gullies: 0.0,
+        shadow: 0.0,
+        depth: 0.0,
+        haze: 0.0,
+        rock: 0.0,
+    };
+
+    fn sun(self) -> [f32; 3] {
+        let (azimuth, altitude) = (self.azimuth.to_radians(), self.altitude.to_radians());
+        [
+            azimuth.sin() * altitude.cos(),
+            -azimuth.cos() * altitude.cos(),
+            altitude.sin(),
+        ]
+    }
+
+    fn steepness(self, unit_per_point: f32) -> f32 {
+        self.steep * (unit_per_point / 200.0).max(1.0).powf(self.growth)
+    }
+}
+
+/// Hvordan havet rundt kartet farges, se [`MapRenderer::set_sea`].
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct SeaStyle {
+    /// Fargen der det er grunnest og der det er dypest. Med alfa 0 i begge
+    /// tegnes ikke havet.
+    pub shallow: [f32; 4],
+    pub deep: [f32; 4],
+    /// Hvor tydelig formene på havbunnen er.
+    pub relief: f32,
+    /// Hvor sterkt havet glitrer. Glitteret endrer seg bare når kartet flytter
+    /// seg, så et stille kart trenger ikke tegnes på nytt.
+    pub glitter: f32,
+    /// Kartet har havene som flater. Da tegnes formene på bunnen oppå flatene,
+    /// og havet bare der flatene er gjennomsiktige.
+    pub over_units: bool,
+}
+
+impl SeaStyle {
+    pub const NONE: Self = Self {
+        shallow: [0.0; 4],
+        deep: [0.0; 4],
+        relief: 0.0,
+        glitter: 0.0,
+        over_units: false,
+    };
+
+    fn is_visible(self) -> bool {
+        self.shallow[3] > 0.0 || self.deep[3] > 0.0
+    }
 }
 
 /// Så mange fargeendringer kan bre seg over kartet samtidig.
@@ -276,6 +436,10 @@ impl Gathering {
 }
 
 pub struct MapRenderer {
+    sea_pipeline: wgpu::RenderPipeline,
+    erase_pipeline: wgpu::RenderPipeline,
+    seabed_pipeline: wgpu::RenderPipeline,
+    sea_under_pipeline: wgpu::RenderPipeline,
     fill_pipeline: wgpu::RenderPipeline,
     line_pipeline: wgpu::RenderPipeline,
     road_pipeline: wgpu::RenderPipeline,
@@ -285,6 +449,7 @@ pub struct MapRenderer {
     fade_layout: wgpu::BindGroupLayout,
     fade_sampler: wgpu::Sampler,
     fade: FadeScene,
+    sea_fade: FadeScene,
     gathering: Gathering,
     floods: [Flood; FLOODS],
     glint: Glint,
@@ -302,7 +467,97 @@ pub struct MapRenderer {
     rails: Option<(wgpu::Buffer, u32)>,
     road_thinning: RoadThinning,
     ties: Ties,
-    resolved: Option<Resolved>,
+    resolved: Resolved,
+    relief_layout: wgpu::BindGroupLayout,
+    relief: ReliefScene,
+    shading: Shading,
+    sea: Option<SeaScene>,
+    sea_style: SeaStyle,
+    raised: Raised,
+    light: Light,
+    /// Det skyggeren fikk i siste [`Self::set_camera`].
+    seen: Globals,
+    /// Kartet tegnes alltid til det egne målet, og ikke bare når det er hevet.
+    always_resolved: bool,
+    /// Kameraet fra siste [`Self::set_camera`] lener seg, så kartet heves.
+    tilted: bool,
+    pixels_per_point: f32,
+}
+
+/// Høydene som er lastet opp for kartet.
+struct ReliefScene {
+    texture: wgpu::Texture,
+    /// De finere lagene rundt det spilleren ser.
+    near: [NearTexture; DETAILS],
+    /// Høyden snøen begynner på over kartet.
+    snow_line: wgpu::Texture,
+    bind_group: wgpu::BindGroup,
+    origin: [f32; 2],
+    per_unit: [f32; 2],
+    /// Størrelsen på en rute i kartenheter, eller 0 uten høyder.
+    cell: f32,
+    /// Det samme for det fineste laget, også når det ikke er i bruk.
+    finest: f32,
+    levels: u32,
+}
+
+/// Dybdene i havet som er lastet opp for kartet.
+struct SeaScene {
+    bind_group: wgpu::BindGroup,
+    /// Hjørnet til teksturen i kartenheter, og én delt på størrelsen.
+    origin: [f32; 2],
+    per_unit: [f32; 2],
+}
+
+/// Flisene i et finere lag på skjermkortet.
+struct NearTexture {
+    texture: wgpu::Texture,
+    /// Antall fliser hver vei. Null når laget ikke er i bruk.
+    slots: [u32; 2],
+    /// Bredden på en flis, i kartenheter.
+    side: f32,
+    window: [f32; 4],
+    /// Flisen på hver plass. De holdes i live her, så adressen ikke kan
+    /// brukes om igjen av en annen.
+    tiles: Vec<Option<Arc<Tile>>>,
+}
+
+/// Bildet med lyset, skyggene og snøen over det som er på skjermen. Det
+/// tegnes før kartet, og bare når kameraet eller høydene er endret.
+struct Light {
+    pipeline: wgpu::RenderPipeline,
+    layout: wgpu::BindGroupLayout,
+    sampler: wgpu::Sampler,
+    size: [u32; 2],
+    view: wgpu::TextureView,
+    bind_group: wgpu::BindGroup,
+    /// Det bildet ble tegnet for, eller `None` når det må tegnes på nytt.
+    drawn: Option<Globals>,
+}
+
+/// Så mange piksler per skjermpunkt har lyset på det meste. Høydene har ikke
+/// flere detaljer enn det, og det er tyngre å regne ut enn resten av kartet.
+const LIGHT_PIXELS: f32 = 2.0;
+
+/// Så mange punkter har snøgrensen hver vei.
+const SNOW_POINTS: u32 = 64;
+
+/// Det som trengs for å legge bildet av kartet over høydene.
+struct Raised {
+    pipeline: wgpu::RenderPipeline,
+    layout: wgpu::BindGroupLayout,
+    target: Option<RaisedTarget>,
+}
+
+struct RaisedTarget {
+    size: [u32; 2],
+    multisampled: wgpu::TextureView,
+    image: wgpu::TextureView,
+    bind_group: wgpu::BindGroup,
+    depth: wgpu::TextureView,
+    corners: wgpu::Buffer,
+    indices: wgpu::Buffer,
+    index_count: u32,
 }
 
 /// Eget flerpunktsmål for renderpass som ikke har kantutjevning selv.
@@ -385,7 +640,7 @@ impl MapRenderer {
         device: &wgpu::Device,
         target_format: wgpu::TextureFormat,
         sample_count: u32,
-        resolved: bool,
+        resolved_always: bool,
     ) -> Self {
         let shader = device.create_shader_module(wgpu::include_wgsl!("map.wgsl"));
         let globals = device.create_buffer(&wgpu::BufferDescriptor {
@@ -456,15 +711,64 @@ impl MapRenderer {
             min_filter: wgpu::FilterMode::Linear,
             ..Default::default()
         });
+        let image_entries = |visibility: wgpu::ShaderStages| {
+            [
+                wgpu::BindGroupLayoutEntry {
+                    binding: 0,
+                    visibility,
+                    ty: wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                        multisampled: false,
+                    },
+                    count: None,
+                },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 1,
+                    visibility,
+                    ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                    count: None,
+                },
+            ]
+        };
+        let relief_layout = {
+            // Hele kartet med sin sampler, og så de finere lagene med sin.
+            let [texture, sampler] = image_entries(wgpu::ShaderStages::VERTEX_FRAGMENT);
+            let mut entries = vec![texture, sampler];
+            let last = 2 + DETAILS as u32;
+            entries
+                .extend((2..last).map(|binding| wgpu::BindGroupLayoutEntry { binding, ..texture }));
+            entries.push(wgpu::BindGroupLayoutEntry {
+                binding: last,
+                ..sampler
+            });
+            entries.push(wgpu::BindGroupLayoutEntry {
+                binding: last + 1,
+                ..texture
+            });
+            device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+                label: Some("map relief bind group layout"),
+                entries: &entries,
+            })
+        };
+        let light_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("map light bind group layout"),
+            entries: &image_entries(wgpu::ShaderStages::FRAGMENT),
+        });
         let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("map pipeline layout"),
-            bind_group_layouts: &[Some(&bind_group_layout), Some(&fade_layout)],
+            bind_group_layouts: &[
+                Some(&bind_group_layout),
+                Some(&fade_layout),
+                Some(&light_layout),
+            ],
             immediate_size: 0,
         });
         let pipeline = |label: &str,
                         vertex_entry: &str,
                         fragment_entry: &str,
-                        buffers: &[Option<wgpu::VertexBufferLayout<'_>>]| {
+                        buffers: &[Option<wgpu::VertexBufferLayout<'_>>],
+                        blend: wgpu::BlendState| {
             device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
                 label: Some(label),
                 layout: Some(&layout),
@@ -486,7 +790,7 @@ impl MapRenderer {
                     compilation_options: Default::default(),
                     targets: &[Some(wgpu::ColorTargetState {
                         format: target_format,
-                        blend: Some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING),
+                        blend: Some(blend),
                         write_mask: wgpu::ColorWrites::ALL,
                     })],
                 }),
@@ -494,23 +798,60 @@ impl MapRenderer {
                 cache: None,
             })
         };
-        let fill_pipeline = pipeline(
-            "map fill",
-            "vs_fill",
-            "fs_fill",
-            &[Some(wgpu::VertexBufferLayout {
-                array_stride: size_of::<FillVertex>() as u64,
-                step_mode: wgpu::VertexStepMode::Vertex,
-                attributes: &wgpu::vertex_attr_array![0 => Float32x2, 1 => Uint32],
-            })],
-        );
+        let over = wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING;
+        // Tar bort det som ligger der, uten å legge noe på.
+        let away = {
+            let component = wgpu::BlendComponent {
+                src_factor: wgpu::BlendFactor::Zero,
+                dst_factor: wgpu::BlendFactor::OneMinusSrcAlpha,
+                operation: wgpu::BlendOperation::Add,
+            };
+            wgpu::BlendState {
+                color: component,
+                alpha: component,
+            }
+        };
+        // Farger bare det som alt er tegnet, og ikke bakgrunnen.
+        let onto = wgpu::BlendState {
+            color: wgpu::BlendComponent {
+                src_factor: wgpu::BlendFactor::DstAlpha,
+                ..over.color
+            },
+            alpha: wgpu::BlendComponent {
+                src_factor: wgpu::BlendFactor::Zero,
+                dst_factor: wgpu::BlendFactor::One,
+                operation: wgpu::BlendOperation::Add,
+            },
+        };
+        // Fyller bak det som alt er tegnet.
+        let behind = {
+            let component = wgpu::BlendComponent {
+                src_factor: wgpu::BlendFactor::OneMinusDstAlpha,
+                dst_factor: wgpu::BlendFactor::One,
+                operation: wgpu::BlendOperation::Add,
+            };
+            wgpu::BlendState {
+                color: component,
+                alpha: component,
+            }
+        };
+        let sea_under_pipeline = pipeline("map sea under", "vs_light", "fs_sea", &[], behind);
+        let sea_pipeline = pipeline("map sea", "vs_light", "fs_sea", &[], over);
+        let seabed_pipeline = pipeline("map seabed", "vs_light", "fs_seabed", &[], onto);
+        let fill_buffers = [Some(wgpu::VertexBufferLayout {
+            array_stride: size_of::<FillVertex>() as u64,
+            step_mode: wgpu::VertexStepMode::Vertex,
+            attributes: &wgpu::vertex_attr_array![0 => Float32x2, 1 => Uint32],
+        })];
+        let fill_pipeline = pipeline("map fill", "vs_fill", "fs_fill", &fill_buffers, over);
+        let erase_pipeline = pipeline("map erase", "vs_fill", "fs_erase", &fill_buffers, away);
         let line_buffers = [Some(wgpu::VertexBufferLayout {
             array_stride: size_of::<LineInstance>() as u64,
             step_mode: wgpu::VertexStepMode::Instance,
             attributes: &wgpu::vertex_attr_array![0 => Float32x4, 1 => Float32, 2 => Unorm8x4],
         })];
-        let line_pipeline = pipeline("map lines", "vs_line", "fs_line", &line_buffers);
-        let road_pipeline = pipeline("map roads", "vs_road", "fs_line", &line_buffers);
+        let line_pipeline = pipeline("map lines", "vs_line", "fs_line", &line_buffers, over);
+        let road_pipeline = pipeline("map roads", "vs_road", "fs_line", &line_buffers, over);
         let rail_pipeline = pipeline(
             "map rails",
             "vs_rail",
@@ -523,6 +864,7 @@ impl MapRenderer {
                     4 => Float32
                 ],
             })],
+            over,
         );
         let outline_pipeline = pipeline(
             "map outline",
@@ -538,8 +880,98 @@ impl MapRenderer {
                     3 => Float32,
                 ],
             })],
+            over,
         );
-        let resolved = resolved.then(|| {
+        let light = {
+            let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+                label: Some("map light pipeline layout"),
+                bind_group_layouts: &[
+                    Some(&bind_group_layout),
+                    Some(&fade_layout),
+                    Some(&relief_layout),
+                ],
+                immediate_size: 0,
+            });
+            let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                label: Some("map light"),
+                layout: Some(&layout),
+                vertex: wgpu::VertexState {
+                    module: &shader,
+                    entry_point: Some("vs_light"),
+                    compilation_options: Default::default(),
+                    buffers: &[],
+                },
+                primitive: wgpu::PrimitiveState::default(),
+                depth_stencil: None,
+                multisample: wgpu::MultisampleState::default(),
+                fragment: Some(wgpu::FragmentState {
+                    module: &shader,
+                    entry_point: Some("fs_light"),
+                    compilation_options: Default::default(),
+                    targets: &[Some(LIGHT_FORMAT.into())],
+                }),
+                multiview_mask: None,
+                cache: None,
+            });
+            Light::new(device, pipeline, light_layout)
+        };
+        let raised = {
+            let image_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+                label: Some("map image bind group layout"),
+                entries: &image_entries(wgpu::ShaderStages::FRAGMENT),
+            });
+            let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+                label: Some("raised map pipeline layout"),
+                bind_group_layouts: &[
+                    Some(&bind_group_layout),
+                    Some(&fade_layout),
+                    Some(&relief_layout),
+                    Some(&image_layout),
+                ],
+                immediate_size: 0,
+            });
+            let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                label: Some("raised map"),
+                layout: Some(&layout),
+                vertex: wgpu::VertexState {
+                    module: &shader,
+                    entry_point: Some("vs_raised"),
+                    compilation_options: Default::default(),
+                    buffers: &[Some(wgpu::VertexBufferLayout {
+                        array_stride: size_of::<[f32; 2]>() as u64,
+                        step_mode: wgpu::VertexStepMode::Vertex,
+                        attributes: &wgpu::vertex_attr_array![0 => Float32x2],
+                    })],
+                },
+                primitive: wgpu::PrimitiveState::default(),
+                depth_stencil: Some(wgpu::DepthStencilState {
+                    format: DEPTH_FORMAT,
+                    depth_write_enabled: Some(true),
+                    depth_compare: Some(wgpu::CompareFunction::LessEqual),
+                    stencil: Default::default(),
+                    bias: Default::default(),
+                }),
+                multisample: wgpu::MultisampleState {
+                    count: sample_count,
+                    ..Default::default()
+                },
+                fragment: Some(wgpu::FragmentState {
+                    module: &shader,
+                    entry_point: Some("fs_raised"),
+                    compilation_options: Default::default(),
+                    // Det nærmeste vinner, også der kartet er delvis tonet ut.
+                    targets: &[Some(target_format.into())],
+                }),
+                multiview_mask: None,
+                cache: None,
+            });
+            Raised {
+                pipeline,
+                layout: image_layout,
+                target: None,
+            }
+        };
+        let resolved = {
             let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
                 label: Some("map copy bind group layout"),
                 entries: &[
@@ -579,7 +1011,12 @@ impl MapRenderer {
                 },
                 primitive: wgpu::PrimitiveState::default(),
                 depth_stencil: None,
-                multisample: wgpu::MultisampleState::default(),
+                // Renderpasset bildet kopieres til, har selv kantutjevning når
+                // kartet vanligvis tegnes rett inn i det.
+                multisample: wgpu::MultisampleState {
+                    count: if resolved_always { 1 } else { sample_count },
+                    ..Default::default()
+                },
                 fragment: Some(wgpu::FragmentState {
                     module: &copy_shader,
                     entry_point: Some("fs_copy"),
@@ -606,8 +1043,12 @@ impl MapRenderer {
                 }),
                 target: None,
             }
-        });
+        };
         Self {
+            sea_pipeline,
+            erase_pipeline,
+            seabed_pipeline,
+            sea_under_pipeline,
             fill_pipeline,
             line_pipeline,
             road_pipeline,
@@ -615,6 +1056,7 @@ impl MapRenderer {
             outline_pipeline,
             bind_group_layout,
             fade: FadeScene::new(device, &fade_layout, &fade_sampler, None),
+            sea_fade: FadeScene::new(device, &fade_layout, &fade_sampler, None),
             fade_layout,
             fade_sampler,
             gathering: Gathering::DONE,
@@ -631,7 +1073,98 @@ impl MapRenderer {
             road_thinning: RoadThinning::NONE,
             ties: Ties::NONE,
             resolved,
+            relief: ReliefScene::empty(device, &relief_layout),
+            relief_layout,
+            shading: Shading::NONE,
+            sea: None,
+            sea_style: SeaStyle::NONE,
+            raised,
+            light,
+            seen: bytemuck::Zeroable::zeroed(),
+            always_resolved: resolved_always,
+            tilted: false,
+            pixels_per_point: 1.0,
         }
+    }
+
+    /// Laster opp høydene under kartet, eller fjerner dem. Projeksjonen
+    /// trengs for å vite hvor høyt snøen ligger.
+    pub fn set_heights(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        heights: Option<(&Heights, &Projection)>,
+    ) {
+        self.relief = match heights {
+            Some((heights, projection)) => {
+                ReliefScene::new(device, queue, &self.relief_layout, heights, projection)
+            }
+            None => ReliefScene::empty(device, &self.relief_layout),
+        };
+        self.light.drawn = None;
+    }
+
+    /// Laster opp flisene som er nye siden sist, og fjerner dem som er borte.
+    /// Kalles etter [`Self::set_heights`] og før [`Self::set_camera`].
+    pub fn set_near(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, near: &Near) {
+        if self
+            .relief
+            .set_near(device, queue, &self.relief_layout, near)
+        {
+            self.light.drawn = None;
+        }
+    }
+
+    /// Setter hvordan høydene skygger kartet. Gjelder fra neste
+    /// [`Self::set_camera`].
+    pub fn set_shading(&mut self, shading: Shading) {
+        self.shading = shading;
+    }
+
+    /// Laster opp dybdene i havet rundt kartet, eller fjerner dem. Uten dem
+    /// tegnes ikke havet.
+    pub fn set_sea(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, sea: Option<&Sea>) {
+        self.sea = sea.map(|sea| {
+            let [width, height] = sea.size;
+            let texture = device.create_texture_with_data(
+                queue,
+                &wgpu::TextureDescriptor {
+                    label: Some("map sea"),
+                    size: wgpu::Extent3d {
+                        width,
+                        height,
+                        depth_or_array_layers: 1,
+                    },
+                    mip_level_count: 1,
+                    sample_count: 1,
+                    dimension: wgpu::TextureDimension::D2,
+                    format: wgpu::TextureFormat::Rgba8Unorm,
+                    usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+                    view_formats: &[],
+                },
+                wgpu::util::TextureDataOrder::LayerMajor,
+                bytemuck::cast_slice(&sea.texels),
+            );
+            let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
+            let light = &self.light;
+            let [min_x, min_y, max_x, max_y] = sea.bounds;
+            SeaScene {
+                bind_group: image_bind_group(
+                    device,
+                    "map sea",
+                    &light.layout,
+                    &view,
+                    &light.sampler,
+                ),
+                origin: [min_x, min_y],
+                per_unit: [1.0 / (max_x - min_x), 1.0 / (max_y - min_y)],
+            }
+        });
+    }
+
+    /// Setter hvordan havet farges. Gjelder fra neste [`Self::set_camera`].
+    pub fn set_sea_style(&mut self, style: SeaStyle) {
+        self.sea_style = style;
     }
 
     /// Laster opp et kart. `line_style` bestemmer hvilke grenser som tegnes og hvordan.
@@ -818,12 +1351,18 @@ impl MapRenderer {
     /// Setter hvor sterkt kartet tegnes på hvert sted, eller full styrke
     /// overalt. Styrken gjelder flater, terrenglag, veier og grenser.
     pub fn set_fade(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, fade: Option<&Fade>) {
-        self.fade = FadeScene::new(
-            device,
-            &self.fade_layout,
-            &self.fade_sampler,
-            fade.map(|fade| (queue, fade)),
-        );
+        let scene = |fade: Option<([f32; 4], [u32; 2], &[u8])>| {
+            let fade = fade.map(|(bounds, size, values)| Strengths {
+                queue,
+                bounds,
+                size,
+                values,
+            });
+            FadeScene::new(device, &self.fade_layout, &self.fade_sampler, fade)
+        };
+        let sea = fade.map(|Fade { sea, .. }| (sea.bounds, sea.size, &sea.values[..]));
+        let fade = fade.map(|fade| (fade.bounds, fade.size, &fade.values[..]));
+        (self.fade, self.sea_fade) = (scene(fade), scene(sea));
     }
 
     /// Laster opp terrenglagene som tegnes oppå flatene og under grensene,
@@ -1043,18 +1582,22 @@ impl MapRenderer {
 
     /// Oppdaterer transformasjonen. `pixels_per_point` gjør om kameraets
     /// skjermpunkter til fysiske piksler.
-    pub fn set_camera(&self, queue: &wgpu::Queue, camera: &Camera, pixels_per_point: f32) {
+    pub fn set_camera(&mut self, queue: &wgpu::Queue, camera: &Camera, pixels_per_point: f32) {
         let outline = self.outline_style;
         let (tie_period, tie_fade) = self.ties.spacing(camera.scale);
+        let tilt = camera.tilt();
+        let overscan = if tilt > 0.0 { OVERSCAN } else { [1.0; 2] };
+        let covering = |[r, g, b, a]: [f32; 4]| [r * a, g * a, b * a, a];
+        let unit_per_point = 1.0 / camera.scale.max(f32::MIN_POSITIVE);
         let globals = Globals {
             center: camera.center,
             clip_per_unit: [
-                2.0 * camera.scale / camera.viewport[0],
-                -2.0 * camera.scale / camera.viewport[1],
+                2.0 * camera.scale / (camera.viewport[0] * overscan[0]),
+                -2.0 * camera.scale / (camera.viewport[1] * overscan[1]),
             ],
             viewport_px: [
-                camera.viewport[0] * pixels_per_point,
-                camera.viewport[1] * pixels_per_point,
+                camera.viewport[0] * overscan[0] * pixels_per_point,
+                camera.viewport[1] * overscan[1] * pixels_per_point,
             ],
             pixels_per_point,
             curve: camera.curvature(),
@@ -1089,14 +1632,55 @@ impl MapRenderer {
             tie_fade,
             tie_thick: self.ties.thick,
             tie_reach: self.ties.reach,
-            padding: 0.0,
+            relief_strength: if self.relief.cell > 0.0 {
+                self.shading.strength
+            } else {
+                0.0
+            },
+            relief_origin: self.relief.origin,
+            relief_per_unit: self.relief.per_unit,
+            sun: self.shading.sun(),
+            relief_steep: self.shading.steepness(unit_per_point),
+            relief_level: self.relief.level(unit_per_point * heights::SHADED),
+            lift_level: self.relief.level(camera.grid_cell()),
+            tilt: [tilt.sin(), tilt.cos()],
+            eye: camera.eye() * pixels_per_point,
+            lift: camera.lift() * pixels_per_point,
+            overscan,
+            relief_glow: self.shading.glow,
+            relief_cell: self.relief.cell,
+            padding: [0.0; 2],
+            near_scale: self.relief.near.each_ref().map(NearTexture::scale),
+            near_window: self.relief.near.each_ref().map(|near| near.window),
+            snow: self.shading.snow,
+            finest: self.relief.finest,
+            gullies: self.shading.gullies,
+            shadow: self.shading.shadow,
+            depth: self.shading.depth,
+            haze: self.shading.haze,
+            rock: self.shading.rock,
+            padding_after: [0.0; 2],
+            sea_shallow: covering(self.sea_style.shallow),
+            sea_deep: covering(self.sea_style.deep),
+            sea_origin: self.sea.as_ref().map_or([0.0; 2], |sea| sea.origin),
+            sea_per_unit: self.sea.as_ref().map_or([1.0; 2], |sea| sea.per_unit),
+            sea_fade_origin: self.sea_fade.origin,
+            sea_fade_per_unit: self.sea_fade.per_unit,
+            sea_relief: self.sea_style.relief,
+            sea_glitter: self.sea_style.glitter,
+            padding_last: [0.0; 2],
         };
+        self.seen = globals;
         queue.write_buffer(&self.globals, 0, bytemuck::bytes_of(&globals));
+        self.tilted = tilt > 0.0;
+        self.pixels_per_point = pixels_per_point;
     }
 
-    /// Tegner kartet til det egne flerpunktsmålet. Gjør ingenting når
-    /// rendereren er laget med [`Self::new`]. `size` er kartvisningen i
-    /// fysiske piksler, og `clear` er fargen bak kartet.
+    /// Tegner lyset over terrenget, og kartet til det egne flerpunktsmålet. En
+    /// renderer fra [`Self::new`] trenger målet bare når kartet er hevet eller
+    /// har hav.
+    /// `size` er kartvisningen i fysiske piksler, og `clear` er fargen bak
+    /// kartet. Den skal være gjennomsiktig når havet tegnes.
     pub fn render_resolved(
         &mut self,
         device: &wgpu::Device,
@@ -1104,9 +1688,11 @@ impl MapRenderer {
         size: [u32; 2],
         clear: [f32; 4],
     ) {
-        let Some(resolved) = &mut self.resolved else {
+        self.render_light(device, encoder);
+        if !self.resolves() {
             return;
-        };
+        }
+        let resolved = &mut self.resolved;
         let size = [size[0].max(1), size[1].max(1)];
         if resolved
             .target
@@ -1162,7 +1748,11 @@ impl MapRenderer {
                 bind_group,
             });
         }
-        let Some(target) = &resolved.target else {
+        if self.tilted {
+            self.render_raised(device, encoder, size, clear);
+            return;
+        }
+        let Some(target) = &self.resolved.target else {
             return;
         };
         let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
@@ -1186,28 +1776,171 @@ impl MapRenderer {
         self.draw(&mut pass);
     }
 
+    fn render_light(&mut self, device: &wgpu::Device, encoder: &mut wgpu::CommandEncoder) {
+        let Some(scene) = &self.scene else { return };
+        let wanted = self.seen.for_light();
+        if wanted.relief_strength <= 0.0 || self.light.drawn == Some(wanted) {
+            return;
+        }
+        let share = (LIGHT_PIXELS / self.pixels_per_point).min(1.0);
+        let size = wanted
+            .viewport_px
+            .map(|side| ((side * share).round() as u32).max(1));
+        self.light.resize(device, size);
+        self.light.drawn = Some(wanted);
+        let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: Some("map light"),
+            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                view: &self.light.view,
+                depth_slice: None,
+                resolve_target: None,
+                ops: wgpu::Operations {
+                    load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
+                    store: wgpu::StoreOp::Store,
+                },
+            })],
+            ..Default::default()
+        });
+        pass.set_pipeline(&self.light.pipeline);
+        pass.set_bind_group(0, &scene.bind_group, &[]);
+        pass.set_bind_group(1, &self.fade.bind_group, &[]);
+        pass.set_bind_group(2, &self.relief.bind_group, &[]);
+        pass.draw(0..3, 0..1);
+    }
+
+    /// Tegner kartet vippet og flatt til et eget bilde, og legger bildet over
+    /// høydene i målet til [`Self::render_resolved`].
+    fn render_raised(
+        &mut self,
+        device: &wgpu::Device,
+        encoder: &mut wgpu::CommandEncoder,
+        size: [u32; 2],
+        clear: [f32; 4],
+    ) {
+        let (resolved, raised) = (&self.resolved, &mut self.raised);
+        let cell = GRID_CELL * self.pixels_per_point;
+        if raised
+            .target
+            .as_ref()
+            .is_none_or(|target| target.size != size)
+        {
+            raised.target = Some(RaisedTarget::new(
+                device,
+                size,
+                resolved.format,
+                resolved.sample_count,
+                &raised.layout,
+                &resolved.sampler,
+                cell,
+            ));
+        }
+        let clear = wgpu::Color {
+            r: clear[0] as f64,
+            g: clear[1] as f64,
+            b: clear[2] as f64,
+            a: clear[3] as f64,
+        };
+        let (Some(target), Some(shown), Some(scene)) =
+            (&self.raised.target, &resolved.target, &self.scene)
+        else {
+            return;
+        };
+        let attachment = |view, resolve_target| {
+            Some(wgpu::RenderPassColorAttachment {
+                view,
+                depth_slice: None,
+                resolve_target: Some(resolve_target),
+                ops: wgpu::Operations {
+                    load: wgpu::LoadOp::Clear(clear),
+                    store: wgpu::StoreOp::Discard,
+                },
+            })
+        };
+        {
+            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("map image"),
+                color_attachments: &[attachment(&target.multisampled, &target.image)],
+                ..Default::default()
+            });
+            self.draw(&mut pass);
+        }
+        let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: Some("raised map"),
+            color_attachments: &[attachment(&shown.multisampled, &shown.resolved)],
+            depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                view: &target.depth,
+                depth_ops: Some(wgpu::Operations {
+                    load: wgpu::LoadOp::Clear(1.0),
+                    store: wgpu::StoreOp::Discard,
+                }),
+                stencil_ops: None,
+            }),
+            ..Default::default()
+        });
+        pass.set_pipeline(&self.raised.pipeline);
+        pass.set_bind_group(0, &scene.bind_group, &[]);
+        pass.set_bind_group(1, &self.fade.bind_group, &[]);
+        pass.set_bind_group(2, &self.relief.bind_group, &[]);
+        pass.set_bind_group(3, &target.bind_group, &[]);
+        pass.set_vertex_buffer(0, target.corners.slice(..));
+        pass.set_index_buffer(target.indices.slice(..), wgpu::IndexFormat::Uint32);
+        pass.draw_indexed(0..target.index_count, 0, 0..1);
+    }
+
+    /// Om kartet tegnes til det egne målet før det kopieres inn. Havet må vite
+    /// hvor landet ligger, og der er bakgrunnen gjennomsiktig.
+    fn resolves(&self) -> bool {
+        self.always_resolved || self.tilted || self.shown_sea().is_some()
+    }
+
+    fn shown_sea(&self) -> Option<&SeaScene> {
+        self.sea
+            .as_ref()
+            .filter(|_| self.sea_style.is_visible() && self.scene.is_some())
+    }
+
     /// Tegner kartet inn i et renderpass der viewporten alt er satt til kartvisningen.
     pub fn paint(&self, pass: &mut wgpu::RenderPass<'_>) {
-        match &self.resolved {
-            None => self.draw(pass),
-            Some(resolved) => {
-                if let Some(target) = &resolved.target {
-                    pass.set_pipeline(&resolved.pipeline);
-                    pass.set_bind_group(0, &target.bind_group, &[]);
-                    pass.draw(0..3, 0..1);
-                }
-            }
+        if !self.resolves() {
+            self.draw(pass);
+        } else if let Some(target) = &self.resolved.target {
+            pass.set_pipeline(&self.resolved.pipeline);
+            pass.set_bind_group(0, &target.bind_group, &[]);
+            pass.draw(0..3, 0..1);
         }
     }
 
     fn draw(&self, pass: &mut wgpu::RenderPass<'_>) {
         let Some(scene) = &self.scene else { return };
         pass.set_bind_group(0, &scene.bind_group, &[]);
+        let sea = self.shown_sea().filter(|_| !self.sea_style.over_units);
+        if let Some(sea) = sea {
+            pass.set_bind_group(1, &self.sea_fade.bind_group, &[]);
+            pass.set_bind_group(2, &sea.bind_group, &[]);
+            pass.set_pipeline(&self.sea_pipeline);
+            pass.draw(0..3, 0..1);
+        }
         pass.set_bind_group(1, &self.fade.bind_group, &[]);
-        pass.set_pipeline(&self.fill_pipeline);
+        pass.set_bind_group(2, &self.light.bind_group, &[]);
         pass.set_vertex_buffer(0, scene.vertices.slice(..));
         pass.set_index_buffer(scene.indices.slice(..), wgpu::IndexFormat::Uint32);
+        if sea.is_some() {
+            pass.set_pipeline(&self.erase_pipeline);
+            pass.draw_indexed(0..scene.index_count, 0, 0..1);
+        }
+        pass.set_pipeline(&self.fill_pipeline);
         pass.draw_indexed(0..scene.index_count, 0, 0..1);
+        if let Some(sea) = self.shown_sea().filter(|_| self.sea_style.over_units) {
+            pass.set_bind_group(2, &sea.bind_group, &[]);
+            pass.set_pipeline(&self.seabed_pipeline);
+            pass.draw(0..3, 0..1);
+            pass.set_bind_group(1, &self.sea_fade.bind_group, &[]);
+            pass.set_pipeline(&self.sea_under_pipeline);
+            pass.draw(0..3, 0..1);
+            pass.set_bind_group(1, &self.fade.bind_group, &[]);
+            pass.set_bind_group(2, &self.light.bind_group, &[]);
+            pass.set_pipeline(&self.fill_pipeline);
+        }
         if let Some(terrain) = &self.terrain
             && terrain.visible.contains(&true)
         {
@@ -1256,6 +1989,455 @@ fn distances_along(segments: &[[f32; 4]]) -> impl Iterator<Item = f32> + '_ {
     })
 }
 
+const LIGHT_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
+
+impl Light {
+    fn new(
+        device: &wgpu::Device,
+        pipeline: wgpu::RenderPipeline,
+        layout: wgpu::BindGroupLayout,
+    ) -> Self {
+        let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
+            label: Some("map light sampler"),
+            mag_filter: wgpu::FilterMode::Linear,
+            min_filter: wgpu::FilterMode::Linear,
+            ..Default::default()
+        });
+        let view = Self::view(device, [1; 2]);
+        Self {
+            bind_group: image_bind_group(device, "map light", &layout, &view, &sampler),
+            pipeline,
+            layout,
+            sampler,
+            size: [1; 2],
+            view,
+            drawn: None,
+        }
+    }
+
+    fn view(device: &wgpu::Device, [width, height]: [u32; 2]) -> wgpu::TextureView {
+        device
+            .create_texture(&wgpu::TextureDescriptor {
+                label: Some("map light"),
+                size: wgpu::Extent3d {
+                    width,
+                    height,
+                    depth_or_array_layers: 1,
+                },
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format: LIGHT_FORMAT,
+                usage: wgpu::TextureUsages::RENDER_ATTACHMENT
+                    | wgpu::TextureUsages::TEXTURE_BINDING,
+                view_formats: &[],
+            })
+            .create_view(&wgpu::TextureViewDescriptor::default())
+    }
+
+    fn resize(&mut self, device: &wgpu::Device, size: [u32; 2]) {
+        if self.size == size {
+            return;
+        }
+        self.size = size;
+        self.view = Self::view(device, size);
+        self.bind_group =
+            image_bind_group(device, "map light", &self.layout, &self.view, &self.sampler);
+    }
+}
+
+const DEPTH_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth24Plus;
+
+impl RaisedTarget {
+    fn new(
+        device: &wgpu::Device,
+        size: [u32; 2],
+        format: wgpu::TextureFormat,
+        sample_count: u32,
+        layout: &wgpu::BindGroupLayout,
+        sampler: &wgpu::Sampler,
+        cell: f32,
+    ) -> Self {
+        let wide = [0, 1].map(|axis| (size[axis] as f32 * OVERSCAN[axis]).round() as u32);
+        let texture = |label: &str, [width, height]: [u32; 2], sample_count, format, usage| {
+            device
+                .create_texture(&wgpu::TextureDescriptor {
+                    label: Some(label),
+                    size: wgpu::Extent3d {
+                        width,
+                        height,
+                        depth_or_array_layers: 1,
+                    },
+                    mip_level_count: 1,
+                    sample_count,
+                    dimension: wgpu::TextureDimension::D2,
+                    format,
+                    usage,
+                    view_formats: &[],
+                })
+                .create_view(&wgpu::TextureViewDescriptor::default())
+        };
+        let attachment = wgpu::TextureUsages::RENDER_ATTACHMENT;
+        let image = texture(
+            "map image",
+            wide,
+            1,
+            format,
+            attachment | wgpu::TextureUsages::TEXTURE_BINDING,
+        );
+        let [columns, rows] = wide.map(|side| (side as f32 / cell).ceil() as u32);
+        let corners: Vec<[f32; 2]> = (0..=rows)
+            .flat_map(|row| {
+                (0..=columns)
+                    .map(move |column| [column as f32 / columns as f32, row as f32 / rows as f32])
+            })
+            .collect();
+        let indices: Vec<u32> = (0..rows)
+            .flat_map(|row| {
+                (0..columns).flat_map(move |column| {
+                    let first = row * (columns + 1) + column;
+                    let above = first + columns + 1;
+                    [first, first + 1, above, above, first + 1, above + 1]
+                })
+            })
+            .collect();
+        Self {
+            size,
+            multisampled: texture(
+                "map image multisampled",
+                wide,
+                sample_count,
+                format,
+                attachment,
+            ),
+            bind_group: image_bind_group(device, "map image", layout, &image, sampler),
+            image,
+            depth: texture("map depth", size, sample_count, DEPTH_FORMAT, attachment),
+            corners: buffer(
+                device,
+                "raised map corners",
+                bytemuck::cast_slice(&corners),
+                wgpu::BufferUsages::VERTEX,
+            ),
+            indices: buffer(
+                device,
+                "raised map indices",
+                bytemuck::cast_slice(&indices),
+                wgpu::BufferUsages::INDEX,
+            ),
+            index_count: indices.len() as u32,
+        }
+    }
+}
+
+fn image_bind_group(
+    device: &wgpu::Device,
+    label: &str,
+    layout: &wgpu::BindGroupLayout,
+    view: &wgpu::TextureView,
+    sampler: &wgpu::Sampler,
+) -> wgpu::BindGroup {
+    device.create_bind_group(&wgpu::BindGroupDescriptor {
+        label: Some(label),
+        layout,
+        entries: &[
+            wgpu::BindGroupEntry {
+                binding: 0,
+                resource: wgpu::BindingResource::TextureView(view),
+            },
+            wgpu::BindGroupEntry {
+                binding: 1,
+                resource: wgpu::BindingResource::Sampler(sampler),
+            },
+        ],
+    })
+}
+
+impl ReliefScene {
+    fn empty(device: &wgpu::Device, layout: &wgpu::BindGroupLayout) -> Self {
+        let texture = device.create_texture(&Self::descriptor([1, 1], 1));
+        let near = std::array::from_fn(|_| NearTexture::empty(device));
+        let snow_line = device.create_texture(&Self::descriptor([1, 1], 1));
+        Self {
+            bind_group: Self::bind(device, layout, &texture, &near, &snow_line),
+            texture,
+            near,
+            snow_line,
+            origin: [0.0; 2],
+            per_unit: [1.0; 2],
+            cell: 0.0,
+            finest: 1.0,
+            levels: 1,
+        }
+    }
+
+    fn descriptor(size: [u32; 2], levels: u32) -> wgpu::TextureDescriptor<'static> {
+        wgpu::TextureDescriptor {
+            label: Some("map relief"),
+            size: wgpu::Extent3d {
+                width: size[0],
+                height: size[1],
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: levels,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::R16Float,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+            view_formats: &[],
+        }
+    }
+
+    fn bind(
+        device: &wgpu::Device,
+        layout: &wgpu::BindGroupLayout,
+        texture: &wgpu::Texture,
+        near: &[NearTexture; DETAILS],
+        snow_line: &wgpu::Texture,
+    ) -> wgpu::BindGroup {
+        let sampler = |address: wgpu::AddressMode| {
+            device.create_sampler(&wgpu::SamplerDescriptor {
+                label: Some("map relief sampler"),
+                address_mode_u: address,
+                address_mode_v: address,
+                mag_filter: wgpu::FilterMode::Linear,
+                min_filter: wgpu::FilterMode::Linear,
+                mipmap_filter: wgpu::MipmapFilterMode::Linear,
+                ..Default::default()
+            })
+        };
+        let view = |texture: &wgpu::Texture| texture.create_view(&Default::default());
+        let views = near.each_ref().map(|near| view(&near.texture));
+        let whole = view(texture);
+        let samplers = [
+            sampler(wgpu::AddressMode::ClampToEdge),
+            sampler(wgpu::AddressMode::Repeat),
+        ];
+        let entry = |binding, resource| wgpu::BindGroupEntry { binding, resource };
+        let mut entries = vec![
+            entry(0, wgpu::BindingResource::TextureView(&whole)),
+            entry(1, wgpu::BindingResource::Sampler(&samplers[0])),
+        ];
+        entries.extend(
+            (2..)
+                .zip(&views)
+                .map(|(binding, view)| entry(binding, wgpu::BindingResource::TextureView(view))),
+        );
+        entries.push(entry(
+            2 + DETAILS as u32,
+            wgpu::BindingResource::Sampler(&samplers[1]),
+        ));
+        let snow_line = view(snow_line);
+        entries.push(entry(
+            3 + DETAILS as u32,
+            wgpu::BindingResource::TextureView(&snow_line),
+        ));
+        device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("map relief"),
+            layout,
+            entries: &entries,
+        })
+    }
+
+    /// Gir om noe ble endret.
+    fn set_near(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        layout: &wgpu::BindGroupLayout,
+        near: &Near,
+    ) -> bool {
+        let mut replaced = false;
+        let mut written = false;
+        for (index, texture) in self.near.iter_mut().enumerate() {
+            let Some(layer) = near.layers.get(index) else {
+                if texture.slots != [0; 2] {
+                    *texture = NearTexture::empty(device);
+                    replaced = true;
+                }
+                continue;
+            };
+            if texture.slots != layer.slots {
+                *texture = NearTexture::new(device, layer);
+                replaced = true;
+            }
+            texture.side = layer.side;
+            texture.window = layer.window();
+            for (slot, (last, tile)) in texture.tiles.iter_mut().zip(layer.tiles()).enumerate() {
+                let same = match (&*last, tile) {
+                    (Some(last), Some(tile)) => Arc::ptr_eq(last, tile),
+                    (None, None) => true,
+                    _ => false,
+                };
+                if same {
+                    continue;
+                }
+                last.clone_from(tile);
+                written = true;
+                let texels: Vec<u16> = match tile {
+                    Some(tile) => tile.meters().map(half).collect(),
+                    None => vec![0; (TILE * TILE) as usize],
+                };
+                let place = [slot as u32 % layer.slots[0], slot as u32 / layer.slots[0]];
+                let place = place.map(|place| place * TILE);
+                write_heights(queue, &texture.texture, 0, place, [TILE; 2], &texels);
+            }
+        }
+        if replaced {
+            self.bind_group =
+                Self::bind(device, layout, &self.texture, &self.near, &self.snow_line);
+        }
+        replaced || written
+    }
+
+    fn new(
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        layout: &wgpu::BindGroupLayout,
+        heights: &Heights,
+        projection: &Projection,
+    ) -> Self {
+        // Et kart som er for stort for skjermkortet, får de fineste rutene
+        // utelatt.
+        let limit = device.limits().max_texture_dimension_2d;
+        let skipped = heights
+            .levels
+            .iter()
+            .position(|level| level.size[0].max(level.size[1]) <= limit)
+            .unwrap_or(heights.levels.len() - 1);
+        let levels = &heights.levels[skipped..];
+        let texture = device.create_texture(&Self::descriptor(levels[0].size, levels.len() as u32));
+        for (number, level) in levels.iter().enumerate() {
+            let [width, height] = level.size;
+            let texels: Vec<u16> = level.meters().map(half).collect();
+            write_heights(
+                queue,
+                &texture,
+                number as u32,
+                [0; 2],
+                [width, height],
+                &texels,
+            );
+        }
+        let [min_x, min_y, max_x, max_y] = heights.bounds;
+        let near = std::array::from_fn(|_| NearTexture::empty(device));
+        let snow_line = device.create_texture(&Self::descriptor([SNOW_POINTS; 2], 1));
+        let line: Vec<u16> = snow::over(projection, heights.bounds, SNOW_POINTS)
+            .map(half)
+            .collect();
+        write_heights(queue, &snow_line, 0, [0; 2], [SNOW_POINTS; 2], &line);
+        Self {
+            bind_group: Self::bind(device, layout, &texture, &near, &snow_line),
+            texture,
+            near,
+            snow_line,
+            origin: [min_x, min_y],
+            per_unit: [1.0 / (max_x - min_x), 1.0 / (max_y - min_y)],
+            cell: (max_x - min_x) / levels[0].size[0] as f32,
+            finest: heights.cell() / (1 << heights.details.len()) as f32,
+            levels: levels.len() as u32,
+        }
+    }
+
+    /// Nivået der en rute er omtrent så bred som `reach` kartenheter, som
+    /// [`Heights::level`].
+    fn level(&self, reach: f32) -> f32 {
+        if self.cell <= 0.0 {
+            return 0.0;
+        }
+        let finer = self.near.iter().filter(|near| near.slots != [0; 2]).count();
+        (reach / self.cell)
+            .log2()
+            .clamp(-(finer as f32), self.levels as f32 - 1.0)
+    }
+}
+
+impl NearTexture {
+    fn empty(device: &wgpu::Device) -> Self {
+        Self {
+            texture: device.create_texture(&ReliefScene::descriptor([1, 1], 1)),
+            slots: [0; 2],
+            side: 1.0,
+            window: [0.0; 4],
+            tiles: Vec::new(),
+        }
+    }
+
+    /// En ny tekstur er nullet, så den gir ingen forskjell før den får fliser.
+    fn new(device: &wgpu::Device, layer: &heights::NearLayer) -> Self {
+        let size = layer.slots.map(|slots| slots * TILE);
+        Self {
+            texture: device.create_texture(&ReliefScene::descriptor(size, 1)),
+            slots: layer.slots,
+            side: layer.side,
+            window: layer.window(),
+            tiles: vec![None; layer.tiles().len()],
+        }
+    }
+
+    /// Det skyggeren trenger for å lese laget.
+    fn scale(&self) -> [f32; 4] {
+        let [x, y] = self
+            .slots
+            .map(|slots| 1.0 / (slots.max(1) as f32 * self.side));
+        [x, y, heights::EDGE / self.side, 0.0]
+    }
+}
+
+/// Skriver høyder i halv presisjon til en del av en tekstur.
+fn write_heights(
+    queue: &wgpu::Queue,
+    texture: &wgpu::Texture,
+    mip_level: u32,
+    [x, y]: [u32; 2],
+    [width, height]: [u32; 2],
+    texels: &[u16],
+) {
+    queue.write_texture(
+        wgpu::TexelCopyTextureInfo {
+            texture,
+            mip_level,
+            origin: wgpu::Origin3d { x, y, z: 0 },
+            aspect: wgpu::TextureAspect::All,
+        },
+        bytemuck::cast_slice(texels),
+        wgpu::TexelCopyBufferLayout {
+            offset: 0,
+            bytes_per_row: Some(2 * width),
+            rows_per_image: None,
+        },
+        wgpu::Extent3d {
+            width,
+            height,
+            depth_or_array_layers: 1,
+        },
+    );
+}
+
+/// Et tall som halv presisjon. Det som er for smått, blir null.
+fn half(value: f32) -> u16 {
+    let bits = value.to_bits();
+    let sign = ((bits >> 16) & 0x8000) as u16;
+    let exponent = ((bits >> 23) & 0xff) as i32 - 112;
+    if exponent <= 0 {
+        return sign;
+    }
+    if exponent >= 31 {
+        return sign | 0x7bff;
+    }
+    // Avrundingen kan gå over i eksponenten, og det blir riktig.
+    let rounded = ((exponent as u32) << 10) + (((bits & 0x007f_ffff) + 0x1000) >> 13);
+    sign | rounded.min(0x7bff) as u16
+}
+
+/// Styrken i et rutenett, og køen den lastes opp med.
+struct Strengths<'a> {
+    queue: &'a wgpu::Queue,
+    bounds: [f32; 4],
+    size: [u32; 2],
+    values: &'a [u8],
+}
+
 impl FadeScene {
     /// Teksturen har det som er borte, altså det motsatte av styrken. En ny
     /// tekstur er nullet, så uten `fade` har kartet full styrke overalt.
@@ -1263,14 +2445,14 @@ impl FadeScene {
         device: &wgpu::Device,
         layout: &wgpu::BindGroupLayout,
         sampler: &wgpu::Sampler,
-        fade: Option<(&wgpu::Queue, &Fade)>,
+        fade: Option<Strengths<'_>>,
     ) -> Self {
-        let fade = fade.filter(|(_, fade)| {
+        let fade = fade.filter(|fade| {
             fade.size[0] * fade.size[1] > 0
                 && fade.values.len() as u32 == fade.size[0] * fade.size[1]
         });
         let (size, bounds) = match fade {
-            Some((_, fade)) => (fade.size, fade.bounds),
+            Some(ref fade) => (fade.size, fade.bounds),
             None => ([1, 1], [0.0, 0.0, 1.0, 1.0]),
         };
         let descriptor = wgpu::TextureDescriptor {
@@ -1288,10 +2470,10 @@ impl FadeScene {
             view_formats: &[],
         };
         let texture = match fade {
-            Some((queue, fade)) => {
+            Some(fade) => {
                 let gone: Vec<u8> = fade.values.iter().map(|strength| 255 - strength).collect();
                 device.create_texture_with_data(
-                    queue,
+                    fade.queue,
                     &descriptor,
                     wgpu::util::TextureDataOrder::LayerMajor,
                     &gone,
@@ -1388,6 +2570,17 @@ fn write_colors(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn heights_and_slopes_fit_in_half_precision() {
+        assert_eq!(half(0.0), 0);
+        assert_eq!(half(1.0), 0x3c00);
+        assert_eq!(half(-0.5), 0xb800);
+        // Galdhøpiggen. Trinnene er to meter i den høyden.
+        assert_eq!(half(2469.0), half(2468.0) + 1);
+        assert_eq!(half(1e9), 0x7bff);
+        assert_eq!(half(1e-9), 0);
+    }
 
     #[test]
     fn roads_thin_with_distance_down_to_a_floor() {

@@ -5,13 +5,25 @@
   },
   "sources": [
     {
-      "name": "ETOPO 2022 (høyde)",
+      "name": "ETOPO 2022 (høyde og havdybde)",
       "license": "Fritt",
       "attribution": "NOAA National Centers for Environmental Information",
       "url": "https://doi.org/10.25921/fd45-gt74"
     },
     {
-      "name": "N1000 Kartdata (innsjøer, skog, tettbebyggelse og veier)",
+      "name": "Nasjonal høydemodell, DTM (høydene i 3D)",
+      "license": "CC BY 4.0",
+      "attribution": "© Kartverket",
+      "url": "https://kartkatalog.geonorge.no/metadata/nasjonal-hoeydemodell-digital-terrengmodell-25833-wcs/0f0a0f38-00c4-4213-a9e5-2d861dc4abb0"
+    },
+    {
+      "name": "N250 Kartdata (innsjøer og skog)",
+      "license": "CC BY 4.0",
+      "attribution": "© Kartverket",
+      "url": "https://kartkatalog.geonorge.no/metadata/n250-kartdata/442cae64-b447-478d-b384-545bc1d9ab48"
+    },
+    {
+      "name": "N1000 Kartdata (tettbebyggelse og veier)",
       "license": "CC BY 4.0",
       "attribution": "© Kartverket",
       "url": "https://kartkatalog.geonorge.no/metadata/n1000-kartdata/aee42bb6-d0e9-4d70-86fe-6ea76c381055"
@@ -40,6 +52,8 @@
       "maps": ["norge/norge", "norge-natur/land", "norge-natur/fjord"],
       "unit": 20.0,
       "layers": ".cache/work/terreng-norge.geojson",
+      "heights": ".cache/work/hoyder-norge.json",
+      "depths": ".cache/work/dybder-norge.json",
       "rivers": ".cache/work/terreng-norge-elver.geojson",
       "roads": ".cache/work/terreng-norge-veier.geojson",
       "rails": ".cache/work/terreng-norge-bane.geojson",

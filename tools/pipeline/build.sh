@@ -779,24 +779,50 @@ innsjohull() {
   "$ms" -i "${files[@]}" combine-files -merge-layers force -o force "$base.geojson"
 }
 
-# Norge: høyde fra ETOPO 2022, innsjøer, skog, tettbebyggelse og veier fra
-# N1000, jernbane fra Bane NOR, og elver og kraftnett fra NVE. Kjøres etter
-# `baner` og `kraft`.
+# Norge: høyde fra ETOPO 2022, innsjøer og skog fra N250, tettbebyggelse og
+# veier fra N1000, jernbane fra Bane NOR, og elver og kraftnett fra NVE. Kjøres
+# etter `baner` og `kraft`.
 terreng_norge() {
-  local gdb level
+  local gdb n250 level
+  # Skogen i N250 har nesten seks millioner punkter, og mapshaper får ellers
+  # for lite minne.
+  local -x NODE_OPTIONS="--max-old-space-size=12000"
   gdb="$(ls -d "$src"/*N1000Kartdata*.gdb)"
-  rm -f "$work"/n1000-{skog,tettsted,bilveg}.geojson
-  ogr2ogr -f GeoJSON "$work/n1000-skog.geojson" "$gdb" N1000_Arealdekke_omrade \
+  n250="$(ls -d "$src"/n250/*.gdb)"
+  rm -f "$work"/n250-{skog,innsjo}.geojson "$work"/n1000-{tettsted,bilveg}.geojson
+  ogr2ogr -f GeoJSON -lco COORDINATE_PRECISION=0 "$work/n250-skog.geojson" "$n250" N250_Arealdekke_omrade \
     -where "objtype='Skog'" -select objtype 2>/dev/null
+  ogr2ogr -f GeoJSON -lco COORDINATE_PRECISION=0 "$work/n250-innsjo.geojson" "$n250" N250_Arealdekke_omrade \
+    -where "objtype IN ('Innsjø','InnsjøRegulert')" -select objtype 2>/dev/null
   ogr2ogr -f GeoJSON "$work/n1000-tettsted.geojson" "$gdb" N1000_Arealdekke_omrade \
     -where "objtype IN ('Tettbebyggelse','Industriområde')" -select objtype 2>/dev/null
+
+  # Innsjøene klippes bare mot kysten, for de er selv hull i landet under.
+  "$ms" "$work/norge.topojson" -filter 'kind=="unit"' -dissolve \
+    -o force "$work/terreng-norge-kommuner.geojson"
+  "$ms" "$work/n250-innsjo.geojson" -dissolve -o force "$work/terreng-norge-innsjo-full.geojson"
+  terrenglag norge innsjo 80 200000 20 'layer="lake"' "$work/terreng-norge-kommuner.geojson"
 
   # De tre kartene over Norge deler lagene, men har hver sin kystlinje.
   # Lagene klippes mot det som er land på alle tre, så de aldri stikker ut i
   # sjøen. Innsjøene og isbreene med navn er flater på naturkartet og holdes
-  # utenfor, så de står klart fram der og blir lyse felt i fjellet ellers.
+  # utenfor, så de står klart fram der, og breene blir lyse felt i fjellet
+  # ellers. Innsjøene på naturkartet er grovere enn laget med innsjøer, så bare
+  # det som er vann i begge holdes utenfor. Ellers ble det en bar stripe langs
+  # bredden.
+  "$ms" "$work/natur-land.topojson" -filter 'theme=="innsjo"' \
+    -dissolve -o force "$work/terreng-norge-innsjo-navn.geojson"
+  "$ms" "$work/terreng-norge-innsjo-navn.geojson" \
+    -erase "$work/terreng-norge-innsjo.geojson" \
+    -o force "$work/terreng-norge-bredder.geojson"
+  "$ms" "$work/terreng-norge-innsjo-navn.geojson" \
+    -clip "$work/terreng-norge-innsjo.geojson" \
+    -o force "$work/terreng-norge-innsjo-felles.geojson"
   "$ms" "$work/natur-land.topojson" -filter 'code=="NO" || theme=="oy"' \
-    -dissolve -o force "$work/terreng-land-natur.geojson"
+    -dissolve -o force "$work/terreng-land-natur-kart.geojson"
+  "$ms" -i "$work/terreng-land-natur-kart.geojson" "$work/terreng-norge-bredder.geojson" combine-files \
+    -merge-layers force -dissolve2 \
+    -o force "$work/terreng-land-natur.geojson"
   "$ms" "$work/natur-fjord.topojson" -filter 'kind=="context" && code=="NO"' \
     -dissolve -o force "$work/terreng-land-fjord.geojson"
   "$ms" "$work/norge.topojson" -filter 'kind=="unit"' -dissolve \
@@ -811,27 +837,11 @@ terreng_norge() {
     hoydelag norge "$level"
     terrenglag norge "$level" 350 1500000 20 "layer=\"elevation\", min=$level"
   done
-  "$ms" "$work/n1000-skog.geojson" -dissolve -o force "$work/terreng-norge-skog-full.geojson"
-  terrenglag norge skog 600 4000000 20 'layer="forest"'
+  "$ms" "$work/n250-skog.geojson" -dissolve -o force "$work/terreng-norge-skog-full.geojson"
+  terrenglag norge skog 150 250000 20 'layer="forest"'
   "$ms" "$work/n1000-tettsted.geojson" -dissolve -o force "$work/terreng-norge-tettsted-full.geojson"
   terrenglag norge tettsted 80 0 20 'layer="urban"'
 
-  # Innsjøene med navn er holdt utenfor landet over, så de får flaten de har
-  # på naturkartet og fyller hullene i de andre lagene. Resten er fra N1000.
-  rm -f "$work/n1000-innsjo.geojson"
-  ogr2ogr -f GeoJSON "$work/n1000-innsjo.geojson" "$gdb" N1000_Arealdekke_omrade \
-    -where "objtype='Innsjø'" -select objtype 2>/dev/null
-  "$ms" "$work/natur-land.topojson" -filter 'theme=="innsjo"' \
-    -dissolve -o force "$work/terreng-norge-innsjo-navn.geojson"
-  "$ms" "$work/n1000-innsjo.geojson" \
-    -erase "$work/terreng-norge-innsjo-navn.geojson" remove-slivers \
-    -o force "$work/terreng-norge-innsjo-resten.geojson"
-  "$ms" -i "$work/terreng-norge-innsjo-navn.geojson" "$work/terreng-norge-innsjo-resten.geojson" combine-files \
-    -merge-layers force -dissolve \
-    -o force "$work/terreng-norge-innsjo-full.geojson"
-  "$ms" "$work/norge.topojson" -filter 'kind=="unit"' -dissolve \
-    -o force "$work/terreng-norge-kommuner.geojson"
-  terrenglag norge innsjo 150 500000 20 'layer="lake"' "$work/terreng-norge-kommuner.geojson"
   terrengfil norge 300 600 1200 1800 skog tettsted innsjo
 
   # Elvene med et nedbørfelt på minst 500 km². En elv langs riksgrensen
@@ -847,9 +857,9 @@ terreng_norge() {
     -filter 'arealelverute_km2 >= 500' \
     -clip "$work/terreng-norge-kommuner-rundt.geojson" \
     -clip "$work/terreng-norge-alt-land.geojson" \
-    -erase "$work/terreng-norge-innsjo-navn.geojson" \
+    -erase "$work/terreng-norge-innsjo-felles.geojson" \
     -o force "$work/terreng-norge-elver-full.geojson"
-  elvelag norge "$work/terreng-norge-elver-full.geojson" 200 20
+  elvelag norge "$work/terreng-norge-elver-full.geojson" 80 20
 
   # Europa- og riksveiene er hovedveier, og fylkesveiene er resten. Ferjene
   # er ikke med, så en vei slutter ved kaia. Broer og tunneler er veier, så
@@ -968,7 +978,7 @@ terreng_utsnitt() {
     -clip bbox="$(utsnitt "$name")" \
     -dissolve \
     -o "$work/terreng-$name-innsjo-full.geojson"
-  terrenglag "$name" innsjo "$((cell / 3))" "$((2 * cell * cell))" "$grid" 'layer="lake"'
+  terrenglag "$name" innsjo "$((cell / 10))" "$((2 * cell * cell))" "$grid" 'layer="lake"'
   # Kartet over USA har de store innsjøene skåret ut av flatene. På de andre
   # gjelder det bare Det kaspiske hav, som er større enn alle andre hull.
   local hole=100000000000
@@ -1101,7 +1111,129 @@ terreng_hav() {
     12000 500 500 1000 2000 4000
 }
 
-terreng() { terreng_norge; terreng_bydeler; terreng_verden; terreng_usa; terreng_hav; terreng_polar; }
+# Høydene under ett kart, som skygger og hever det i 3D: et gråtonebilde med
+# 16 biter, og en JSON-fil som sier hvor det ligger. `kart-tools` legger dem i
+# terrengfilen, deler dem i lag og tar bort det som ligger langt fra kartet.
+#   $1 utsnitt, $2 høydemodell, $3 projeksjon, $4 utsnittet som
+#   xmin,ymin,xmax,ymax, $5 de fineste rutene i meter, $6 trinnet hvert lag
+#   rundes av til, i meter, fra det groveste til det fineste, $7 utjevningen,
+#   $8 høydemodell for nabolandene der den første ikke har noe
+hoydekart() {
+  local name="$1" dem="$2" proj="$3" cell="$5" rounding="$6" resample="$7" fill="${8:-}"
+  local ut="$work/hoyder-$name" coarse xmin ymin xmax ymax commas="${6//[^,]/}"
+  # Hvert lag har dobbelt så brede ruter som det neste. Utsnittet utvides til
+  # hele ruter i det groveste.
+  coarse=$((cell << ${#commas}))
+  IFS=, read -r xmin ymin xmax ymax < <(awk -v b="$4" -v c="$coarse" 'BEGIN {
+    split(b, v, ",")
+    for (i = 1; i <= 2; i++) { v[i] = int(v[i] / c - 1) * c; v[i + 2] = int(v[i + 2] / c + 1) * c }
+    printf "%d,%d,%d,%d\n", v[1], v[2], v[3], v[4]
+  }')
+  # Hav og manglende verdier blir null når tallene gjøres om til heltall uten
+  # fortegn. Da trekker ikke havbunnen ned snittet langs kysten.
+  hoydebilde() {
+    gdal_translate -q -of VRT -ot UInt16 -a_nodata none "$1" "$2-kilde.vrt"
+    gdalwarp -q -overwrite -multi -wm 2000 -t_srs "$proj" -te "$xmin" "$ymin" "$xmax" "$ymax" \
+      -tr "$3" "$3" -r "$4" -ot Float32 -dstnodata none -wo INIT_DEST=0 "$2-kilde.vrt" "$2.tif"
+    gdal_translate -q -ot UInt16 -a_nodata none -scale 0 12000 0 60000 -of PNG "$2.tif" "$2.png"
+  }
+  hoydebilde "$dem" "$ut" "$cell" "$resample"
+  [ -z "$fill" ] || hoydebilde "$fill" "$ut-utenfor" "$coarse" average
+  # Kartene har y nedover.
+  echo "{\"image\": \"hoyder-$name.png\", ${fill:+\"fill\": \"hoyder-$name-utenfor.png\", }\"bounds\": [$xmin, $((-ymax)), $xmax, $((-ymin))], \"step\": 0.2, \"rounding\": [$rounding]}" \
+    > "$ut.json"
+}
+
+# Dybdene i havet rundt ett kart, som et gråtonebilde med 16 biter `kart-tools`
+# leser. Én verdi er 0,2 meter. Rutenettet er grovt, for fargene i havet er
+# myke, og dybdemodellen har en knapp kilometer mellom punktene.
+#   $1 kart, $2 projeksjon, $3 utsnittet som xmin,ymin,xmax,ymax, $4 antall
+#   ruter langs den lengste siden, uten er det 800. Havet synes et stykke
+#   utenfor kartet, så rutenettet er 15 % større til hver side. $5 hvor mange
+#   ruter havet fortsetter inn under landet, og hvor det er helt borte
+dybdekart() {
+  local ut="$work/dybder-$1" cell xmin ymin xmax ymax
+  IFS=, read -r cell xmin ymin xmax ymax < <(awk -v b="$3" -v n="${4:-800}" 'BEGIN {
+    split(b, v, ",")
+    w = v[3] - v[1]; h = v[4] - v[2]; c = int((w > h ? w : h) / n / 10 + 1) * 10
+    if (c < 300) c = 300
+    m = (w > h ? w : h) * 0.15
+    for (i = 1; i <= 2; i++) { v[i] = int((v[i] - m) / c) * c; v[i + 2] = int((v[i + 2] + m) / c) * c }
+    printf "%d,%d,%d,%d,%d\n", c, v[1], v[2], v[3], v[4]
+  }')
+  # Land blir null når tallene gjøres om til heltall uten fortegn, og null
+  # regnes som manglende. Da er dybden i en fjord snittet av bare fjorden.
+  # `kart-tools` fyller inn under landet. Rundt Norge ligger den fineste
+  # utgaven oppå den som dekker hele verden.
+  local fine kilder=()
+  gdal_translate -q -of VRT -ot UInt16 -a_nodata 0 -scale -12000 0 60000 0 \
+    "$src/etopo/ETOPO_2022_v1_30s_N90W180_surface.tif" "$ut-kilde.vrt"
+  kilder+=("$ut-kilde.vrt")
+  if [ "$cell" -lt 3000 ]; then
+    for fine in "$src"/etopo/ETOPO_2022_v1_15s_*.tif; do
+      gdal_translate -q -of VRT -ot UInt16 -a_nodata 0 -scale -12000 0 60000 0 \
+        "$fine" "$ut-$(basename "$fine" .tif).vrt"
+      kilder+=("$ut-$(basename "$fine" .tif).vrt")
+    done
+  fi
+  gdalwarp -q -overwrite -multi -wm 2000 -t_srs "$2" -te "$xmin" "$ymin" "$xmax" "$ymax" \
+    -tr "$cell" "$cell" -r "$([ "$cell" -ge 900 ] && echo average || echo cubicspline)" \
+    -ot UInt16 -srcnodata 0 -dstnodata 0 "${kilder[@]}" "$ut.tif"
+  gdal_translate -q -a_nodata none -of PNG "$ut.tif" "$ut.png"
+  # Kartene har y nedover.
+  echo "{\"image\": \"dybder-$1.png\", \"bounds\": [$xmin, $((-ymax)), $xmax, $((-ymin))], \"step\": 0.2, \"rounding\": [1.0], \"land\": [${5:-5,9}]}" \
+    > "$ut.json"
+}
+
+# Dybdene rundt alle kartene. Bygger på kartene, som `hoyder`.
+dybder() {
+  local name
+  dybdekart norge "$utm33" -250000,6350000,1250000,8050000
+  for name in oslo bergen stavanger alesund; do
+    dybdekart "bydeler-$name" "$(projeksjon "$name")" \
+      "$("$ms" "$work/bydeler-$name.topojson" -info 2>&1 | sed -n 's/^Bounds: *//p')"
+  done
+  for name in svalbard jan-mayen; do
+    dybdekart "$name" "$(projeksjon "$name")" \
+      "$("$ms" "$work/$name.topojson" -info 2>&1 | sed -n 's/^Bounds: *//p')"
+  done
+  for name in europa usa afrika asia nord-amerika sor-amerika oseania; do
+    dybdekart "$name" "$(projeksjon "$name")" "$(utsnitt "$name")"
+  done
+  # På kartet over havene er det havbunnen spilleren ser på.
+  dybdekart verden "$(projeksjon verden)" "$(utsnitt verden)" 1600 0,2
+}
+
+# Høydene under alle kartene. Bygger på kartene, for byene, øyene og
+# verdensdelene får utsnittet sitt fra dem.
+hoyder() {
+  local name world="$src/etopo/ETOPO_2022_v1_30s_N90W180_surface.tif"
+  local norway="$work/nhm.vrt" outside="$work/etopo-hoyder.vrt"
+  gdalbuildvrt -q -overwrite "$outside" "$src"/etopo/ETOPO_2022_v1_15s_*.tif
+  gdalbuildvrt -q -overwrite "$norway" "$src"/nhm/nhm-*.tif
+  hoydekart norge "$norway" "$utm33" -99200,6400800,1260000,8000000 100 8,8,10,14 average "$outside"
+  for name in oslo bergen stavanger alesund; do
+    gdalbuildvrt -q -overwrite "$work/nhm-$name.vrt" "$src"/nhm/"$name"-*.tif
+    hoydekart "bydeler-$name" "$work/nhm-$name.vrt" "$(projeksjon "$name")" \
+      "$("$ms" "$work/bydeler-$name.topojson" -info 2>&1 | sed -n 's/^Bounds: *//p')" 25 3,3,3,4 bilinear
+  done
+  # Havet er uten verdi i modellene fra Polarinstituttet. Her blir det null.
+  gdalwarp -q -overwrite -dstnodata none -wo INIT_DEST=0 "$src/npolar/SvalbardDTM50/S0_DTM50.tif" "$work/svalbard-modell.tif"
+  gdalwarp -q -overwrite -dstnodata none -wo INIT_DEST=0 "$src/npolar/JanMayenDTM5/J0_DTM5_2016.tif" "$work/jan-mayen-modell.tif"
+  hoydekart svalbard "$work/svalbard-modell.tif" "$(projeksjon svalbard)" \
+    "$("$ms" "$work/svalbard.topojson" -info 2>&1 | sed -n 's/^Bounds: *//p')" 100 8,8,10,14 average
+  hoydekart jan-mayen "$work/jan-mayen-modell.tif" "$(projeksjon jan-mayen)" \
+    "$("$ms" "$work/jan-mayen.topojson" -info 2>&1 | sed -n 's/^Bounds: *//p')" 25 3,3,4 average
+  # Verdensdelene ses lenger unna, så rutene og trinnene er grovere.
+  hoydekart europa "$world" "$(projeksjon europa)" "$(utsnitt europa)" 1000 25,35,60 cubic
+  hoydekart usa "$world" "$(projeksjon usa)" "$(utsnitt usa)" 1250 25,40,70 cubic
+  for name in afrika asia nord-amerika sor-amerika oseania; do
+    hoydekart "$name" "$world" "$(projeksjon "$name")" "$(utsnitt "$name")" 2000 30,50,90 average
+  done
+  hoydekart verden "$world" "$(projeksjon verden)" "$(utsnitt verden)" 5000 40,60,110 average
+}
+
+terreng() { terreng_norge; terreng_bydeler; terreng_verden; terreng_usa; terreng_hav; terreng_polar; hoyder; dybder; }
 
 # Tallene spillet viser om en forekomst når svaret er gitt. Kjøres etter
 # kartene, fordi den leser filene de skriver.
@@ -1143,6 +1275,8 @@ case "${1:-alle}" in
   terreng-usa) terreng_usa ;;
   terreng-hav) terreng_hav ;;
   terreng-polar) terreng_polar ;;
+  hoyder) hoyder ;;
+  dybder) dybder ;;
   alle) norge; byer; bydeler; veier; baner; kraft; natur; verden; usa; hav; polar; fakta; terreng ;;
-  *) echo "bruk: build.sh [norge|bydeler|baner|kraft|natur|verden|<verdensdel>|usa|hav|polar|fakta|terreng|alle]" >&2; exit 1 ;;
+  *) echo "bruk: build.sh [norge|bydeler|baner|kraft|natur|verden|<verdensdel>|usa|hav|polar|fakta|terreng|hoyder|dybder|alle]" >&2; exit 1 ;;
 esac

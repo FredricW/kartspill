@@ -163,8 +163,15 @@ impl Minimap {
                     painter.add(egui::Shape::line(line, Stroke::new(1.5, palette.accent)));
                 }
 
-                // Utsnittet til hovedkartet.
+                // Utsnittet til hovedkartet. Når kartet lener seg, ser
+                // spilleren mer av det som er langt unna, så feltet er
+                // bredere øverst.
                 let camera = scene.camera;
+                let [right, below] = camera.viewport;
+                let corners = [[0.0, 0.0], [right, 0.0], [right, below], [0.0, below]]
+                    .map(|corner| to_screen(camera.screen_to_map(corner)));
+                let leaning =
+                    camera.tilt() > 0.0 && Rect::from_points(&corners).size().min_elem() > MIN_VIEW;
                 let view = Rect::from_min_max(
                     to_screen(camera.screen_to_map([0.0, 0.0])),
                     to_screen(camera.screen_to_map(camera.viewport)),
@@ -173,13 +180,15 @@ impl Minimap {
                     view.center(),
                     view.size().max(vec2(MIN_VIEW, MIN_VIEW)),
                 );
-                painter.rect(
-                    view,
-                    2.0,
+                let (fill, stroke) = (
                     palette.accent.gamma_multiply(0.2),
                     Stroke::new(1.5, palette.accent),
-                    egui::StrokeKind::Inside,
                 );
+                if leaning {
+                    painter.add(egui::Shape::convex_polygon(corners.to_vec(), fill, stroke));
+                } else {
+                    painter.rect(view, 2.0, fill, stroke, egui::StrokeKind::Inside);
+                }
 
                 if let Some((at, color)) = scene.marked {
                     painter.circle(

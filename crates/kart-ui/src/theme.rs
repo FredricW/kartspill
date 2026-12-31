@@ -4,11 +4,12 @@
 //! rutenett bak kartet og fire dempede toner som skiller naboflater.
 
 use egui::{Color32, Stroke};
+use kart_core::camera::Lean;
 use kart_core::fade::Fade;
 use kart_core::map::LoadedMap;
-use kart_core::pack::Side;
+use kart_core::pack::{Pack, Side};
 use kart_core::terrain::{LayerKind, LoadedTerrain, RoadClass};
-use kart_render::{LineStyle, RoadThinning, Ties};
+use kart_render::{LineStyle, RoadThinning, SeaStyle, Shading, Ties};
 use serde::{Deserialize, Serialize};
 
 use crate::Layers;
@@ -98,6 +99,9 @@ pub struct Palette {
     /// Innsjøene og elvene. Fargen er dekkende og den samme for begge, så en
     /// elv går i ett med innsjøen den renner ut i.
     pub water: [u8; 4],
+    /// Havet i 3D, der det er grunnest og der det er dypest.
+    pub sea_shallow: Color32,
+    pub sea_deep: Color32,
     /// Hovedveiene og de mindre veiene. Fargene er dekkende, og ligger nær
     /// flatene, så veiene ikke tar oppmerksomheten fra grensene.
     pub road: [u8; 4],
@@ -158,6 +162,8 @@ pub static DARK: Palette = Palette {
     forest: veil(0x9ece6a, 36),
     urban: veil(0xe0af68, 150),
     water: map(0x2f6690),
+    sea_shallow: rgb(0x173447),
+    sea_deep: rgb(0x080e1f),
     road: map(0xa88c62),
     road_minor: map(0x6e6557),
     rail: map(0xe8e4d8),
@@ -199,6 +205,8 @@ pub static LIGHT: Palette = Palette {
     forest: veil(0x2f7d3a, 50),
     urban: veil(0x8a4b2a, 140),
     water: map(0x86b7dc),
+    sea_shallow: rgb(0xd8ecf2),
+    sea_deep: rgb(0x90b9d6),
     road: map(0xab6a47),
     road_minor: map(0xc4a48c),
     rail: map(0x2b2f3a),
@@ -346,8 +354,14 @@ pub fn line_style(
 }
 
 /// Fargen til hvert terrenglag slik rendereren vil ha den, med alfa ganget
-/// inn. Lag som er slått av blir gjennomsiktige og tegnes ikke.
-pub fn terrain_colors(palette: &Palette, shown: Layers, terrain: &LoadedTerrain) -> Vec<[u8; 4]> {
+/// inn. Lag som er slått av blir gjennomsiktige og tegnes ikke. `steps` er
+/// hvor sterke høydetrinnene er, fra 0 til 1.
+pub fn terrain_colors(
+    palette: &Palette,
+    shown: Layers,
+    terrain: &LoadedTerrain,
+    steps: f32,
+) -> Vec<[u8; 4]> {
     terrain
         .layers
         .iter()
@@ -362,11 +376,93 @@ pub fn terrain_colors(palette: &Palette, shown: Layers, terrain: &LoadedTerrain)
             if !shown {
                 return [0; 4];
             }
-            let [r, g, b, a] = color.map(u16::from);
+            let [r, g, b, mut a] = color.map(u16::from);
+            if matches!(kind, LayerKind::Elevation(_)) {
+                a = (f32::from(a) * steps).round() as u16;
+            }
             let scaled = |part: u16| ((part * a + 127) / 255) as u8;
             [scaled(r), scaled(g), scaled(b), a as u8]
         })
         .collect()
+}
+
+/// Så stor del av kartet er på skjermen når det begynner å lene seg i 3D, og så
+/// mange ganger nærmere har det lent seg helt.
+const LEANS_FROM: f32 = 0.5;
+const LEANS_OVER: f32 = 7.0;
+
+/// Hvordan kartet lener seg bakover i 3D. Hele kartet ses rett ovenfra, for et
+/// langt land på skrå er vanskelig å lese. `raised` er hvor langt det er kommet
+/// fra 2D, fra 0 til 1.
+pub fn lean(map: &LoadedMap, viewport: [f32; 2], raised: f32) -> Option<Lean> {
+    if raised <= 0.0 {
+        return None;
+    }
+    let [min_x, min_y, max_x, max_y] = map.bounds;
+    let extent = (max_x - min_x).max(max_y - min_y).max(f32::MIN_POSITIVE);
+    let start = viewport[0].min(viewport[1]) / (extent * LEANS_FROM);
+    Some(Lean {
+        start,
+        full: start * LEANS_OVER,
+        raised: crate::motion::smooth(0.0, 1.0, raised),
+    })
+}
+
+/// Hvordan høydene skygger kartet i 3D. `raised` er hvor langt det er kommet
+/// fra 2D, fra 0 til 1.
+pub fn shading(palette: &Palette, raised: f32) -> Shading {
+    // De lyse fargene tåler lite lys før de blir hvite, og de mørke trenger
+    // mer av både lys og skygge.
+    let dark = std::ptr::eq(palette, &DARK);
+    let (strength, glow, steep) = if dark {
+        (0.9, 1.1, 1.2)
+    } else {
+        (0.95, 0.3, 1.4)
+    };
+    // Snøen er dempet i det mørke utseendet, som i måneskinn.
+    let snow = if dark {
+        [0.74, 0.81, 0.95, 0.75 * raised]
+    } else {
+        [1.0, 1.0, 1.0, 0.86 * raised]
+    };
+    Shading {
+        strength: strength * raised,
+        glow,
+        steep,
+        growth: 0.5,
+        snow,
+        gullies: 0.45,
+        shadow: 0.35,
+        depth: 0.5,
+        haze: 0.35,
+        rock: raised * if dark { 0.15 } else { 0.25 },
+        ..Shading::NONE
+    }
+}
+
+/// Om kartene i pakken har havene som flater.
+pub fn has_oceans(pack: &Pack) -> bool {
+    pack.levels.iter().any(|level| level.id == "hav")
+}
+
+/// Hvordan havet farges i 3D. Det er lyst på grunnene langs kysten og mørkere
+/// ute på dypet, men svakere enn flatene på brettet. `raised` er som i
+/// [`shading`]. Når havene er flatene det spørres om, som `oceans` sier, vises
+/// bare formene på bunnen.
+pub fn sea(palette: &Palette, raised: f32, oceans: bool) -> SeaStyle {
+    let dark = std::ptr::eq(palette, &DARK);
+    let color = |color: Color32| {
+        let [r, g, b, _] = color.to_array().map(|part| f32::from(part) / 255.0);
+        // Gradnettet under skal så vidt synes.
+        [r, g, b, 0.85 * raised]
+    };
+    SeaStyle {
+        shallow: color(palette.sea_shallow),
+        deep: color(palette.sea_deep),
+        relief: raised * if dark { 0.8 } else { 0.3 } * if oceans { 1.4 } else { 1.0 },
+        glitter: if dark { 0.5 } else { 0.95 },
+        over_units: oceans,
+    }
 }
 
 /// Hvordan elvene, veiene i en klasse, jernbanen eller kraftnettet tegnes på
@@ -471,7 +567,7 @@ mod tests {
             rails: false,
             power: false,
         };
-        let colors = terrain_colors(&LIGHT, shown, &terrain());
+        let colors = terrain_colors(&LIGHT, shown, &terrain(), 1.0);
         assert_eq!(colors[2], [0; 4]);
         // Hvert høydetrinn får samme farge. De ligger oppå hverandre.
         assert_eq!(colors[0], colors[1]);
@@ -557,9 +653,12 @@ mod tests {
             let river = road_style(palette, on, RoadClass::River).unwrap();
             assert_eq!(river.color, palette.water);
             assert_eq!(river.color[3], 255);
-            assert_eq!(terrain_colors(palette, on, &terrain())[lake], palette.water);
+            assert_eq!(
+                terrain_colors(palette, on, &terrain(), 1.0)[lake],
+                palette.water
+            );
             let dry = Layers { lakes: false, ..on };
-            assert_eq!(terrain_colors(palette, dry, &terrain())[lake], [0; 4]);
+            assert_eq!(terrain_colors(palette, dry, &terrain(), 1.0)[lake], [0; 4]);
             assert!(road_style(palette, dry, RoadClass::River).is_some());
             let still = Layers {
                 rivers: false,
@@ -583,14 +682,14 @@ mod tests {
             power: false,
         };
         for palette in [&LIGHT, &DARK] {
-            for color in terrain_colors(palette, all, &terrain()) {
+            for color in terrain_colors(palette, all, &terrain(), 1.0) {
                 // Ingen fargekanal kan være sterkere enn dekningen.
                 assert!(color[..3].iter().all(|&part| part <= color[3]));
                 assert!(color[3] > 0);
             }
         }
         let [r, _, _, a] = DARK.urban;
-        let urban = terrain_colors(&DARK, all, &terrain())[3];
+        let urban = terrain_colors(&DARK, all, &terrain(), 1.0)[3];
         assert_eq!(urban[0] as u16, (r as u16 * a as u16 + 127) / 255);
     }
 }
